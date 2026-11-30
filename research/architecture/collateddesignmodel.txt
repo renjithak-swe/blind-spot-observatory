@@ -1,0 +1,1240 @@
+# **Blind Spot Observatory — Consolidated Architecture (Reviews 01–10)**
+
+We now move from researching individual architectural concerns to assembling them into **one coherent system design**.
+
+The important shift is that we are no longer designing ten separate subsystems. We are designing one product in which scientific evidence, processing, disagreement, interpretation, contributions, governance and interoperability work together without contradicting one another.
+
+The central architectural decision is:
+
+> **Blind Spot Observatory (BSO) is an investigation and knowledge infrastructure built around evidence, uncertainty and human interpretation. It is not another satellite-data catalogue, a generic GIS viewer, or an automated environmental truth engine.**
+
+It connects existing Earth-observation data sources to investigations, makes the conditions and limitations of observation inspectable, and allows people to contribute and contest interpretations while preserving provenance and governance.
+
+This consolidated design distinguishes three things throughout:
+
+- **Decided:** an architectural direction supported by the reviews.
+- **Proposed for M1:** the smallest implementation that can demonstrate the concept.
+- **Unvalidated:** something that still requires a real dataset, prototype test, partner discussion or governance decision.
+
+# **1. Product boundary and architectural vision**
+
+## **1.1 What BSO does**
+
+BSO enables a user to:
+
+1. Create an investigation around a place, time period and question.
+2. Discover relevant satellite and environmental evidence from existing sources.
+3. Inspect how each observation was acquired, processed and represented.
+4. Understand limitations such as cloud cover, spatial resolution, temporal gaps, spectral constraints and model assumptions.
+5. Compare observations without assuming that different sensors or processing methods are directly comparable.
+6. Explore where observations or interpretations disagree.
+7. Distinguish measured evidence, derived inference, situated knowledge and speculation.
+8. Contribute observations, interpretations, challenges and alternative observation proposals.
+9. Review contributions and govern their use.
+10. Trace conclusions back to the evidence and methods on which they depend.
+
+## **1.2 What BSO is not**
+
+| Not the purpose                                              | Why                                                                                                      |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| A replacement for Sentinel, Landsat or other data catalogues | Existing providers already operate catalogues and data infrastructure                                    |
+| A universal Earth-observation processing platform            | Processing should be purpose-driven and limited to what the investigation requires                       |
+| A universal ecological truth engine                          | Satellite observations do not independently establish ecological truth                                   |
+| A social network for opinions                                | Contributions need provenance, context, review and governance                                            |
+| A central repository for every planetary dataset             | Federation and source ownership are important                                                            |
+| An AI system that decides what is true                       | AI can help formulate questions and surface candidate explanations, not establish scientific conclusions |
+
+## **1.3 The primary product object: Investigation**
+
+The Investigation is the main unit of work.
+
+An investigation brings together:
+
+- A research question.
+- A geographic and temporal scope.
+- Referenced evidence.
+- Derived products.
+- Sensor and method descriptions.
+- Limitations and uncertainty assessments.
+- Comparisons and disagreements.
+- Claims and interpretations.
+- Contributions and reviews.
+- Alternative observation proposals.
+- Governance decisions and provenance.
+
+Evidence itself has an independent identity and lifecycle. An investigation references evidence; it does not own the underlying scientific observation.
+
+That distinction is important because the same Sentinel-2 acquisition might be relevant to multiple investigations, while each investigation may derive different products, reach different interpretations and apply different access policies.
+
+# **2. Architecture principles**
+
+These principles should govern implementation and future architectural decisions.
+
+| Principle                                      | Architectural consequence                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Evidence before interpretation                 | Preserve source observations separately from inferences and claims                           |
+| Uncertainty is explicit                        | Unknown values remain unknown; no invented precision                                         |
+| Absence is not non-detection                   | Represent observation gaps and detection capability separately                               |
+| Comparability must be assessed                 | Do not compare raster values before evaluating compatibility                                 |
+| Provenance is first-class                      | Every derived product identifies its inputs, method and execution                            |
+| Contributions have rights                      | Permission and review status are separate concepts                                           |
+| Governance propagates                          | Restrictions apply to derived products, exports, caches and AI retrieval                     |
+| Federation before duplication                  | Reference external catalogues and assets where practical                                     |
+| Standards are reused selectively               | Adopt relevant standards without forcing the whole domain into one ontology                  |
+| Start with a modular system                    | Avoid microservices and infrastructure complexity before there is a demonstrated need        |
+| Scientific validity is not operational success | A completed processing job does not automatically mean its output is scientifically suitable |
+| Human judgement remains visible                | AI-generated hypotheses and human interpretations must remain distinguishable                |
+
+# **3. Consolidated high-level architecture**
+
+## **3.1 C4 context diagram**
+
+This is the system boundary and its external relationships.
+
+## **BSO — System context**
+
+**People and organisations**
+
+Scientists · Ecologists · Artists · Citizens · Reviewers · Community stewards
+
+Investigate · inspect · compare · contribute · review
+
+# **Blind Spot Observatory**
+
+Investigations
+
+Evidence & provenance
+
+Comparisons & blind spots
+
+Interpretations & claims
+
+Contributions & reviews
+
+Governance & consent
+
+Investigation and knowledge layer
+
+**External data systems**
+
+STAC catalogues · Satellite providers · Environmental datasets · Institutional repositories
+
+**External knowledge**
+
+Field observations · Research organisations · Community knowledge · Standards
+
+The boundary is deliberate: BSO coordinates evidence and knowledge without assuming that all data must be copied into its own infrastructure.
+
+## **3.2 C4 container diagram**
+
+The recommended M1 architecture is a modular monolith with separately executed processing workers.
+
+## **M1 deployment and runtime containers**
+
+**Web application — React**
+
+Investigation workspace · Map · Evidence explorer · Comparison · Contribution interface
+
+HTTPS / JSON API
+
+**Backend API — modular monolith**
+
+Investigation module
+
+Evidence module
+
+Catalogue adapters
+
+Comparison module
+
+Provenance module
+
+Contribution module
+
+Governance module
+
+Processing control
+
+**PostgreSQL + PostGIS**
+
+Domain records · Spatial queries · Relationships · Jobs · Permissions
+
+**Object storage**
+
+COGs · GeoParquet · manifests · exports · derived artifacts
+
+Persistent processing job queue
+
+**Processing worker — Python**
+
+Discovery enrichment · Raster processing · Validation · Comparison metrics · Artifact publication
+
+**Supporting services**
+
+Reverse proxy / HTTPS · TiTiler · Logging and metrics · Backup destination
+
+Conceptual logical architecture. TiTiler serves raster tiles; it does not become the authoritative domain or provenance service.
+
+### **Why this design?**
+
+The API should remain responsive while a worker performs a potentially expensive raster operation.
+
+A user requests a comparison. The API validates the request, records it and returns a job identifier. A worker executes the job, validates the result and publishes an immutable derived artifact. The frontend checks job status and then displays the completed result.
+
+This avoids blocking HTTP requests and avoids introducing distributed services before the workload requires them.
+
+# **4. Domain model: the heart of the system**
+
+The domain model is more important than the choice of framework. If we get this wrong, even a technically impressive interface will fail to preserve scientific meaning.
+
+## **4.1 Core entities**
+
+| Domain area      | Main entities                                                                           | Purpose                                                     |
+| ---------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Investigation    | Investigation, InvestigationQuestion, AOI, TemporalScope                                | Defines the research context                                |
+| Evidence         | Evidence, EvidenceVersion, EvidenceAsset, Acquisition, ObservationRecord, Measurement   | Preserves what was observed and what artifact represents it |
+| Processing       | ProcessingExperiment, ProcessingJob, ProcessingAttempt, ProcessingManifest              | Separates scientific method from execution                  |
+| Comparison       | ComparisonAssessment, Disagreement, DisagreementMetric, SensitivityAssessment           | Describes compatibility and differences                     |
+| Interpretation   | Claim, Inference, Interpretation, Limitation, Assessment                                | Represents what people conclude and why                     |
+| Participation    | Contribution, Review, AlternativeObservationProposal                                    | Enables human knowledge and alternative observation         |
+| Governance       | ConsentRecord, ContributionRights, AccessPolicy, StewardshipDecision, WithdrawalRequest | Controls permitted use and withdrawal                       |
+| Interoperability | ExternalSource, CatalogueRecord, ExternalAssetReference, VocabularyMapping              | Connects BSO to existing systems                            |
+
+## **4.2 Evidence is not a single object**
+
+We need to preserve several distinct concepts:
+
+- **Acquisition:** the sensing event, such as a satellite pass.
+- **Measurement:** the signal or value produced by measurement.
+- **ObservationRecord:** a structured account of what was observed, including method and context.
+- **EvidenceAsset:** a file or externally referenced artifact used in an investigation.
+- **DerivedProduct:** an artifact created by processing one or more inputs.
+- **Inference:** an interpretation derived from evidence.
+- **Claim:** a proposition about the world that can be supported, challenged or qualified.
+
+For example:
+
+A Sentinel-2 acquisition is not the same thing as an NDVI raster. The NDVI raster is a derived product. A statement that vegetation declined around a lake is a claim that needs evidence, scope and limitations.
+
+The interface must not silently turn a calculated NDVI value into a directly observed ecological fact.
+
+## **4.3 Epistemic classification and review state**
+
+These are two independent dimensions.
+
+**Epistemic character**
+
+**E1 — Empirical**
+
+Measurements and documented observations
+
+**E2 — Inferred**
+
+Derived conclusions and model outputs
+
+**E3 — Situated**
+
+Contextual, lived and local knowledge
+
+**E4 — Speculative**
+
+Exploratory possibilities and hypotheses
+
+**Review state**
+
+NOT_REVIEWED
+
+UNDER_REVIEW
+
+REVIEWED
+
+DISPUTED
+
+WITHDRAWN
+
+A speculative contribution can be reviewed. An empirical observation can be disputed. Review does not change epistemic character.
+
+This avoids a dangerous assumption: that all knowledge moves through a hierarchy from speculative to empirical to reviewed truth.
+
+## **4.4 Relationships**
+
+Use explicit typed relationships rather than an unstructured graph.
+
+Examples:
+
+- `DERIVED_FROM`
+- `SUPPORTS`
+- `CHALLENGES`
+- `CONTRADICTS`
+- `QUALIFIES`
+- `CONTEXTUALIZES`
+- `AFFECTED_BY`
+- `PROPOSES`
+- `SUPERSEDES`
+- `CORROBORATES`
+- `ANNOTATES`
+- `OBSERVES`
+
+A relationship must also validate the allowed source and target entity types.
+
+For example, a DerivedProduct may be `DERIVED_FROM` an EvidenceVersion. A Claim may be `SUPPORTED_BY` or `CHALLENGED_BY` evidence. A Contribution may `ANNOTATE` an evidence item.
+
+We should not create an unrestricted relationship table that accepts arbitrary entities and arbitrary labels without domain validation.
+
+## **4.5 The blind spot model**
+
+The blind spot should not be a single Boolean field called `has_blind_spot`.
+
+It is a structured limitation with a reason and a scope.
+
+| Dimension                 | Example                                                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Observation availability  | `NOT_ACQUIRED`, `NOT_COVERED`, `OCCLUDED`, `INVALID`, `NOT_SAMPLED`                                                     |
+| Detection capability      | `BELOW_SPATIAL_DETECTABILITY`, `BELOW_SPECTRAL_DETECTABILITY`, `BELOW_TEMPORAL_DETECTABILITY`, `BELOW_SIGNAL_THRESHOLD` |
+| Interpretation capability | `MODEL_OUT_OF_DOMAIN`, `INSUFFICIENT_TRAINING_DATA`, `UNRESOLVED_DISAGREEMENT`, `UNKNOWN_INTERPRETATION`                |
+
+Detection outcome should separately represent:
+
+- `DETECTED`
+- `NOT_DETECTED`
+- `INDETERMINATE`
+- `NOT_ASSESSED`
+
+This is how BSO can express a critical distinction:
+
+**A sensor not detecting something is not evidence that the thing does not exist.**
+
+# **5. End-to-end system workflows**
+
+The architecture should be evaluated against complete user journeys, not just isolated components.
+
+## **5.1 Workflow A — Discover and register evidence**
+
+## **Evidence discovery lifecycle**
+
+1. **User creates an investigation**
+
+   Defines question, AOI, period and intended observation.
+2. **Catalogue adapter searches external sources**
+
+   Uses STAC clients or source-specific adapters to query available collections and items.
+3. **BSO captures source metadata**
+
+   Records provider, collection, item ID, asset key, source URL, acquisition time, platform, sensor and relevant processing metadata.
+4. **Evidence suitability is assessed**
+
+   Checks spatial coverage, temporal coverage, data quality, available bands, resolution and asset accessibility.
+5. **Evidence is registered**
+
+   Creates BSO Evidence and EvidenceVersion records linked to the external source record and assets.
+6. **Sensor Passport is generated**
+
+   Presents what the sensor observes, how the data was produced, and what it cannot establish.
+
+The STAC record and BSO Evidence record are not interchangeable.
+
+STAC describes discoverable geospatial catalogue items and their assets. BSO needs additional concepts: investigation relevance, limitations, claims, interpretation, review, contribution and governance.
+
+A STAC Collection is not a BSO Investigation.
+
+## **5.2 Workflow B — Process evidence**
+
+## **Processing lifecycle**
+
+1. API receives a processing request and validates its inputs and permissions.
+2. ProcessingExperiment records the scientific operation, parameters and method version.
+3. ProcessingJob is created with a deterministic request fingerprint and idempotency key.
+4. Worker claims the job using a PostgreSQL queue with a lease and fencing token.
+5. ProcessingAttempt downloads or reads inputs, executes the operation and writes attempt-specific staging outputs.
+6. Technical and scientific validation checks are executed.
+7. Output is published as an immutable artifact with a ProcessingManifest.
+8. Database transaction registers the DerivedProduct and its provenance, then marks the job successful.
+
+Three entities must remain distinct:
+
+| Entity               | Meaning               | Example                                            |
+| -------------------- | --------------------- | -------------------------------------------------- |
+| ProcessingExperiment | Scientific definition | NDVI using a declared band and mask policy         |
+| ProcessingJob        | Requested execution   | Run this experiment for this AOI and input version |
+| ProcessingAttempt    | Actual execution      | Worker attempt 1 failed due to network timeout     |
+
+A change in scientific parameters creates a new experiment. A transient infrastructure failure creates a new attempt. A manual retry after a terminal job failure creates a new job linked to the earlier job.
+
+### **Job states**
+
+`QUEUED → RUNNING → SUCCEEDED / FAILED`
+
+Additional states:
+
+`RETRY_WAIT`, `CANCEL_REQUESTED`, `CANCELLED`, `BLOCKED`.
+
+The worker queue is at-least-once execution. We should not claim exactly-once execution. Instead, we make publication idempotent and reject stale workers using fencing tokens.
+
+### **Publication consistency**
+
+Object storage and PostgreSQL cannot participate in one ordinary atomic transaction.
+
+Therefore:
+
+1. Write to an attempt-specific object key.
+2. Validate the output.
+3. Publish the immutable object.
+4. Verify that it exists and is readable.
+5. Register it in PostgreSQL.
+6. Mark the job successful.
+7. Reconcile orphaned objects and incomplete registrations.
+
+A worker that loses its lease must not be allowed to publish over the result of a newer attempt.
+
+## **5.3 Workflow C — Compare observations and identify disagreement**
+
+This is one of the most important user journeys.
+
+## **Comparison lifecycle**
+
+1. **Declare the research purpose.** What question is this comparison intended to answer?
+2. **Select evidence.** Identify exact evidence versions and assets.
+3. **Assess compatibility.** Evaluate temporal, spatial, spectral, processing, quality and measurement-support differences.
+4. **Classify suitability.** `DIRECT`, `TRANSFORMED`, `CONDITIONAL` or `UNSUITABLE`.
+5. **Calculate comparison metrics.** Only perform appropriate calculations on valid overlapping data.
+6. **Register disagreement.** Separate numerical differences from their significance to the investigation.
+7. **Invite interpretations.** Record candidate explanations and evidence that could test them.
+
+Comparison suitability is not a universal score.
+
+For example, comparing Sentinel-2 native 10m NDVI with Landsat 30m NDVI is not equivalent to comparing both datasets after transformation to a common grid. Even after resampling, differences in sensor characteristics, measurement support and processing remain relevant.
+
+We should show the suitability assessment before showing a difference map.
+
+### **Disagreement types**
+
+| Type                                 | Meaning                                                |
+| ------------------------------------ | ------------------------------------------------------ |
+| Sensor disagreement                  | Different sensing systems produce different results    |
+| Processing disagreement              | Different processing choices produce different results |
+| Evidence interpretation disagreement | People interpret evidence differently                  |
+
+Temporal separation is a comparison dimension, not necessarily a fourth disagreement category.
+
+Metrics such as MAE, RMSE, correlation, IoU, area difference and boundary displacement are useful only when their assumptions are appropriate. Correlation is not agreement. IoU is not accuracy. A reference dataset is not automatically ground truth.
+
+## **5.4 Workflow D — Contribution and withdrawal**
+
+A contribution is not just a comment row.
+
+It may contain an observation, narrative, interpretation, proposal or challenge, each of which should be represented and classified appropriately.
+
+Consent and review must remain separate.
+
+| Consent / rights                         | Review                              |
+| ---------------------------------------- | ----------------------------------- |
+| What may be done with this contribution? | Has the contribution been examined? |
+| Who may access it?                       | Is it reviewed or disputed?         |
+| Can it be processed or redistributed?    | What did the reviewer decide?       |
+| Can the contributor withdraw it?         | What is its review history?         |
+
+### **Withdrawal lifecycle**
+
+## **Withdrawal and downstream impact**
+
+1. Receive and authenticate the withdrawal request.
+2. Contain access and processing while the request is assessed.
+3. Traverse governance dependencies to find derived products, exports, caches, indexes and AI-generated summaries.
+4. Classify each dependent artifact for restriction, redaction, regeneration or withdrawal.
+5. Assess whether claims supported by other evidence remain supportable.
+6. Apply changes and invalidate relevant caches and indexes.
+7. Verify completion and record the stewardship decision.
+8. Communicate limitations, including that external copies already downloaded may not be recoverable.
+
+This is a crucial consistency requirement: immutable scientific provenance must not become an excuse to retain personal or sensitive information against a valid withdrawal, deletion obligation or community agreement.
+
+# **6. Scientific comparison and uncertainty architecture**
+
+This section consolidates the scientific integrity reviews.
+
+## **6.1 Comparability assessment**
+
+Every comparison should evaluate:
+
+| Dimension  | Questions                                                                |
+| ---------- | ------------------------------------------------------------------------ |
+| Temporal   | How far apart were acquisitions? Are they comparable for the phenomenon? |
+| Spatial    | What are the native grid, effective resolution and measurement support?  |
+| Spectral   | Are the bands comparable? Are bandpass differences relevant?             |
+| Processing | Were atmospheric correction, scaling and resampling methods different?   |
+| Quality    | What QA masks, cloud masks and validity conditions apply?                |
+| Purpose    | Is the comparison appropriate for the question being asked?              |
+
+The output is a reasoned suitability classification, with explanations and supporting metadata.
+
+## **6.2 Uncertainty architecture**
+
+Uncertainty should be represented by type, not collapsed into one number.
+
+- Measurement uncertainty.
+- Sampling uncertainty.
+- Processing uncertainty.
+- Model uncertainty.
+- Interpretive uncertainty.
+
+Where uncertainty cannot be quantified, record that explicitly.
+
+A sensitivity experiment can show how a result changes when processing parameters change. It does not automatically quantify all uncertainty.
+
+Useful concepts include:
+
+`ProcessingExperiment`, `ParameterSet`, `SensitivityAssessment`, `UncertaintyAssessment` and `ConclusionStability`.
+
+## **6.3 Disagreement is not a vote**
+
+A disagreement may be numerically large but irrelevant to the research question. A small difference may be significant for a particular ecological feature or decision.
+
+Therefore BSO separates:
+
+1. Numerical disagreement.
+2. Spatial or temporal distribution of disagreement.
+3. Compatibility and limitations.
+4. Contextual interpretation of relevance.
+
+The lifecycle may include:
+
+`IDENTIFIED`, `UNDER_ASSESSMENT`, `UNRESOLVED`, `PARTIALLY_RECONCILED`, `CORROBORATED`, `CONTEXTUAL_DIFFERENCE`, `COMPARISON_INVALIDATED`.
+
+The platform should not resolve disagreement through popularity, voting or a single automated confidence score.
+
+# **7. Data architecture and persistence**
+
+## **7.1 System of record**
+
+**PostgreSQL + PostGIS**
+
+M1 authoritative store
+
+Domain entities, investigation state, evidence identity and versions, relationships, permissions, consent, provenance metadata, comparison assessments, job state and spatial indexes.
+
+**Object storage**
+
+COGs, GeoParquet, Zarr where required, large derived artifacts, processing manifests, permitted snapshots and exports.
+
+**Temporary processing storage**
+
+Worker scratch space, staged downloads, intermediate rasters and attempt-specific outputs with explicit lifecycle and cleanup.
+
+### **What belongs where?**
+
+| Data                                  | Store                                              |
+| ------------------------------------- | -------------------------------------------------- |
+| Investigation and evidence metadata   | PostgreSQL                                         |
+| Evidence relationships and provenance | PostgreSQL                                         |
+| AOIs and spatial queries              | PostGIS                                            |
+| Job and attempt lifecycle             | PostgreSQL                                         |
+| Raster and binary artifacts           | Object storage                                     |
+| Processing manifests                  | Object storage plus indexed metadata in PostgreSQL |
+| Large temporary intermediate files    | Worker scratch / temporary object storage          |
+| Rendered raster tiles                 | Tile-serving/cache layer                           |
+
+PostgreSQL is authoritative for domain state. Object storage is authoritative for the bytes of the stored artifact.
+
+## **7.2 Evidence versioning**
+
+Do not assume an external catalogue ID or URL is immutable.
+
+Store:
+
+- Provider and collection.
+- External item ID and asset key.
+- Canonical asset reference.
+- Metadata snapshot.
+- Retrieval timestamp.
+- ETag and Last-Modified when available.
+- Checksum where available.
+- Integrity status.
+
+Integrity states:
+
+- `VERIFIED_CHECKSUM`
+- `PROVIDER_VERSION_ONLY`
+- `UNVERIFIED`
+
+If a provider updates an object at the same URL, BSO must be able to recognise that the underlying bytes may have changed.
+
+A derived product should reference the exact EvidenceVersion and AssetRevision used, not just a mutable external URL.
+
+## **7.3 Provenance manifest**
+
+A manifest should record:
+
+- Exact input evidence versions.
+- Input asset references and integrity status.
+- AOI version.
+- Operation and algorithm version.
+- Parameter set.
+- Band mapping.
+- Scaling and offsets.
+- Cloud and quality masking.
+- Resampling method.
+- Software and container digest.
+- Execution metadata.
+- Output artifact references and checksums.
+- Technical and scientific validation outcomes.
+
+This is what makes a derived result inspectable and potentially reproducible.
+
+# **8. Interoperability and federation architecture**
+
+BSO should reuse standards where they solve a defined interoperability problem.
+
+## **8.1 STAC: discovery, not the domain model**
+
+Use STAC for discovery and source metadata interoperability.
+
+BSO maintains its own Evidence and EvidenceVersion identities. A BSO derived asset can optionally be exposed as a STAC Item where that helps external discovery.
+
+A STAC Item does not provide BSO's full semantics for claims, interpretations, limitations, review and governance.
+
+## **8.2 OGC API exposure**
+
+Use the standards selectively:
+
+| Standard          | Potential BSO role                                |
+| ----------------- | ------------------------------------------------- |
+| OGC API Features  | Access to spatial domain features                 |
+| OGC API Tiles     | Standardised access to map tiles                  |
+| OGC API Records   | Catalogue and resource discovery                  |
+| OGC API Processes | Possible remote processing integration, if needed |
+
+These are not reasons to implement every OGC API in M1. The initial application can use a simpler internal API and expose standard endpoints later where interoperability has a concrete use case.
+
+## **8.3 Semantic foundations**
+
+| Standard / vocabulary | What it contributes                                        |
+| --------------------- | ---------------------------------------------------------- |
+| SOSA/SSN              | Sensors, observations, procedures and features of interest |
+| QUDT                  | Quantities, units and dimensions                           |
+| SKOS                  | Controlled vocabularies and concept schemes                |
+| GCMD                  | Earth-science keywords                                     |
+| CF Conventions        | Climate and atmospheric data conventions                   |
+| PROV-O                | Provenance entities, activities and agents                 |
+| W3C Web Annotation    | Annotation concepts                                        |
+
+These standards are complementary. BSO needs a domain profile and mappings, not an attempt to force every entity into one ontology.
+
+## **8.4 Federation topology**
+
+## **Hybrid federation**
+
+**Central BSO investigation layer**
+
+Investigation · Evidence references · Relationships · Claims · Contributions · Governance
+
+**External provider A**
+
+Catalogue and source assets remain with provider
+
+**Institution B**
+
+Partner-hosted data and controlled access
+
+**Community source C**
+
+Locally governed observations and knowledge
+
+**BSO-managed artifacts**
+
+Permitted snapshots and derived outputs
+
+BSO centralises the investigation and relationship layer, not necessarily the underlying data.
+
+Federation is a future capability, not an M1 deliverable.
+
+M1 should implement a small number of source adapters and durable external references. It should not attempt distributed queries, institutional identity federation or a universal federation protocol.
+
+# **9. Security, privacy and governance architecture**
+
+Security is not a separate feature added after the scientific platform. It affects evidence discovery, processing, asset access, contribution, provenance and federation.
+
+## **9.1 Security boundaries**
+
+| Boundary                      | Required control                                        |
+| ----------------------------- | ------------------------------------------------------- |
+| Public internet → application | HTTPS reverse proxy, request limits and authentication  |
+| Frontend → API                | Server-side authorisation for every protected operation |
+| API → database                | Private network, least-privilege database credentials   |
+| API → object storage          | Server-side credentials and scoped access               |
+| Worker → external source      | Validated URLs, restricted network access and timeouts  |
+| Worker → storage              | Scoped write access to permitted artifact locations     |
+| User → sensitive contribution | Purpose-specific access and consent checks              |
+| Export → external recipient   | Re-evaluate rights and restrictions before publication  |
+
+A user who can view an investigation must not automatically gain permission to download every source asset or process every contribution in it.
+
+## **9.2 Federation introduces a security problem**
+
+A source adapter may fetch data from URLs supplied by an external catalogue. That creates a Server-Side Request Forgery risk.
+
+The adapter must validate:
+
+- Allowed URL schemes.
+- Hostnames and resolved IP addresses.
+- Redirect destinations.
+- Private and link-local address ranges.
+- Connection and read timeouts.
+- Maximum response size.
+- Content type and file structure.
+
+Do not let catalogue metadata become an unrestricted instruction to the worker about what to download.
+
+## **9.3 Contribution permissions**
+
+Roles should be scoped to the work they perform.
+
+| Role                   | Typical responsibility                             |
+| ---------------------- | -------------------------------------------------- |
+| Contributor            | Submit observations, interpretations and proposals |
+| Scientific reviewer    | Review scientific methods and claims               |
+| Community steward      | Govern community knowledge and its permitted use   |
+| Data steward           | Manage evidence rights, restrictions and retention |
+| Investigation owner    | Manage an investigation and its participants       |
+| Platform administrator | Operate the application and infrastructure         |
+| Institutional partner  | Access agreed institutional resources              |
+
+Infrastructure administrators should not automatically have unrestricted access to sensitive community knowledge.
+
+## **9.4 AI boundaries**
+
+AI is an assistant to the investigation, not an authority over its evidence.
+
+Permitted uses:
+
+- Help translate a user's question into a structured query proposal.
+- Summarise permitted metadata and documented limitations.
+- Suggest candidate comparisons.
+- Suggest possible explanations grounded in available evidence.
+- Help organise contributions and prepare review material.
+
+Not permitted as an autonomous authority:
+
+- Declaring ecological causes from correlation alone.
+- Inventing field observations.
+- Treating a model output as an empirical observation.
+- Deciding that one interpretation is scientifically true.
+- Bypassing permissions through embeddings, summaries or retrieval.
+
+For M1, AI is optional. The system should first demonstrate reliable evidence registration, comparison, limitations and provenance without depending on an LLM.
+
+# **10. Deployment and operational architecture**
+
+## **10.1 Three deployment maturity levels**
+
+**M1 — Fellowship demonstrator**
+
+Build now
+
+# **One deployable application**
+
+- React frontend.
+- Modular backend API.
+- Separate Python processing worker.
+- PostgreSQL/PostGIS.
+- Local or S3-compatible object storage.
+- TiTiler for raster visualisation.
+- Docker Compose.
+- Basic logs, health checks and tested backups.
+
+**M2 — Shared research platform**
+
+- Managed PostgreSQL and durable object storage.
+- Independent API, worker and tile-serving scaling.
+- OpenTelemetry-compatible metrics, logs and traces.
+- More source adapters and controlled partner access.
+- More mature identity, permissions and operational recovery.
+- Evaluate Celery or another worker system only if job volume and queue needs justify it.
+
+**M3 — Institutional and federated observatory**
+
+- Partner-hosted evidence and processing.
+- Federated identity and institutional permissions.
+- Standardised interoperability endpoints.
+- Governance agreements and stewardship workflows.
+- Distributed processing and source-specific access.
+- Deployment options for institutions that cannot centralise data.
+
+The maturity levels are not three separate products. They are stages in the evolution of one architecture.
+
+## **10.2 M1 technology choices**
+
+| Layer                | Proposed technology                                                | Reason                                             |
+| -------------------- | ------------------------------------------------------------------ | -------------------------------------------------- |
+| Frontend             | React + TypeScript                                                 | Investigation and map interface                    |
+| Backend              | Python API, e.g. FastAPI                                           | Natural integration with geospatial processing     |
+| Spatial database     | PostgreSQL + PostGIS                                               | Domain state, relationships and spatial operations |
+| Processing           | Python, GDAL, Rasterio, Xarray where appropriate                   | Raster and scientific workflows                    |
+| Catalogue access     | PySTAC Client / STAC API adapters                                  | External data discovery                            |
+| Raster storage       | Cloud Optimized GeoTIFF                                            | Efficient remote access to raster data             |
+| Vector storage       | GeoParquet where suitable; PostGIS for operational spatial records | Analytical artifacts versus domain records         |
+| Raster tiles         | TiTiler                                                            | On-demand raster visualisation                     |
+| Background execution | PostgreSQL-backed job queue                                        | Simple persistent M1 queue                         |
+| Deployment           | Docker Compose                                                     | Repeatable laptop and single-server deployment     |
+| Observability        | Structured logs, metrics and request/job correlation               | Diagnose processing and API failures               |
+
+These are proposed implementation choices, not a claim that every technology is already validated in the prototype.
+
+## **10.3 What we deliberately defer**
+
+| Technology or capability       | Why it is not needed yet                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Kafka                          | No demonstrated event volume or independent event-stream consumers                                |
+| Redis                          | No demonstrated cache, broker or coordination requirement that PostgreSQL cannot initially handle |
+| Celery                         | Introduces another operational component before the basic job lifecycle is proven                 |
+| Airflow                        | M1 workflows are bounded processing jobs, not yet complex scheduled data pipelines                |
+| Kubernetes                     | No current multi-service orchestration or scaling requirement                                     |
+| Microservices                  | Domain boundaries are still evolving and do not yet need independent deployment                   |
+| Graph database                 | Typed relationships and bounded traversal are manageable in PostgreSQL                            |
+| Read replicas                  | No measured read bottleneck                                                                       |
+| Multi-region active-active     | Far beyond fellowship demonstrator reliability needs                                              |
+| Enterprise monitoring platform | Begin with useful instrumentation and operational signals                                         |
+
+The principle is not that these technologies are unsuitable. It is that adopting them without a demonstrated need would increase the number of things that can fail.
+
+## **10.4 Worker reliability**
+
+For M1, the PostgreSQL job queue should use:
+
+- `SELECT ... FOR UPDATE SKIP LOCKED` to claim available work.
+- Leases and heartbeats to detect stalled workers.
+- Monotonically increasing fencing tokens to prevent stale workers from publishing.
+- Bounded retry with exponential backoff and jitter for transient failures.
+- No automatic retry for invalid inputs or scientific validation failures.
+- Resource limits for CPU, memory, scratch disk, execution time, AOI size and output size.
+
+A single server deployment has a single point of failure. We should state that openly rather than imply production-grade high availability.
+
+## **10.5 Operational objectives**
+
+Proposed M1 objectives, not proven service guarantees:
+
+| Measure                  | Initial target                               |
+| ------------------------ | -------------------------------------------- |
+| Recovery point objective | 24 hours                                     |
+| Recovery time objective  | 4 hours                                      |
+| Backup                   | Daily database and required artifact backups |
+| Backup location          | Separate from the running application host   |
+| Restore test             | Before an external demonstration             |
+| Health checks            | API, database, worker and tile service       |
+| Processing visibility    | Job ID, attempt ID, status, failure reason   |
+| Deployment               | Versioned images and database migrations     |
+
+A backup is only useful if it can be restored. Restore testing is part of the architecture, not optional administration.
+
+# **11. Cross-architecture consistency review**
+
+This is where the ten separate reviews need to be challenged against one another. The purpose is to catch contradictions before we translate the HLD into database tables and APIs.
+
+
+
+Consistency review
+
+**The consolidated architecture is internally coherent, subject to the controls below.**
+
+
+
+| Potential contradiction                             | Risk                                                                    | Resolution in the consolidated design                                                               |
+| --------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| STAC Item versus BSO Evidence                       | Confusing catalogue identity with scientific evidence identity          | Separate BSO EvidenceVersion from external STAC records and assets                                  |
+| External asset reference versus reproducibility     | Provider may change or remove an asset                                  | Record metadata snapshots, integrity status and permitted copies                                    |
+| Immutable provenance versus withdrawal              | Sensitive data may remain retained because it is part of lineage        | Preserve only lawful and permitted audit metadata; redact or delete governed content where required |
+| Derived product versus source permissions           | A public output could disclose restricted source information            | Explicit governance dependencies and rights checks on derivatives                                   |
+| AI retrieval versus consent                         | Restricted content could leak through summaries or embeddings           | Permission-aware retrieval and cache invalidation; exclude sensitive contributions from M1 AI       |
+| Object storage versus database transactions         | An object may exist without a registered database record                | Staged publication and orphan reconciliation                                                        |
+| Federation versus worker security                   | External catalogue links could target internal infrastructure           | URL, DNS, redirect and IP validation                                                                |
+| COG versus signed URLs                              | Tile service may need range access after a URL expires                  | Refresh credentials or proxy access; do not treat expiring signed URLs as permanent identity        |
+| Job success versus scientific validity              | A technically completed output may be scientifically unsuitable         | Separate technical validation, scientific validation and comparison suitability                     |
+| Epistemic status versus review status               | A reviewed interpretation could be mistaken for empirical truth         | Independent epistemic classification and review lifecycle                                           |
+| Database queue versus future scaling                | PostgreSQL queue may become a bottleneck                                | Retain it for M1; measure queue delay and throughput before adopting another broker                 |
+| OGC APIs versus internal workflows                  | Standards endpoints could be confused with the application's domain API | Keep internal domain contracts distinct from interoperability endpoints                             |
+| Evidence revision versus derived output             | New source versions may silently invalidate old conclusions             | Immutable inputs and explicit impact assessment/reassessment                                        |
+| Disagreement metrics versus scientific significance | A numeric difference could be presented as ecological significance      | Separate metrics from contextual relevance assessment                                               |
+| Governance audit versus privacy                     | Audit history may retain identifying or sensitive content               | Minimise retained data and support lawful redaction/deletion                                        |
+
+## **11.1 Five particularly important implementation invariants**
+
+These should become automated tests and review criteria.
+
+**Invariant 1 — A derived product must have traceable inputs.**
+
+No successfully registered DerivedProduct without a valid manifest and references to exact input versions.
+
+**Invariant 2 — A comparison cannot hide incompatibility.**
+
+No comparison result should be presented without its declared purpose, compatibility assessment and limitations.
+
+**Invariant 3 — Permissions apply beyond the original contribution.**
+
+Derived products, exports, caches, indexes and AI retrieval must respect the applicable rights and restrictions.
+
+**Invariant 4 — A processing retry cannot overwrite a newer successful result.**
+
+Attempt-specific output keys and fencing tokens prevent stale workers from publishing.
+
+**Invariant 5 — Review does not transform epistemic character.**
+
+A reviewed interpretation remains an interpretation. It does not become an empirical measurement because a reviewer accepted it.
+
+## **11.2 Remaining architecture risks**
+
+There are still questions that architecture alone cannot resolve:
+
+1. **Data preservation:** Which sources and outputs can legally be retained, mirrored or redistributed?
+2. **Community governance:** Who has authority to define access, spatial precision, attribution and withdrawal conditions for situated knowledge?
+3. **Scientific review:** What kinds of claims require scientific review, and who is qualified to conduct it?
+4. **Interoperability profile:** Which standards and vocabularies should be mandatory versus optional mappings?
+5. **Institutional stewardship:** Who operates, funds and maintains the platform after the fellowship?
+6. **Long-term sustainability:** How are storage, processing, hosting, security updates and community stewardship funded?
+
+These should be handled through collaborative discussions and governance design, not filled with arbitrary software defaults.
+
+# **12. Consolidated architecture decision record**
+
+The following is the unified decision register across Reviews 01–10.
+
+| ID     | Decision                                                                       | Status                       |
+| ------ | ------------------------------------------------------------------------------ | ---------------------------- |
+| ADR-01 | Investigation is the primary user-facing object                                | Adopt                        |
+| ADR-02 | Evidence has independent identity and lifecycle                                | Adopt                        |
+| ADR-03 | Empirical, inferred, situated and speculative knowledge remain distinguishable | Adopt                        |
+| ADR-04 | Epistemic character and review state are separate                              | Adopt                        |
+| ADR-05 | Limitations and non-detection are explicit domain concepts                     | Adopt                        |
+| ADR-06 | Comparison requires purpose and compatibility assessment                       | Adopt                        |
+| ADR-07 | Disagreement metrics and contextual significance are separate                  | Adopt                        |
+| ADR-08 | Provenance is recorded through immutable versions and manifests                | Adopt                        |
+| ADR-09 | PostgreSQL/PostGIS is the authoritative domain store                           | Adopt                        |
+| ADR-10 | Large artifacts are stored separately in object storage                        | Adopt                        |
+| ADR-11 | Typed relationships are implemented in relational storage initially            | Adopt                        |
+| ADR-12 | Processing experiment, job and attempt are separate                            | Adopt                        |
+| ADR-13 | PostgreSQL-backed job queue for M1                                             | Adopt for M1                 |
+| ADR-14 | Processing publication uses immutable artifacts and reconciliation             | Adopt                        |
+| ADR-15 | STAC is used for discovery, not as the BSO domain model                        | Adopt                        |
+| ADR-16 | OGC and semantic standards are integrated selectively                          | Adopt                        |
+| ADR-17 | Hybrid federation is the long-term direction                                   | Adopt as target              |
+| ADR-18 | Consent, rights, review and withdrawal are separate concepts                   | Adopt                        |
+| ADR-19 | Governance dependencies propagate to derived content                           | Adopt                        |
+| ADR-20 | Modular monolith with separate workers for M1                                  | Adopt                        |
+| ADR-21 | Docker Compose for the initial deployable demonstrator                         | Adopt                        |
+| ADR-22 | COG-based raster delivery and TiTiler for visualisation                        | Adopt, validate in prototype |
+| ADR-23 | OpenTelemetry-compatible instrumentation                                       | Adopt as direction           |
+| ADR-24 | Kubernetes, Kafka, Redis and microservices are deferred                        | Defer                        |
+| ADR-25 | AI is advisory and permission-aware, not an authority                          | Adopt                        |
+| ADR-26 | Federated identity and distributed processing are future capabilities          | Defer                        |
+
+The ADRs should be stored in the project repository, with a short context, alternatives considered, decision, consequences and date for each. If an assumption changes, we should update the relevant ADR rather than silently changing the architecture.
+
+# **13. The actual M1 demonstrator: Bellandur investigation**
+
+Now we need to reduce the architecture to something we can genuinely build and demonstrate before the fellowship LOI deadline.
+
+The demonstrator must prove the core idea, not implement every future capability.
+
+## **13.1 Proposed investigation**
+
+**Investigation: Bellandur Lake**
+
+Proposed M1 case study
+
+[After Froth, It is Now Flame in Bellandur Amani Lake](https://images.openai.com/static-rsc-4/310Rd2CiAPBnSVPyAoNPeQwwzRej1vqbLPR6vsAgjHLpAqJFQGkZdbtYica0tqLS-Tg2150qzJTlB6FjLOU_fozRewWNQcd3dwUX3YbeYWMlX1EYDsRE78RJy7IPVlSi0dOea4HC6x0HmEFwDJA7rWbNugxOx1EVqTgtQUmQg5E?purpose=inline)
+
+[Bellandur: Why Bengaluru's Bellandur is more than a lake](https://images.openai.com/static-rsc-4/FIHcDjs2-h9SCkJ1wSGb185J8U7FKvi2GOI5OX7gVLR7oiOAddMr26o8DuLtA3725wdhmq7jJmiMpbh7n7K1KgfTlAvT4J7_M_cFO1lL_FtlaXfnJ5lyPInbBwOnpiEZOwPCUDx49imYtLpYI8Sbky7zJTPpu33c5pc_6BSxHX4?purpose=inline)
+
+[Bellandur and Varthur Lakes Rejuvenation Blueprint](https://images.openai.com/static-rsc-4/8eguENPhLZNTrqdJgI8GRPdg2VQ4mNsD9AfN3dh6xq1EBN6MQ_TG0mQ63RrHoLOBOKuisr-L3pzMiWNI5IJMyZ1VHrhCxHokbA2yH8GdbLs6dFqUPnX4Qbpo9zLbDA_sXu-nAkZe1USC8_U8TCa3Ly6xM77QWcRJN4-pS8S17Pc?purpose=inline)
+
+10
+
+**Research question**
+
+How do sensor characteristics, spatial resolution, acquisition timing and processing choices affect the vegetation patterns we can observe around Bellandur Lake—and what remains uncertain even after comparing observations?
+
+**Study period:** January 2023 – December 2025.
+
+**Primary observation:** Vegetation patterns around the lake and their observability under different sensing and processing conditions.
+
+This is an investigation about how observations are produced and limited. It is not a claim that a particular ecological change has already been established.
+
+## **13.2 Candidate evidence**
+
+| Source                          | Role in the investigation                                                 | Important caution                                            |
+| ------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Sentinel-2 L2A                  | Higher spatial detail for selected visible and near-infrared observations | Cloud, shadow, band and processing limitations               |
+| Landsat Collection 2 L2         | Independent sensor and coarser spatial perspective                        | Different measurement characteristics and temporal sampling  |
+| HLS S30/L30                     | Harmonised perspective for cross-sensor analysis                          | Harmonisation does not make it ground truth                  |
+| Field or published observations | Context and possible corroboration                                        | Must preserve method, date, location and epistemic character |
+
+We must first establish that the required assets are accessible and sufficiently overlapping for a defensible comparison.
+
+The alternatives are:
+
+1. A cross-sensor comparison where suitable paired evidence exists.
+2. A common-grid comparison where transformations are justified.
+3. A temporal observation-gap investigation if suitable pairs are unavailable.
+
+We should not force a Sentinel-2 versus Landsat comparison just to demonstrate a comparison feature.
+
+## **13.3 Proposed investigation pipeline**
+
+## **Bellandur evidence pipeline**
+
+1. Define and review the AOI polygon. Record its source and rationale.
+2. Query Sentinel-2, Landsat and HLS catalogues for the study period.
+3. Record item metadata, acquisition dates, collection identifiers, assets and processing metadata.
+4. Validate asset accessibility, required bands, QA data and metadata completeness.
+5. Calculate scene coverage and AOI-specific valid-pixel coverage.
+6. Generate a Sensor Passport for each evidence source.
+7. Assess compatibility and select a comparison strategy.
+8. Calculate an NDVI or other explicitly justified vegetation indicator.
+9. Generate comparison metrics and visualise coverage and disagreement.
+10. Record limitations, alternative explanations and additional observation proposals.
+
+### **Scientific implementation checks**
+
+For Sentinel-2, validate the product's scaling, processing baseline and any applicable band offsets before calculating indices.
+
+For Landsat, use the relevant Collection 2 surface-reflectance scaling and quality flags.
+
+For both, document:
+
+- Band identity and mapping.
+- Nodata and quality-mask policy.
+- Cloud and shadow treatment.
+- Native grid and resampling.
+- Valid overlapping area.
+- Temporal difference between acquisitions.
+- AOI-specific valid-pixel fraction.
+- Output grid and effective resolution.
+
+Do not infer data quality from scene-level cloud cover alone.
+
+## **13.4 What the user should see**
+
+The demonstrator should tell a coherent story through the interface.
+
+## **Proposed BSO investigation interface**
+
+**01 — Investigation**
+
+What are we trying to understand?
+
+Bellandur Lake vegetation observability, 2023–2025.
+
+**02 — Evidence and Sensor Passports**
+
+What are we observing with?
+
+Sensor, acquisition date, native resolution, bands, processing and known limitations.
+
+**03 — Observation coverage**
+
+What did we actually get to observe?
+
+Spatial coverage, temporal gaps, cloud and shadow exclusions, valid pixels.
+
+**04 — Compare observations**
+
+Where do the results differ, and is the comparison suitable?
+
+Compatibility assessment, difference visualisation, metrics and limitations.
+
+**05 — Interpretations**
+
+What might explain the differences?
+
+Separate documented facts, candidate explanations and unresolved questions.
+
+**06 — What else should we observe?**
+
+What is missing from the current evidence?
+
+Structured alternative observation proposals and review.
+
+## **13.5 M1 acceptance criteria**
+
+| Capability      | Acceptance condition                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| Investigation   | User can create and inspect a Bellandur investigation                                                 |
+| AOI             | A reviewed polygon is persisted with provenance                                                       |
+| Discovery       | At least one real source adapter returns usable catalogue records                                     |
+| Evidence        | Evidence records retain exact external references and metadata snapshots                              |
+| Sensor Passport | Key sensor and processing limitations are visible                                                     |
+| Asset access    | Required source assets are actually accessible and validated                                          |
+| Processing      | At least one documented processing operation completes                                                |
+| Reproducibility | Derived artifact has an inspectable processing manifest                                               |
+| Comparison      | One defensible cross-sensor comparison or temporal-gap analysis is demonstrated                       |
+| Suitability     | Compatibility assessment is shown before interpretation                                               |
+| Limitations     | Observation gaps and uncertainty are explicitly represented                                           |
+| Interpretation  | At least one grounded interpretation is linked to evidence                                            |
+| Contribution    | A user can submit a structured observation or interpretation                                          |
+| Proposal        | A user can propose an alternative observation                                                         |
+| Governance      | Permission and review states are distinct; withdrawal is demonstrated using synthetic restricted data |
+| Deployment      | The complete demonstrator runs repeatably on a laptop                                                 |
+
+The demonstrator does not need a full production identity provider, federated institutions, distributed processing, a large community network or a general-purpose AI agent.
+
+# **14. Implementation sequence and critical path**
+
+The deadline makes sequencing important. We should avoid spending the remaining time building infrastructure that does not contribute to a demonstrable investigation.
+
+## **Implementation plan to the LOI**
+
+1. **Phase 1 — Validate the data**
+
+   First priority
+   - Freeze the AOI and research question.
+   - Query the live catalogues.
+   - Test pagination, authentication and asset downloads.
+   - Confirm the required bands and metadata.
+   - Assess whether a defensible comparison is possible.
+
+   **Exit condition:** real evidence is accessible and the scientific path is justified.
+2. **Phase 2 — Build the evidence foundation**
+   - Create PostgreSQL/PostGIS domain schema.
+   - Implement investigation, evidence and evidence version.
+   - Build source adapters.
+   - Store metadata snapshots and asset references.
+   - Display the Sensor Passport.
+
+   **Exit condition:** the investigation can show real, traceable evidence.
+3. **Phase 3 — Processing and comparison**
+   - Implement processing experiment/job/attempt.
+   - Build the Python worker and manifest publication.
+   - Implement one processing workflow.
+   - Validate output and comparison suitability.
+   - Show valid coverage and disagreement.
+
+   **Exit condition:** one complete scientific workflow is reproducible and inspectable.
+4. **Phase 4 — Interpretation and participation**
+   - Implement limitations and epistemic classification.
+   - Add claims and interpretations.
+   - Add alternative observation proposals.
+   - Add contribution and review states.
+   - Demonstrate a synthetic withdrawal scenario.
+
+   **Exit condition:** the platform demonstrates more than a map viewer.
+5. **Phase 5 — End-to-end demonstration**
+   - Deploy with Docker Compose.
+   - Test the full investigation journey.
+   - Verify provenance and governance.
+   - Prepare screenshots and a short recorded walkthrough.
+   - Document known limitations and future collaboration.
+
+   **Exit condition:** a reviewer can understand the product's unique contribution without a lengthy technical explanation.
+
+The dependency that can derail everything is data feasibility. We should validate that before committing to a particular cross-sensor comparison or building the interface around assumed results.
+
+# **15. What should be collaborative rather than privately invented?**
+
+The platform is intended to support different forms of knowledge. It would contradict the project's premise if we independently decided all the governance and scientific standards ourselves.
+
+I would explicitly plan collaborative discussions in the first quarter of the project, while making clear that no partnership or commitment has yet been secured.
+
+| Potential collaborator                        | What to discuss                                               | What BSO gains                                                  |
+| --------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| Remote-sensing researchers                    | Sensor comparability, uncertainty and processing validity     | Scientific review of the comparison model                       |
+| Ecologists and wetland researchers            | What vegetation indicators can and cannot establish           | Ecological context and alternative observations                 |
+| Open geospatial communities                   | STAC, OGC and reusable geospatial components                  | Interoperability rather than rebuilding existing infrastructure |
+| Environmental organisations                   | Local monitoring gaps and field evidence                      | Practical observation questions                                 |
+| Community organisations and knowledge holders | Consent, stewardship, attribution and spatial sensitivity     | Legitimate governance rather than imposed platform rules        |
+| Data providers or research institutions       | Catalogue access, asset persistence and institutional hosting | Better source integration and possible long-term maintenance    |
+
+The collaboration question is not simply, “Who can help us build the software?”
+
+It is:
+
+**Which parts of the observatory should be reused, governed or maintained by existing communities and institutions, rather than becoming a new responsibility of the project?**
+
+This should influence the final architecture and sustainability plan.
+
+# **16. Unresolved decisions before the LLD**
+
+The architecture is sufficiently defined to proceed, but these decisions should remain open until we have evidence.
+
+| Decision                | What must be established                                                  | Why it matters                                                    |
+| ----------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| AOI boundary            | Which Bellandur boundary is scientifically and geographically defensible? | A rough bounding box is not a wetland boundary                    |
+| Primary data source     | Which catalogue provides the most reliable accessible assets?             | Determines actual ingestion and processing implementation         |
+| Comparison strategy     | Cross-sensor, common-grid or temporal-gap analysis?                       | Determines scientific validity and processing scope               |
+| Evidence retention      | Which assets may be cached or copied?                                     | Affects reproducibility, licensing and storage                    |
+| Scientific vocabulary   | Which terms and mappings should be mandatory?                             | Prevents incompatible metadata and interpretations                |
+| Contribution governance | Who can approve access and withdrawal decisions?                          | Determines real governance authority                              |
+| Long-term stewardship   | Who maintains infrastructure and domain governance?                       | Determines whether the observatory can outlive the fellowship     |
+| AI integration          | Is there a demonstrated task that AI materially improves?                 | Prevents AI from becoming an unnecessary architectural dependency |
+
+We should not resolve these by guessing. Some require experiments; others require collaboration.
+
+# **17. Final architecture assessment**
+
+# **Architecture review verdict**
+
+Ready for detailed design
+
+**The architecture is coherent enough to move into implementation design, but not yet validated as a working scientific system.**
+
+**What is architecturally established**
+
+- A clear investigation-centred domain model.
+- Separation of evidence, inference, claims and interpretation.
+- Explicit representation of limitations, non-detection and uncertainty.
+- A defensible comparison and disagreement model.
+- Versioned processing and provenance.
+- Consent, rights, review and withdrawal as separate concerns.
+- Hybrid interoperability and federation.
+- A simple, deployable M1 topology.
+
+  **What still needs proof**
+- Real catalogue and asset accessibility.
+- Bellandur-specific data coverage.
+- Scientific suitability of the selected comparison.
+- Correctness of the processing pipeline.
+- End-to-end provenance and withdrawal behaviour.
+- Feasibility of collaborative governance and long-term stewardship.
+
+## **The five architecture questions I would challenge in a formal review**
+
+**1. What makes this more than a geospatial dashboard?**
+
+The investigation model, evidence lineage, explicit observability limitations, disagreement assessments, alternative observation proposals and governed contributions. A map is only one interface to that underlying knowledge system.
+
+**2. Why not build everything around STAC?**
+
+STAC solves catalogue discovery and geospatial asset description. It does not model the full lifecycle of investigations, claims, interpretations, review, consent and withdrawal. BSO should integrate with STAC rather than overload it.
+
+**3. Why use PostgreSQL instead of a graph database?**
+
+The relationships are typed and domain-constrained. PostgreSQL/PostGIS supports transactions, spatial queries, relational integrity and bounded recursive traversal. A graph database should be reconsidered only if real query patterns demonstrate a material limitation.
+
+**4. How do we know a difference between two maps is meaningful?**
+
+We do not assume it is. We first assess compatibility, common valid coverage, temporal separation, processing and measurement support. Then we calculate suitable metrics and separately assess relevance to the investigation question.
+
+**5. What happens if someone withdraws knowledge that has already influenced a conclusion?**
+
+We trace governance dependencies, contain access, reassess affected products and claims, invalidate derived caches and summaries where required, and record the stewardship outcome. We do not automatically delete a conclusion if independent evidence still supports it, but we must reassess its basis.
+
+# **18. What we should do next**
+
+I would now stop expanding the architecture research and move into a controlled implementation-design phase.
+
+The next deliverable should be a detailed design package with the following sequence:
+
+| Order | Deliverable         | Contents                                                                                     |
+| ----- | ------------------- | -------------------------------------------------------------------------------------------- |
+| 1     | Domain LLD          | Entity definitions, fields, relationships, state machines and invariants                     |
+| 2     | Database design     | PostgreSQL/PostGIS schema, keys, indexes, constraints and migrations                         |
+| 3     | API contracts       | Investigation, evidence, catalogue, comparison, processing, contribution and governance APIs |
+| 4     | Processing LLD      | Worker lifecycle, queue SQL, leases, fencing, retries, manifests and publication             |
+| 5     | Data adapter design | STAC discovery, provider metadata mapping, asset access and integrity checks                 |
+| 6     | Frontend design     | Investigation workspace, Sensor Passport, coverage, comparison and contribution journeys     |
+| 7     | Deployment design   | Docker Compose, environment configuration, object storage, security and backups              |
+| 8     | Test strategy       | Scientific fixtures, contract tests, permission tests, provenance and withdrawal tests       |
+
+**My recommendation: start with the data feasibility experiment, then freeze the domain model and database schema.** We should not spend days implementing APIs against data assumptions that have not been tested.
+
+The architecture has a coherent direction now. The next challenge is to prove that the Bellandur investigation can produce a scientifically defensible result and that BSO can explain not only what its data shows, but also what the data cannot establish.
+
+That is the distinction we should protect throughout implementation.&#x20;

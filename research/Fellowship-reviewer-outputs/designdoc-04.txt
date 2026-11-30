@@ -1,0 +1,216 @@
+## **Next: build the data-feasibility gate**
+
+Let's move from the experiment concept to something we can execute and evaluate. The next deliverable should be a small, independent discovery utility—not the full Observatory backend.
+
+Its job is to answer one question:
+
+**Can we obtain enough usable, comparable observations over Bellandur to support a defensible first investigation?**
+
+I would keep this as a separate `data-feasibility` module initially. It should produce a report that the Observatory can later ingest, rather than coupling catalogue discovery to the investigation API.
+
+### **A. The three catalogue adapters**
+
+I would use these providers:
+
+| Provider                     | Catalogue                                              | Collection             |
+| ---------------------------- | ------------------------------------------------------ | ---------------------- |
+| Copernicus                   | `https://stac.dataspace.copernicus.eu/v1/`             | `sentinel-2-l2a`       |
+| USGS                         | `https://landsatlook.usgs.gov/stac-server/`            | `landsat-c2l2-sr`      |
+| Microsoft Planetary Computer | `https://planetarycomputer.microsoft.com/api/stac/v1/` | `hls2-s30`, `hls2-l30` |
+
+The Copernicus endpoint and collection are documented in its current STAC documentation.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://documentation.dataspace.copernicus.eu\&sz=32)
+
+Documentation+1
+
+&#x20;USGS provides a STAC search API for Landsat.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://landsatlook.usgs.gov\&sz=32)
+
+LandsatLook+1
+
+&#x20;NASA confirms HLS L30 and S30 are available through the NASA archive and Microsoft's Planetary Computer.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://hls.gsfc.nasa.gov\&sz=32)
+
+Harmonized Landsat Sentinel-2+1
+
+
+
+One important qualification: **HLS is a harmonized product, not an independent validation dataset.** We will compare native products and HLS as different evidence-processing paths.
+
+### **B. Repository addition**
+
+Add this to the project:
+
+```
+data-feasibility/
+├── config/
+│   ├── aoi.geojson
+│   └── feasibility.yaml
+├── src/
+│   ├── catalogues/
+│   │   ├── base.py
+│   │   ├── copernicus.py
+│   │   ├── usgs.py
+│   │   └── planetary_computer.py
+│   ├── discovery.py
+│   ├── metadata.py
+│   ├── coverage.py
+│   └── report.py
+├── reports/
+├── tests/
+├── requirements.txt
+└── README.md
+```
+
+`aoi.geojson` should contain a polygon representing the actual investigation boundary. We should not use an approximate lake bounding box as if it were an authoritative ecological boundary.
+
+For the first run, use a manually reviewed study polygon and record its source, author, date and intended purpose. The polygon is an investigation boundary, not necessarily the official wetland boundary.
+
+### **C. Initial configuration**
+
+```
+investigation:
+  id: bellandur-observation-feasibility
+  title: Observation limitations around Bellandur Lake
+
+time_range:
+  start: "2023-01-01"
+  end: "2025-12-31"
+
+catalogues:
+  copernicus:
+    url: "https://stac.dataspace.copernicus.eu/v1/"
+    collections:
+      - sentinel-2-l2a
+
+  usgs:
+    url: "https://landsatlook.usgs.gov/stac-server/"
+    collections:
+      - landsat-c2l2-sr
+
+  planetary_computer:
+    url: "https://planetarycomputer.microsoft.com/api/stac/v1/"
+    collections:
+      - hls2-s30
+      - hls2-l30
+
+discovery:
+  page_size: 100
+  retain_all_cloud_cover_values: true
+  retain_all_acquisitions: true
+
+report:
+  formats:
+    - json
+    - csv
+```
+
+Notice that we are deliberately not imposing a cloud-cover cutoff. A scene with high overall cloud cover might still have a usable lake area, while a scene with low overall cloud cover might have cloud over the lake itself.
+
+### **D. Implement the first discovery utility**
+
+Install:
+
+```
+pip install pystac-client shapely pyyaml pandas
+```
+
+The following is a starting implementation. It discovers catalogue items and captures their metadata. It does not download or process raster assets yet.
+
+```
+from pathlib import Pathimport jsonimport pandas as pdimport yamlfrom shapely.geometry import shapefrom pystac_client import ClientROOT = Path(__file__).resolve().parents[1]CONFIG = yaml.safe_load(    (ROOT / "config/feasibility.yaml").read_text())AOI = json.loads(    (ROOT / "config/aoi.geojson").read_text())GEOMETRY = shape(AOI["features"][0]["geometry"])START = CONFIG["time_range"]["start"]END = CONFIG["time_range"]["end"]TIME_RANGE = f"{START}T00:00:00Z/{END}T23:59:59Z"def search_catalogue(name, url, collections):    client = Client.open(url)    results = []    for collection in collections:        search = client.search(            collections=[collection],
+```
+
+This is a discovery prototype, not yet a production adapter. In particular, we must test pagination, catalogue-specific metadata differences, authentication, asset access and geometry intersection. The STAC API supports spatial and temporal item searches; the exact properties and assets vary by collection.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://documentation.dataspace.copernicus.eu\&sz=32)
+
+Documentation+1
+
+
+
+### **E. What should the report calculate?**
+
+Catalogue item counts are not enough. We need to assess the actual observation record.
+
+I propose these measures:
+
+| Measure                        | Calculation                                        | Why it matters                                     |
+| ------------------------------ | -------------------------------------------------- | -------------------------------------------------- |
+| Acquisition count              | Number of returned items                           | Basic data availability                            |
+| Temporal distribution          | Acquisitions grouped by month                      | Identifies seasonal gaps                           |
+| Cross-sensor temporal distance | Nearest acquisition difference                     | Finds potentially comparable pairs                 |
+| AOI coverage                   | Intersection of scene footprint with study polygon | Distinguishes scene availability from AOI coverage |
+| Valid-pixel fraction           | Valid pixels / pixels inside AOI                   | Identifies usable coverage                         |
+| Cloud/shadow fraction          | QA-classified cloud and shadow pixels / AOI pixels | Exposes observation gaps                           |
+| Asset availability             | Whether required assets can actually be read       | Distinguishes metadata discovery from usable data  |
+| Resolution                     | Native band and output-grid resolution             | Prevents false equivalence                         |
+
+The last three measures require raster inspection, not just STAC metadata.
+
+### **F. The first experiment's acceptance criteria**
+
+Before choosing a comparison pair, I would require:
+
+**Feasibility gate**
+
+- We have a documented AOI polygon and its provenance.
+- Sentinel-2 items can be discovered and their required assets accessed.
+- Landsat items can be discovered and their required assets accessed.
+- HLS S30 and L30 items can be discovered and accessed.
+- We can identify acquisitions close enough in time for a meaningful comparison.
+- We can calculate AOI-specific valid-pixel coverage.
+- We can identify cloud, shadow, nodata and invalid observations.
+- We can preserve the original metadata and exact source versions.
+- We can explain why a comparison is suitable for its stated purpose.
+
+If Landsat and Sentinel-2 have no sufficiently close observations, we do not force a cross-sensor comparison. We can still demonstrate temporal and spatial observation limitations using Sentinel-2 alone, then use HLS where a defensible comparison exists.
+
+## **Review 06 — the architecture questions we must now resolve**
+
+There is another issue I want us to address before implementation: **what happens when discovery and processing fail?**
+
+Imagine the following sequence:
+
+1. The user starts a processing experiment.
+2. The worker downloads three raster assets.
+3. Two assets are processed successfully.
+4. The third asset fails because the provider is temporarily unavailable.
+5. The worker restarts.
+6. The user retries the same request.
+
+What should happen?
+
+My recommendation is:
+
+- A processing experiment has a stable identity.
+- A processing job has a separate execution identity.
+- Retries reuse the experiment but create or record distinct execution attempts.
+- Every execution has a lease, heartbeat, attempt number and structured error.
+- Intermediate outputs remain temporary and invisible to the investigation.
+- Only validated outputs are published and registered as derived evidence.
+- Idempotency prevents duplicate published outputs.
+- The manifest records the successful inputs and the exact processing configuration.
+
+This is important because **a successful job is not necessarily a scientifically valid result**, and a failed job should not leave partially published evidence.
+
+### **Reviewer question**
+
+Suppose the user changes one processing parameter—for example, the cloud-mask policy—from strict to permissive.
+
+Should the platform:
+
+A. Retry the same processing experiment with the changed parameter?
+
+B. Create a new processing experiment linked to the original one?
+
+C. Create a new evidence version but retain the same experiment?
+
+**My architectural recommendation is B.** The processing configuration has changed, so it is a new experiment. It can reference the same input evidence versions and be linked to the previous experiment as a parameter variation. The output is a new derived evidence object or version, with its own manifest.
+
+That gives us a useful new feature for the Observatory: users can compare how different processing decisions affect the conclusions, without overwriting earlier results.
+
+**Next, we should design the complete processing-job lifecycle, including retry semantics, worker leases, idempotency, output publication and experiment lineage.**

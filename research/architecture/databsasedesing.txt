@@ -1,0 +1,1647 @@
+# **Next phase: Database LLD — turning the BSO domain model into a working schema**
+
+We have established the domain boundaries and provisional M1 entities. Now we need to make those decisions enforceable in PostgreSQL rather than leaving them as documentation.
+
+I am going to design this as a database that can support the Bellandur demonstrator but will not need to be discarded when BSO grows into a federated research platform.
+
+The design has five priorities:
+
+1. Preserve independent evidence identity and immutable versions.
+2. Make scientific lineage queryable.
+3. Keep processing execution safe under retries and worker failures.
+4. Make permissions and contribution governance enforceable.
+5. Avoid a generic schema that stores every concept as unvalidated JSON.
+
+**Important boundary:** this is the proposed database LLD. The actual AOI, provider metadata mappings and source-specific processing fields remain provisional until the live data experiment is run.
+
+# **1. Database design decisions**
+
+## **1.1 PostgreSQL is the system of record**
+
+We will use PostgreSQL with PostGIS.
+
+- PostgreSQL stores domain state and relationships.
+- PostGIS stores AOIs and spatial features.
+- JSONB stores original provider metadata and extensible source-specific properties.
+- Object storage stores raster assets, large derived products and immutable manifests.
+- The database stores references, metadata and checksums for those objects.
+
+We should not store entire raster files in PostgreSQL.
+
+## **1.2 Identity versus version**
+
+This distinction is foundational.
+
+**Evidence**
+
+Stable identity: what scientific evidence object is this?
+
+**Version 1**
+
+Original snapshot
+
+**Version 2**
+
+New source revision
+
+**Version 3**
+
+Corrected metadata
+
+Old versions remain addressable. A new version does not silently rewrite the inputs of an earlier derived product.
+
+A change to a provider's metadata does not necessarily mean the underlying scientific evidence has changed. We should be able to record a new catalogue snapshot without automatically creating a new scientific evidence version.
+
+We therefore distinguish:
+
+- Catalogue snapshot version.
+- BSO evidence version.
+- Asset revision or integrity observation.
+- Derived product version.
+
+These versioning concepts must not be collapsed.
+
+## **1.3 Use relational fields for invariants**
+
+For example:
+
+- `epistemic_class` is a constrained field.
+- `review_state` is a separate constrained field.
+- `processing_job.status` is a constrained field.
+- `evidence_version.version_number` has a uniqueness constraint.
+- Every derived product must identify its processing experiment and input versions.
+
+JSONB is useful for provider metadata, but it should not be the only place where essential domain properties live.
+
+# **2. Logical schema**
+
+The database is divided into six logical areas.
+
+| Area                      | Tables                                                                                                    | Responsibility                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Investigation             | `investigation`, `investigation_question`, `area_of_interest`, `investigation_evidence`                   | Research context                                       |
+| Evidence                  | `evidence`, `evidence_version`, `acquisition`, `evidence_asset`                                           | Scientific evidence and its versions                   |
+| External sources          | `external_source`, `catalogue_item_snapshot`                                                              | Provider and catalogue integration                     |
+| Processing                | `processing_experiment`, `processing_job`, `processing_attempt`, `processing_manifest`, `derived_product` | Reproducible computation                               |
+| Scientific interpretation | `comparison_assessment`, `disagreement`, `limitation`, `claim`, `domain_relationship`                     | Comparability, limitations and knowledge relationships |
+| Governance                | `contribution`, `consent_record`, `review`, `observation_proposal`, `governance_dependency`               | Participation, rights and stewardship                  |
+
+The database should not mirror the frontend's page structure. It should represent the underlying domain.
+
+# **3. PostgreSQL schema — core foundation**
+
+The following is a starting migration, not a claim that it has been executed or tested against your running database.
+
+## **3.1 Extensions and common types**
+
+```
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+CREATE SCHEMA IF NOT EXISTS bso;
+
+CREATE TYPE bso.epistemic_class AS ENUM (
+    'EMPIRICAL',
+    'INFERRED',
+    'SITUATED',
+    'SPECULATIVE'
+);
+
+CREATE TYPE bso.review_state AS ENUM (
+    'NOT_REVIEWED',
+    'UNDER_REVIEW',
+    'REVIEWED',
+    'DISPUTED',
+    'WITHDRAWN'
+);
+
+CREATE TYPE bso.evidence_kind AS ENUM (
+    'SOURCE_OBSERVATION',
+    'FIELD_OBSERVATION',
+    'DERIVED_PRODUCT',
+    'DOCUMENT',
+    'OTHER'
+);
+
+CREATE TYPE bso.integrity_state AS ENUM (
+    'VERIFIED_CHECKSUM',
+    'PROVIDER_VERSION_ONLY',
+    'UNVERIFIED',
+    'UNAVAILABLE'
+);
+
+CREATE TYPE bso.processing_job_state AS ENUM (
+    'QUEUED',
+    'RUNNING',
+    'RETRY_WAIT',
+    'SUCCEEDED',
+    'FAILED',
+    'CANCEL_REQUESTED',
+    'CANCELLED',
+    'BLOCKED'
+);
+
+CREATE TYPE bso.processing_attempt_state AS ENUM (
+    'RUNNING',
+    'SUCCEEDED',
+    'FAILED',
+    'ABANDONED',
+    'CANCELLED'
+);
+
+CREATE TYPE bso.comparison_suitability AS ENUM (
+    'DIRECT',
+    'TRANSFORMED',
+    'CONDITIONAL',
+    'UNSUITABLE'
+);
+
+CREATE TYPE bso.disagreement_type AS ENUM (
+    'SENSOR_DISAGREEMENT',
+    'PROCESSING_DISAGREEMENT',
+    'EVIDENCE_INTERPRETATION_DISAGREEMENT'
+);
+
+```
+
+Why use database enums for these values?
+
+Because these are stable domain states, not arbitrary user-generated labels. A typo such as `SUCCEEDEED` should not become a valid job state.
+
+For values that may evolve frequently, such as controlled vocabularies supplied by partner institutions, a reference table may be better than an enum. We should not make every vocabulary immutable at the database type level.
+
+## **3.2 Investigation and scope**
+
+```
+
+CREATE TABLE bso.investigation (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT,
+
+    status TEXT NOT NULL DEFAULT 'DRAFT'
+        CHECK (status IN (
+            'DRAFT',
+            'ACTIVE',
+            'UNDER_REVIEW',
+            'ARCHIVED'
+        )),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE bso.investigation_question (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    question_text TEXT NOT NULL,
+    purpose TEXT,
+
+    version_number INTEGER NOT NULL
+        CHECK (version_number > 0),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (investigation_id, version_number)
+);
+
+CREATE TABLE bso.area_of_interest (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    version_number INTEGER NOT NULL
+        CHECK (version_number > 0),
+
+    name TEXT NOT NULL,
+
+    geometry geometry(MultiPolygon, 4326) NOT NULL,
+
+    boundary_source TEXT,
+    boundary_method TEXT,
+    boundary_notes TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (investigation_id, version_number),
+
+    CHECK (NOT ST_IsEmpty(geometry)),
+    CHECK (ST_IsValid(geometry))
+);
+
+CREATE INDEX idx_aoi_geometry
+    ON bso.area_of_interest
+    USING GIST (geometry);
+
+```
+
+A subtle point: we store AOI versions independently. If someone changes the investigation boundary, an existing processing manifest must still point to the AOI version used at processing time.
+
+The `MultiPolygon` type is a practical choice for areas with multiple components. If our study boundary is a single polygon, it can still be represented as a one-component multipolygon.
+
+## **3.3 External sources and catalogue snapshots**
+
+```
+
+CREATE TABLE bso.external_source (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    provider_name TEXT NOT NULL,
+    catalogue_name TEXT NOT NULL,
+
+    catalogue_endpoint TEXT NOT NULL,
+    collection_id TEXT,
+
+    licence_identifier TEXT,
+    licence_url TEXT,
+
+    access_mode TEXT NOT NULL DEFAULT 'PUBLIC'
+        CHECK (access_mode IN (
+            'PUBLIC',
+            'AUTHENTICATED',
+            'RESTRICTED',
+            'UNKNOWN'
+        )),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (
+        provider_name,
+        catalogue_name,
+        catalogue_endpoint
+    )
+);
+
+CREATE TABLE bso.catalogue_item_snapshot (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    external_source_id UUID NOT NULL
+        REFERENCES bso.external_source(id),
+
+    external_item_id TEXT NOT NULL,
+
+    snapshot_number INTEGER NOT NULL
+        CHECK (snapshot_number > 0),
+
+    retrieved_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    etag TEXT,
+    last_modified TEXT,
+
+    metadata JSONB NOT NULL,
+
+    snapshot_checksum TEXT,
+
+    UNIQUE (
+        external_source_id,
+        external_item_id,
+        snapshot_number
+    )
+);
+
+CREATE INDEX idx_catalogue_snapshot_item
+    ON bso.catalogue_item_snapshot (
+        external_source_id,
+        external_item_id,
+        retrieved_at DESC
+    );
+
+CREATE INDEX idx_catalogue_metadata
+    ON bso.catalogue_item_snapshot
+    USING GIN (metadata);
+
+```
+
+The full original STAC item should be retained in `metadata`, subject to the applicable retention policy.
+
+We should not assume the catalogue endpoint alone identifies a provider. A provider may expose several catalogues or endpoints, and an endpoint may evolve.
+
+The snapshot checksum helps establish whether the metadata representation changed. It is not a checksum of the underlying raster asset.
+
+# **4. Evidence model**
+
+This is the most important part of the database.
+
+## **4.1 Evidence identity and version**
+
+```
+
+CREATE TABLE bso.evidence (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    title TEXT NOT NULL,
+    description TEXT,
+
+    evidence_kind bso.evidence_kind NOT NULL,
+
+    epistemic_class bso.epistemic_class NOT NULL,
+
+    review_state bso.review_state NOT NULL
+        DEFAULT 'NOT_REVIEWED',
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (id)
+);
+
+CREATE TABLE bso.acquisition (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    platform TEXT,
+    instrument TEXT,
+
+    acquisition_start TIMESTAMPTZ,
+    acquisition_end TIMESTAMPTZ,
+
+    temporal_precision TEXT,
+
+    footprint geometry(MultiPolygon, 4326),
+
+    source_properties JSONB NOT NULL DEFAULT '{}',
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CHECK (
+        acquisition_end IS NULL
+        OR acquisition_start IS NULL
+        OR acquisition_end >= acquisition_start
+    )
+);
+
+CREATE INDEX idx_acquisition_footprint
+    ON bso.acquisition
+    USING GIST (footprint);
+
+CREATE INDEX idx_acquisition_time
+    ON bso.acquisition (
+        acquisition_start,
+        acquisition_end
+    );
+
+CREATE TABLE bso.evidence_version (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    evidence_id UUID NOT NULL
+        REFERENCES bso.evidence(id),
+
+    version_number INTEGER NOT NULL
+        CHECK (version_number > 0),
+
+    acquisition_id UUID
+        REFERENCES bso.acquisition(id),
+
+    source_snapshot_id UUID
+        REFERENCES bso.catalogue_item_snapshot(id),
+
+    integrity_state bso.integrity_state NOT NULL
+        DEFAULT 'UNVERIFIED',
+
+    version_description TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (evidence_id, version_number),
+    UNIQUE (id, evidence_id)
+);
+
+CREATE INDEX idx_evidence_version_evidence
+    ON bso.evidence_version (
+        evidence_id,
+        version_number DESC
+    );
+
+```
+
+A few deliberate decisions:
+
+- `evidence` is the stable identity.
+- `evidence_version` represents a version BSO has chosen to use.
+- `acquisition` describes the sensing event, not the derived raster.
+- `source_snapshot_id` identifies the exact catalogue metadata snapshot associated with the version.
+- `integrity_state` describes how confidently BSO can establish the identity of the underlying source bytes.
+
+We should not put `current_version_id` directly on `evidence` yet. It can be derived from the highest version number or managed through a carefully constrained pointer later. Avoid maintaining two competing definitions of the latest version.
+
+## **4.2 Evidence assets**
+
+An EvidenceVersion can contain several assets.
+
+For example, a Sentinel-2 product may include:
+
+- Red band.
+- Near-infrared band.
+- Scene classification layer.
+- Other quality layers.
+- Product metadata.
+
+An asset must identify the exact version to which it belongs.
+
+```
+
+CREATE TABLE bso.evidence_asset (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    evidence_version_id UUID NOT NULL
+        REFERENCES bso.evidence_version(id),
+
+    asset_key TEXT NOT NULL,
+
+    media_type TEXT,
+    roles TEXT[] NOT NULL DEFAULT '{}',
+
+    canonical_href TEXT,
+
+    storage_mode TEXT NOT NULL
+        CHECK (storage_mode IN (
+            'EXTERNAL_REFERENCE',
+            'MANAGED_COPY',
+            'GENERATED_ARTIFACT'
+        )),
+
+    object_uri TEXT,
+
+    checksum_algorithm TEXT,
+    checksum_value TEXT,
+
+    etag TEXT,
+    last_modified TEXT,
+
+    access_policy JSONB NOT NULL DEFAULT '{}',
+
+    asset_metadata JSONB NOT NULL DEFAULT '{}',
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CHECK (
+        storage_mode = 'EXTERNAL_REFERENCE'
+        OR object_uri IS NOT NULL
+    ),
+
+    UNIQUE (evidence_version_id, asset_key)
+);
+
+CREATE INDEX idx_evidence_asset_version
+    ON bso.evidence_asset(evidence_version_id);
+
+CREATE INDEX idx_evidence_asset_metadata
+    ON bso.evidence_asset
+    USING GIN (asset_metadata);
+
+```
+
+`canonical_href` is not a guarantee that the asset will always be accessible. It is the stable reference supplied by the source, where available.
+
+`object_uri` identifies a managed copy or generated artifact.
+
+We should never store an expiring signed URL as the permanent asset identity. The adapter should refresh access credentials when required.
+
+### **One important future refinement**
+
+The first M1 schema treats an asset as immutable within an EvidenceVersion. If a provider later changes the bytes behind an unchanged URL, we need to record a new asset integrity observation or revision.
+
+For the demonstrator, we can create a new EvidenceVersion when a material source change is established. For a mature system, introduce an explicit `asset_revision` table rather than silently overwriting checksum and ETag fields.
+
+## **4.3 Link evidence to investigations**
+
+```
+
+CREATE TABLE bso.investigation_evidence (
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    evidence_id UUID NOT NULL
+        REFERENCES bso.evidence(id),
+
+    relationship_context TEXT,
+
+    added_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    PRIMARY KEY (investigation_id, evidence_id)
+);
+
+```
+
+This many-to-many relationship allows the same evidence object to support different investigations.
+
+The investigation does not acquire ownership of the evidence or automatically inherit all permissions associated with it.
+
+# **5. Processing database model**
+
+We now translate the processing lifecycle into database constraints.
+
+## **5.1 Processing experiment**
+
+A ProcessingExperiment describes the scientific operation.
+
+It should be immutable after creation. If a user changes a cloud-mask threshold, resampling method or algorithm version, that should create a new experiment.
+
+```
+
+CREATE TABLE bso.processing_experiment (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    name TEXT NOT NULL,
+    description TEXT,
+
+    operation_name TEXT NOT NULL,
+    operation_version TEXT NOT NULL,
+
+    parameter_set JSONB NOT NULL,
+
+    algorithm_digest TEXT,
+    environment_digest TEXT,
+
+    parent_experiment_id UUID
+        REFERENCES bso.processing_experiment(id),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+```
+
+`parent_experiment_id` captures the relationship between an earlier and a modified experiment.
+
+We should not use a mutable experiment row as a configuration editor. A scientific experiment must remain reproducible after a new parameter set is introduced.
+
+## **5.2 Jobs and exact input versions**
+
+A processing job can use multiple input EvidenceVersions and assets. We therefore need an explicit join table.
+
+```
+
+CREATE TABLE bso.processing_job (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    experiment_id UUID NOT NULL
+        REFERENCES bso.processing_experiment(id),
+
+    investigation_id UUID
+        REFERENCES bso.investigation(id),
+
+    aoi_version_id UUID
+        REFERENCES bso.area_of_interest(id),
+
+    idempotency_key TEXT NOT NULL,
+
+    request_fingerprint TEXT NOT NULL,
+
+    status bso.processing_job_state NOT NULL
+        DEFAULT 'QUEUED',
+
+    retry_of_job_id UUID
+        REFERENCES bso.processing_job(id),
+
+    attempt_count INTEGER NOT NULL DEFAULT 0
+        CHECK (attempt_count >= 0),
+
+    max_attempts INTEGER NOT NULL DEFAULT 3
+        CHECK (max_attempts > 0),
+
+    available_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (idempotency_key)
+);
+
+CREATE INDEX idx_processing_job_queue
+    ON bso.processing_job (
+        status,
+        available_at,
+        created_at
+    );
+
+CREATE TABLE bso.processing_job_input (
+    processing_job_id UUID NOT NULL
+        REFERENCES bso.processing_job(id),
+
+    evidence_version_id UUID NOT NULL
+        REFERENCES bso.evidence_version(id),
+
+    evidence_asset_id UUID NOT NULL
+        REFERENCES bso.evidence_asset(id),
+
+    input_role TEXT NOT NULL,
+
+    input_order INTEGER NOT NULL DEFAULT 0,
+
+    PRIMARY KEY (
+        processing_job_id,
+        evidence_asset_id,
+        input_role
+    )
+);
+
+```
+
+There is an important integrity rule missing from ordinary foreign keys: the asset must belong to the same EvidenceVersion referenced in `processing_job_input`.
+
+We should enforce that with a composite foreign key:
+
+```
+
+ALTER TABLE bso.evidence_asset
+    ADD CONSTRAINT uq_asset_id_version
+    UNIQUE (id, evidence_version_id);
+
+ALTER TABLE bso.processing_job_input
+    ADD CONSTRAINT fk_job_input_asset_version
+    FOREIGN KEY (
+        evidence_asset_id,
+        evidence_version_id
+    )
+    REFERENCES bso.evidence_asset (
+        id,
+        evidence_version_id
+    );
+
+```
+
+This prevents a job from claiming it used one EvidenceVersion while actually referencing an asset belonging to another.
+
+### **Idempotency behaviour**
+
+The API should enforce:
+
+- Same idempotency key and same request fingerprint: return the existing job.
+- Same idempotency key and different fingerprint: return HTTP 409 Conflict.
+- A retry after a terminal failure: create a new job with `retry_of_job_id`.
+- A transient retry: create another ProcessingAttempt under the same job.
+
+A unique idempotency key alone is not sufficient. The application must compare the stored request fingerprint.
+
+## **5.3 Processing attempts and fencing**
+
+```
+
+CREATE TABLE bso.processing_attempt (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    processing_job_id UUID NOT NULL
+        REFERENCES bso.processing_job(id),
+
+    attempt_number INTEGER NOT NULL
+        CHECK (attempt_number > 0),
+
+    state bso.processing_attempt_state NOT NULL
+        DEFAULT 'RUNNING',
+
+    worker_id TEXT NOT NULL,
+
+    lease_generation BIGINT NOT NULL
+        CHECK (lease_generation > 0),
+
+    lease_expires_at TIMESTAMPTZ,
+    heartbeat_at TIMESTAMPTZ,
+
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at TIMESTAMPTZ,
+
+    failure_code TEXT,
+    failure_message TEXT,
+
+    resource_usage JSONB NOT NULL DEFAULT '{}',
+
+    UNIQUE (processing_job_id, attempt_number),
+
+    UNIQUE (
+        processing_job_id,
+        lease_generation
+    ),
+
+    CHECK (
+        finished_at IS NULL
+        OR finished_at >= started_at
+    )
+);
+
+CREATE INDEX idx_attempt_job
+    ON bso.processing_attempt (
+        processing_job_id,
+        attempt_number DESC
+    );
+
+CREATE INDEX idx_attempt_lease
+    ON bso.processing_attempt (
+        state,
+        lease_expires_at
+    );
+
+```
+
+The `lease_generation` must increase whenever a new worker claims a job.
+
+Imagine:
+
+1. Worker A claims job with generation 1.
+2. Worker A stops sending heartbeats.
+3. Its lease expires.
+4. Worker B claims the job with generation 2.
+5. Worker A wakes up and tries to publish its output.
+
+The publication layer must reject Worker A because generation 1 is stale.
+
+A fencing token only works if the publication operation checks it. Merely storing the token in the database does not provide protection.
+
+## **5.4 Processing manifests and derived products**
+
+```
+
+CREATE TABLE bso.processing_manifest (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    processing_job_id UUID NOT NULL
+        REFERENCES bso.processing_job(id),
+
+    processing_attempt_id UUID NOT NULL
+        REFERENCES bso.processing_attempt(id),
+
+    manifest_uri TEXT NOT NULL,
+
+    manifest_checksum TEXT NOT NULL,
+
+    schema_version TEXT NOT NULL,
+
+    technical_validation JSONB NOT NULL,
+    scientific_validation JSONB NOT NULL,
+
+    published_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (processing_job_id),
+    UNIQUE (manifest_uri)
+);
+
+CREATE TABLE bso.derived_product (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    evidence_version_id UUID NOT NULL
+        REFERENCES bso.evidence_version(id),
+
+    processing_manifest_id UUID NOT NULL
+        REFERENCES bso.processing_manifest(id),
+
+    product_type TEXT NOT NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (evidence_version_id),
+    UNIQUE (processing_manifest_id)
+);
+
+```
+
+The derived product references a manifest, and the manifest references the job and successful attempt.
+
+This creates the provenance path:
+
+`DerivedProduct → EvidenceVersion → ProcessingManifest → ProcessingJob → ProcessingAttempt → ProcessingExperiment → exact input EvidenceVersions and assets`
+
+The manifest itself contains the detailed parameter set, code digest, environment digest, validation results and output checksums.
+
+**One refinement:** a single job may eventually publish multiple derived products. The unique constraint on `processing_manifest_id` above assumes one primary derived product per job for M1. If one job produces several outputs, replace that constraint with a one-to-many relationship and add an output table such as `processing_output`.
+
+That is a conscious M1 simplification, not a limitation we should carry into the long-term model.
+
+# **6. Scientific interpretation and comparison tables**
+
+We now need to make sure that the database does not turn scientific concepts into loosely structured comments.
+
+## **6.1 Comparison assessment**
+
+A comparison is an assessment of whether two or more evidence versions can be used together for a declared purpose.
+
+It is not simply a record of two raster IDs.
+
+```
+
+CREATE TABLE bso.comparison_assessment (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    purpose TEXT NOT NULL,
+
+    suitability bso.comparison_suitability NOT NULL,
+
+    temporal_assessment JSONB NOT NULL,
+    spatial_assessment JSONB NOT NULL,
+    spectral_assessment JSONB NOT NULL,
+    processing_assessment JSONB NOT NULL,
+    quality_assessment JSONB NOT NULL,
+
+    rationale TEXT NOT NULL,
+
+    assessment_method TEXT,
+    assessment_version TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE bso.comparison_input (
+    comparison_assessment_id UUID NOT NULL
+        REFERENCES bso.comparison_assessment(id),
+
+    evidence_version_id UUID NOT NULL
+        REFERENCES bso.evidence_version(id),
+
+    input_role TEXT,
+
+    PRIMARY KEY (
+        comparison_assessment_id,
+        evidence_version_id
+    )
+);
+
+```
+
+The JSONB fields contain structured assessments, not arbitrary prose. We should eventually define JSON schemas for them.
+
+For example, the spatial assessment might contain:
+
+```
+{
+  "native_resolution_m": 10,
+  "comparison_grid_resolution_m": 30,
+  "resampling_method": "average",
+  "measurement_support_assessment": "CONDITIONAL",
+  "common_valid_area_fraction": 0.72
+}
+```
+
+These are illustrative field names and values, not actual Bellandur results.
+
+We should also distinguish native GSD, effective resolution and comparison grid resolution. They are not interchangeable.
+
+## **6.2 Disagreement**
+
+```
+
+CREATE TABLE bso.disagreement (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    comparison_assessment_id UUID NOT NULL
+        REFERENCES bso.comparison_assessment(id),
+
+    disagreement_type bso.disagreement_type NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'IDENTIFIED'
+        CHECK (status IN (
+            'IDENTIFIED',
+            'UNDER_ASSESSMENT',
+            'UNRESOLVED',
+            'PARTIALLY_RECONCILED',
+            'CORROBORATED',
+            'CONTEXTUAL_DIFFERENCE',
+            'COMPARISON_INVALIDATED'
+        )),
+
+    metric_results JSONB NOT NULL DEFAULT '{}',
+
+    spatial_difference_uri TEXT,
+
+    interpretation TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+```
+
+A disagreement can contain metrics such as:
+
+- Mean difference.
+- MAE.
+- RMSE.
+- Correlation.
+- IoU.
+- Area difference.
+- Boundary displacement.
+- Difference distribution by spatial region.
+
+However, these metrics should be stored with their calculation context, not as isolated numbers.
+
+For example, RMSE should identify:
+
+- Which variables were compared.
+- Which grid was used.
+- Which valid-pixel mask was used.
+- Which evidence versions were used.
+- Whether values were transformed.
+- What units and scaling applied.
+
+Otherwise, the number cannot be interpreted reliably.
+
+## **6.3 Limitations**
+
+```
+
+CREATE TABLE bso.limitation (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    limitation_type TEXT NOT NULL,
+
+    category TEXT NOT NULL
+        CHECK (category IN (
+            'OBSERVATION_AVAILABILITY',
+            'DETECTION_CAPABILITY',
+            'INTERPRETATION_CAPABILITY',
+            'PROCESSING',
+            'GOVERNANCE'
+        )),
+
+    description TEXT NOT NULL,
+
+    affected_area geometry(MultiPolygon, 4326),
+
+    temporal_start TIMESTAMPTZ,
+    temporal_end TIMESTAMPTZ,
+
+    detectability_assessment TEXT,
+
+    assessment_method TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CHECK (
+        temporal_end IS NULL
+        OR temporal_start IS NULL
+        OR temporal_end >= temporal_start
+    )
+);
+
+CREATE INDEX idx_limitation_area
+    ON bso.limitation
+    USING GIST (affected_area);
+
+```
+
+Examples of `limitation_type` include:
+
+- `OCCLUDED`
+- `NOT_COVERED`
+- `BELOW_SPATIAL_DETECTABILITY`
+- `BELOW_TEMPORAL_DETECTABILITY`
+- `UNRESOLVED_DISAGREEMENT`
+- `MODEL_OUT_OF_DOMAIN`
+
+We should eventually make these controlled vocabulary entries, not permit arbitrary strings indefinitely.
+
+## **6.4 Claims and interpretations**
+
+```
+
+CREATE TABLE bso.claim (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    statement TEXT NOT NULL,
+
+    epistemic_class bso.epistemic_class NOT NULL,
+
+    review_state bso.review_state NOT NULL
+        DEFAULT 'NOT_REVIEWED',
+
+    scope_description TEXT,
+
+    status TEXT NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN (
+            'ACTIVE',
+            'QUALIFIED',
+            'REQUIRES_REASSESSMENT',
+            'WITHDRAWN'
+        )),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+```
+
+A claim must have explicit links to supporting, challenging or qualifying evidence. The claim's text should not be the only record of its scientific basis.
+
+For this, we need a typed relationship model.
+
+## **6.5 Typed scientific relationships**
+
+```
+
+CREATE TABLE bso.domain_relationship (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    subject_type TEXT NOT NULL,
+    subject_id UUID NOT NULL,
+
+    relationship_type TEXT NOT NULL,
+
+    object_type TEXT NOT NULL,
+    object_id UUID NOT NULL,
+
+    rationale TEXT,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CHECK (subject_id <> object_id)
+);
+
+CREATE INDEX idx_domain_relationship_subject
+    ON bso.domain_relationship (
+        subject_type,
+        subject_id,
+        relationship_type
+    );
+
+CREATE INDEX idx_domain_relationship_object
+    ON bso.domain_relationship (
+        object_type,
+        object_id,
+        relationship_type
+    );
+
+```
+
+There is a design trade-off here.
+
+This generic relationship table is convenient, but ordinary foreign keys cannot validate the referenced entity because the target table varies by `object_type`.
+
+For M1, I would prefer explicit link tables for the relationships that matter most:
+
+- `claim_evidence_link`
+- `claim_disagreement_link`
+- `evidence_limitation_link`
+- `contribution_evidence_link`
+- `derived_from_link`
+
+The generic table can be retained for less critical annotation or contextual relationships, provided application-level type validation and integrity checks are implemented.
+
+For example:
+
+```
+
+CREATE TABLE bso.claim_evidence_link (
+    claim_id UUID NOT NULL
+        REFERENCES bso.claim(id),
+
+    evidence_version_id UUID NOT NULL
+        REFERENCES bso.evidence_version(id),
+
+    relationship_type TEXT NOT NULL
+        CHECK (relationship_type IN (
+            'SUPPORTS',
+            'CHALLENGES',
+            'QUALIFIES',
+            'CONTEXTUALIZES',
+            'CORROBORATES'
+        )),
+
+    rationale TEXT,
+
+    PRIMARY KEY (
+        claim_id,
+        evidence_version_id,
+        relationship_type
+    )
+);
+
+```
+
+This gives us referential integrity for a relationship that directly affects scientific interpretation.
+
+# **7. Contribution and governance schema**
+
+The governance model must be designed into the database from the beginning, even if the demonstrator uses synthetic restricted data.
+
+## **7.1 Contributions**
+
+```
+
+CREATE TABLE bso.contribution (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    contribution_type TEXT NOT NULL
+        CHECK (contribution_type IN (
+            'OBSERVATION',
+            'INTERPRETATION',
+            'CHALLENGE',
+            'PROPOSAL',
+            'NARRATIVE'
+        )),
+
+    epistemic_class bso.epistemic_class NOT NULL,
+
+    review_state bso.review_state NOT NULL
+        DEFAULT 'NOT_REVIEWED',
+
+    status TEXT NOT NULL DEFAULT 'DRAFT'
+        CHECK (status IN (
+            'DRAFT',
+            'SUBMITTED',
+            'UNDER_REVIEW',
+            'ACCEPTED',
+            'NEEDS_REVISION',
+            'REJECTED',
+            'RESTRICTED',
+            'WITHDRAWAL_REQUESTED',
+            'WITHDRAWN',
+            'PARTIALLY_WITHDRAWN'
+        )),
+
+    content JSONB NOT NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+```
+
+Contributor identity and personally identifying information should be stored in an appropriately protected identity subsystem. The scientific contribution should not need to expose personal identity to every user who can inspect the evidence.
+
+For M1, we can use a simple authenticated user reference, but we should not bake identity details into the scientific data model.
+
+## **7.2 Consent records**
+
+```
+
+CREATE TABLE bso.consent_record (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    contribution_id UUID NOT NULL
+        REFERENCES bso.contribution(id),
+
+    version_number INTEGER NOT NULL
+        CHECK (version_number > 0),
+
+    status TEXT NOT NULL
+        CHECK (status IN (
+            'PENDING',
+            'ACTIVE',
+            'EXPIRED',
+            'SUPERSEDED',
+            'WITHDRAWN',
+            'UNDER_REVIEW'
+        )),
+
+    permitted_purposes TEXT[] NOT NULL,
+
+    permitted_audiences TEXT[] NOT NULL,
+
+    attribution_policy TEXT,
+
+    spatial_precision_policy TEXT,
+
+    redistribution_allowed BOOLEAN NOT NULL DEFAULT FALSE,
+
+    derivative_use_allowed BOOLEAN NOT NULL DEFAULT FALSE,
+
+    ai_processing_allowed BOOLEAN NOT NULL DEFAULT FALSE,
+
+    valid_from TIMESTAMPTZ,
+    valid_until TIMESTAMPTZ,
+
+    consent_text_version TEXT NOT NULL,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (contribution_id, version_number),
+
+    CHECK (
+        valid_until IS NULL
+        OR valid_from IS NULL
+        OR valid_until > valid_from
+    )
+);
+
+```
+
+This is a first implementation of purpose-specific consent. A mature platform should use a richer permission model, particularly where permissions vary by recipient, project, processing purpose, duration and derivative use.
+
+A single `public/private` flag is not sufficient.
+
+## **7.3 Reviews**
+
+```
+
+CREATE TABLE bso.review (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    contribution_id UUID NOT NULL
+        REFERENCES bso.contribution(id),
+
+    reviewer_role TEXT NOT NULL,
+
+    outcome TEXT NOT NULL
+        CHECK (outcome IN (
+            'ACCEPTED',
+            'NEEDS_REVISION',
+            'REJECTED',
+            'DISPUTED',
+            'RESTRICTED'
+        )),
+
+    rationale TEXT NOT NULL,
+
+    reviewed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+```
+
+Review records are append-only. If a reviewer changes their decision, record another review rather than overwriting the previous one.
+
+## **7.4 Alternative observation proposals**
+
+```
+
+CREATE TABLE bso.observation_proposal (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    investigation_id UUID NOT NULL
+        REFERENCES bso.investigation(id),
+
+    originating_contribution_id UUID
+        REFERENCES bso.contribution(id),
+
+    question TEXT NOT NULL,
+
+    target_variables JSONB NOT NULL,
+
+    proposed_method JSONB NOT NULL,
+
+    proposed_spatial_scope geometry(MultiPolygon, 4326),
+
+    proposed_frequency TEXT,
+
+    proposed_duration TEXT,
+
+    equipment_or_source TEXT,
+
+    validation_requirements TEXT,
+
+    status TEXT NOT NULL DEFAULT 'PROPOSED'
+        CHECK (status IN (
+            'PROPOSED',
+            'UNDER_REVIEW',
+            'ACCEPTED',
+            'REJECTED',
+            'DEFERRED',
+            'COMPLETED'
+        )),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_observation_proposal_scope
+    ON bso.observation_proposal
+    USING GIST (proposed_spatial_scope);
+
+```
+
+This is deliberately not a field-campaign management system.
+
+It records what additional observation might help resolve a blind spot, why it is needed and what validation would be required.
+
+# **8. Governance dependencies and withdrawal**
+
+Scientific relationships and governance dependencies must not be represented by the same relationship type.
+
+A contribution may scientifically support a claim. Separately, that claim may depend on a restricted contribution.
+
+Those are different facts.
+
+## **8.1 Governance dependency table**
+
+```
+
+CREATE TABLE bso.governance_dependency (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    source_type TEXT NOT NULL,
+    source_id UUID NOT NULL,
+
+    dependent_type TEXT NOT NULL,
+    dependent_id UUID NOT NULL,
+
+    dependency_type TEXT NOT NULL
+        CHECK (dependency_type IN (
+            'CONTAINS_RESTRICTED_INFORMATION',
+            'DERIVED_FROM_RESTRICTED_SOURCE',
+            'DISCLOSES_LOCATION_OF',
+            'USES_UNDER_CONSENT',
+            'REQUIRES_REASSESSMENT'
+        )),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    UNIQUE (
+        source_type,
+        source_id,
+        dependent_type,
+        dependent_id,
+        dependency_type
+    )
+);
+
+CREATE INDEX idx_governance_dependency_source
+    ON bso.governance_dependency (
+        source_type,
+        source_id
+    );
+
+CREATE INDEX idx_governance_dependency_dependent
+    ON bso.governance_dependency (
+        dependent_type,
+        dependent_id
+    );
+
+```
+
+The same polymorphic-reference caveat applies: this table requires application-level validation or more specific link tables for critical relationships.
+
+For a production governance system, I would introduce explicit tables for the most important dependencies and enforce their foreign keys.
+
+## **8.2 Withdrawal workflow**
+
+We need a separate `withdrawal_request` table rather than relying only on a contribution status.
+
+It should capture:
+
+- Requesting party.
+- Requested contribution.
+- Request date.
+- Reason or category, where voluntarily supplied.
+- Immediate containment status.
+- Stewardship decision.
+- Affected downstream artifacts.
+- Redaction, restriction or deletion action.
+- Verification outcome.
+- Completion timestamp.
+
+A withdrawal request should create a traceable workflow, not merely change a Boolean field.
+
+One more important distinction: we should not preserve sensitive original content inside the audit record just to prove that we deleted it. Audit metadata should be minimised and governed too.
+
+# **9. Job queue implementation**
+
+The schema is only half the processing architecture. We must define how workers claim and publish jobs.
+
+## **9.1 Claiming a job**
+
+The following is illustrative SQL for a transaction that claims one eligible job.
+
+```
+
+BEGIN;
+
+WITH candidate AS (
+    SELECT id
+    FROM bso.processing_job
+    WHERE status IN ('QUEUED', 'RETRY_WAIT')
+      AND available_at <= now()
+    ORDER BY created_at
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE bso.processing_job j
+SET
+    status = 'RUNNING',
+    attempt_count = attempt_count + 1,
+    updated_at = now()
+FROM candidate c
+WHERE j.id = c.id
+RETURNING j.*;
+
+COMMIT;
+
+```
+
+The worker then creates a `processing_attempt` with a new monotonically increasing `lease_generation`.
+
+In a real implementation, job claiming and attempt creation should happen in the same database transaction, so a job cannot become `RUNNING` without a corresponding attempt.
+
+The claim operation also needs to check:
+
+- Whether the job has exceeded `max_attempts`.
+- Whether the job has been cancelled.
+- Whether its inputs remain accessible and permitted.
+- Whether the referenced experiment and AOI version still exist.
+- Whether the worker is authorised to access the required inputs.
+
+## **9.2 Heartbeat**
+
+A worker periodically updates its lease:
+
+```
+UPDATE bso.processing_attempt
+SET
+    heartbeat_at = now(),
+    lease_expires_at = now() + interval '90 seconds'
+WHERE id = :attempt_id
+  AND state = 'RUNNING'
+  AND lease_generation = :generation;
+```
+
+If the update affects zero rows, the worker must assume it no longer owns the job.
+
+The exact lease duration and heartbeat frequency should be configured and tested against the expected processing duration and worker failure behaviour.
+
+## **9.3 Publication protection**
+
+Before publishing a successful result, the worker must verify that:
+
+- The attempt is still the active attempt.
+- Its lease has not expired.
+- Its fencing token is current.
+- The job has not been cancelled.
+- Scientific and technical validation passed.
+
+The database transaction registering the output must check those conditions again.
+
+A stale worker must not be able to mark the job successful merely because it finished its raster computation.
+
+# **10. Important database consistency checks**
+
+The first version of the schema still requires several application-level invariants.
+
+| Invariant                                              | Enforcement                                           |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| An asset belongs to its declared evidence version      | Composite foreign key                                 |
+| A job uses exact evidence versions                     | `processing_job_input`                                |
+| A processing experiment is immutable                   | Database permissions or update-rejecting trigger      |
+| A published manifest belongs to a successful attempt   | Transactional publication check                       |
+| A derived product has valid provenance                 | Foreign keys and publication transaction              |
+| A comparison has at least two distinct evidence inputs | Application validation or deferred constraint trigger |
+| A consent record is valid at the time of use           | Runtime permission check                              |
+| A withdrawal affects downstream dependencies           | Workflow and dependency traversal                     |
+| A claim's evidence links are explicit                  | Typed relationship tables                             |
+| A reviewed claim remains epistemically classified      | Separate fields                                       |
+
+A few constraints cannot be expressed cleanly with ordinary SQL constraints. We should not pretend otherwise. Some require transactions, application validation or triggers.
+
+### **One design correction worth making before implementation**
+
+The earlier `domain_relationship` table is intentionally flexible, but the core scientific lineage should not depend on it.
+
+Use direct foreign-key relationships for:
+
+- Derived products and manifests.
+- Processing jobs and input evidence versions.
+- Claims and evidence.
+- Evidence and limitations.
+- Contributions and evidence.
+
+Use the flexible relationship mechanism only for additional relationships where the flexibility is worth the weaker referential integrity.
+
+# **11. Indexing and query design**
+
+We should index actual query patterns, not every column.
+
+The initial indexes should support:
+
+| Query                                     | Index                                                        |
+| ----------------------------------------- | ------------------------------------------------------------ |
+| Find investigations by slug               | Unique B-tree                                                |
+| Find AOIs intersecting a location         | GiST                                                         |
+| Find acquisitions within a period         | B-tree on acquisition time                                   |
+| Find evidence versions for an evidence ID | B-tree                                                       |
+| Find assets for a version                 | B-tree                                                       |
+| Find available jobs                       | Composite B-tree on status, available time and creation time |
+| Find attempts for a job                   | Composite B-tree                                             |
+| Find catalogue snapshots for an item      | Composite B-tree                                             |
+| Find relationships connected to an entity | Composite B-tree                                             |
+| Search metadata properties                | GIN on selected JSONB columns                                |
+
+For the Bellandur investigation, an important query is:
+
+> Find all observations intersecting the investigation AOI within the selected period, then retrieve their assets, source metadata, valid versions and limitations.
+
+That should use PostGIS spatial indexes and time indexes before traversing the relational records.
+
+We should not introduce partitioning, read replicas or a separate graph database until measured query performance justifies them.
+
+# **12. API-to-database transaction boundaries**
+
+This is where many apparently sound database models become inconsistent in practice.
+
+| API action           | Transaction boundary                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| Create investigation | Insert investigation and initial question/AOI references                                          |
+| Register evidence    | Insert evidence identity, version, source snapshot reference and asset references atomically      |
+| Request processing   | Insert job and input links atomically                                                             |
+| Claim job            | Update job and create attempt atomically                                                          |
+| Complete processing  | Validate active attempt, register manifest and derived product, update job and attempt atomically |
+| Register comparison  | Insert assessment and evidence inputs atomically                                                  |
+| Submit contribution  | Insert contribution and consent record atomically                                                 |
+| Record review        | Insert immutable review record and update current review projection                               |
+| Request withdrawal   | Insert request and containment event atomically                                                   |
+
+Object storage operations are outside the database transaction. That is why publication and reconciliation must be explicitly designed.
+
+For example, if the worker uploads an artifact successfully but the database transaction fails, the artifact becomes an orphan. A reconciliation process should detect and classify it. It should not blindly delete every unregistered object because the upload may be part of an in-progress publication.
+
+# **13. Migration and implementation order**
+
+Do not create all tables in one enormous migration. Use small, versioned migrations so that the schema's evolution is inspectable.
+
+| Migration | Contents                                        |
+| --------- | ----------------------------------------------- |
+| V001      | Extensions, schema and core types               |
+| V002      | Investigation, question and AOI                 |
+| V003      | External sources and catalogue snapshots        |
+| V004      | Evidence, versions, acquisitions and assets     |
+| V005      | Investigation-evidence relationships            |
+| V006      | Processing experiment, job, inputs and attempts |
+| V007      | Manifest and derived product                    |
+| V008      | Comparison assessment and disagreement          |
+| V009      | Limitations, claims and scientific links        |
+| V010      | Contributions, consent, review and proposals    |
+| V011      | Governance dependencies and withdrawal workflow |
+| V012      | Performance indexes and integrity checks        |
+
+Every migration should be tested against a clean database and a database containing representative existing records.
+
+For schema changes later, prefer expand-and-contract migrations:
+
+1. Add the new compatible structure.
+2. Deploy code that supports old and new structures.
+3. Backfill data.
+4. Switch reads and writes.
+5. Remove the old structure in a later migration.
+
+That is safer than assuming application rollback can always undo a database migration.
+
+# **14. Database LLD review: what I would challenge**
+
+Before approving this schema, I would ask six questions.
+
+**1. Can an evidence item be reused across investigations?**
+
+Yes. Evidence has an independent identity and `investigation_evidence` is a many-to-many relationship.
+
+**2. Can we reproduce an old derived product if the provider changes its source asset?**
+
+Potentially, if we retained the permitted input bytes or have a verifiable immutable provider version. A URL and metadata snapshot alone do not guarantee reproducibility. The integrity state must expose that limitation.
+
+**3. Can two workers produce conflicting outputs for one job?**
+
+They can execute concurrently in a failure scenario, but the fencing token and active-attempt validation must prevent a stale worker from publishing the authoritative result.
+
+**4. Can a comparison be scientifically invalid even if processing succeeds?**
+
+Yes. Processing success and comparison suitability are separate records.
+
+**5. Can a contribution be reviewed without changing its epistemic class?**
+
+Yes. The contribution's epistemic classification and its review state are separate fields.
+
+**6. Can withdrawal affect downstream products and claims?**
+
+Yes, through governance dependencies and a withdrawal workflow. The implementation still needs a transactional containment and reassessment process.
+
+## **Database design assessment**
+
+Ready for schema implementation with refinements
+
+The relational foundation is sound for M1. Before production use, we must strengthen polymorphic relationship integrity, append-only enforcement, withdrawal handling, asset revision history and publication reconciliation.
+
+The design does not yet constitute a fully tested migration package.
+
+# **15. What comes next: API and service LLD**
+
+Now that the database boundaries are defined, the next layer is the service architecture.
+
+I would design it around these six application modules:
+
+1. **Investigation service:** creates investigations, questions, AOIs and evidence links.
+2. **Catalogue service:** searches STAC sources, normalises provider metadata and registers source snapshots.
+3. **Evidence service:** manages evidence identity, versions, assets, sensor passports and limitations.
+4. **Processing service:** creates experiments and jobs, manages attempts and publishes derived products.
+5. **Scientific assessment service:** performs compatibility assessments, comparison metrics and disagreement registration.
+6. **Governance service:** enforces permissions, consent, review, restrictions and withdrawal.
+
+These are modules within the modular monolith, not six independently deployed microservices.
+
+The next design should specify each module's:
+
+- Responsibilities and boundaries.
+- Input/output DTOs.
+- API endpoints and status codes.
+- Service-layer transactions.
+- Repository interfaces.
+- Authorisation rules.
+- Error handling.
+- Domain events and audit records.
+- Unit, integration and contract tests.
+
+**The first API workflow to design should be&#x20;**`catalogue search → inspect candidate → register evidence → generate Sensor Passport`**.** It is the foundation for every later workflow, and it is where we will discover whether our carefully designed evidence model actually fits the metadata returned by real satellite providers.
