@@ -1,8 +1,25 @@
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { Layout } from "./shared/components/Layout";
+import { WelcomePage } from "./features/welcome/pages/WelcomePage";
+import { MapExplorePage } from "./features/explore/pages/MapExplorePage";
+import { ComparisonStudioPage } from "./features/explore/pages/ComparisonStudioPage";
+import { InvestigationListPage } from "./features/investigations/pages/InvestigationListPage";
+import { InvestigationDetailPage } from "./features/investigations/pages/InvestigationDetailPage";
+
 export default function App() {
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", padding: "2rem" }}>
-      <h1>Blind Spot Observatory</h1>
-      <p>Investigation workspace — coming in E07.</p>
-    </main>
+    <BrowserRouter>
+      <Routes>
+        {/* Landing — dark hero, no sidebar */}
+        <Route path="/" element={<WelcomePage />} />
+        {/* Map exploration — full viewport, no sidebar */}
+        <Route path="/map" element={<MapExplorePage />} />
+        {/* Comparison studio — area exploration before investigation */}
+        <Route path="/explore/compare" element={<ComparisonStudioPage />} />
+        {/* Investigation workspace — sidebar layout */}
+        <Route path="/investigations" element={<Layout><InvestigationListPage /></Layout>} />
+        <Route path="/investigations/:id" element={<Layout><InvestigationDetailPage /></Layout>} />
+      </Routes>
+    </BrowserRouter>
   );
 }

@@ -23,6 +23,7 @@ apps/web/dist/
 # Data and reports
 data/
 reports/
+graphify-out/
 
 # IDE
 .idea/
@@ -36,3 +37,7 @@ Thumbs.db
 
 # Docker
 infra/postgres/data/
+
+# Playwright and tool caches
+.playwright-cli/
+apps/api/.playwright-cli/

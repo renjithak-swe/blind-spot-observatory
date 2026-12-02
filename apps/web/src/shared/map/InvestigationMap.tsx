@@ -1,0 +1,254 @@
+import { useEffect, useRef } from "react";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+
+export interface RasterLayer {
+  id: string;
+  tileUrl: string;
+  opacity: number;
+  label: string;
+}
+
+export interface AnnotationFeature {
+  id: string;
+  geometry_geojson: string;
+  description: string;
+  epistemic_class: string;
+  annotation_type: string;
+}
+
+interface Props {
+  center?: [number, number];
+  zoom?: number;
+  layers?: RasterLayer[];
+  aoiGeojson?: string | null;
+  annotations?: AnnotationFeature[];
+  interactive?: boolean;
+  height?: number;
+}
+
+const EPISTEMIC_COLORS: Record<string, string> = {
+  EMPIRICAL:   "#1D4ED8",
+  INFERRED:    "#7C3AED",
+  SITUATED:    "#0F766E",
+  SPECULATIVE: "#B45309",
+};
+
+function syncLayers(map: maplibregl.Map, layers: RasterLayer[], added: Set<string>) {
+  if (!map.isStyleLoaded()) return;
+
+  const wanted = new Set(layers.map((l) => l.id));
+
+  for (const id of added) {
+    if (!wanted.has(id)) {
+      if (map.getLayer(id)) map.removeLayer(id);
+      if (map.getSource(id)) map.removeSource(id);
+      added.delete(id);
+    }
+  }
+
+  for (const layer of layers) {
+    if (!added.has(layer.id)) {
+      map.addSource(layer.id, { type: "raster", tiles: [layer.tileUrl], tileSize: 256 });
+      map.addLayer({ id: layer.id, type: "raster", source: layer.id, paint: { "raster-opacity": layer.opacity } });
+      added.add(layer.id);
+    } else {
+      map.setPaintProperty(layer.id, "raster-opacity", layer.opacity);
+    }
+  }
+}
+
+function bboxFromCoords(geojson: string): [[number, number], [number, number]] | null {
+  try {
+    const geom = JSON.parse(geojson);
+    const coords = (geom.type === "Feature" ? geom.geometry : geom).coordinates;
+    if (!coords) return null;
+    const lons: number[] = [], lats: number[] = [];
+    function ex(c: unknown): void {
+      if (!Array.isArray(c)) return;
+      if (typeof c[0] === "number") { lons.push(c[0] as number); lats.push(c[1] as number); }
+      else c.forEach(ex);
+    }
+    ex(coords);
+    if (!lons.length) return null;
+    return [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+  } catch { return null; }
+}
+
+function addAoiBoundary(map: maplibregl.Map, geojson: string) {
+  if (!map.isStyleLoaded()) return;
+
+  let parsed: unknown;
+  try { parsed = JSON.parse(geojson); } catch { return; }
+
+  const data = { type: "Feature" as const, geometry: parsed as GeoJSON.Geometry, properties: {} };
+
+  if (map.getSource("aoi")) {
+    (map.getSource("aoi") as maplibregl.GeoJSONSource).setData(data);
+    return;
+  }
+
+  map.addSource("aoi", { type: "geojson", data });
+  map.addLayer({ id: "aoi-fill",    type: "fill",   source: "aoi", paint: { "fill-color": "#1D4ED8", "fill-opacity": 0.08 } });
+  map.addLayer({ id: "aoi-outline", type: "line",   source: "aoi", paint: { "line-color": "#1D4ED8", "line-width": 2, "line-dasharray": [4, 2] } });
+}
+
+function addAnnotationLayer(map: maplibregl.Map, annotations: AnnotationFeature[]) {
+  if (!map.isStyleLoaded()) return;
+
+  // Remove old annotation layers/source
+  if (map.getLayer("annotations-fill"))    map.removeLayer("annotations-fill");
+  if (map.getLayer("annotations-outline")) map.removeLayer("annotations-outline");
+  if (map.getSource("annotations"))        map.removeSource("annotations");
+
+  const features: GeoJSON.Feature[] = [];
+  for (const ann of annotations) {
+    if (!ann.geometry_geojson) continue;
+    try {
+      const geom = JSON.parse(ann.geometry_geojson) as GeoJSON.Geometry;
+      features.push({
+        type: "Feature",
+        geometry: geom,
+        properties: {
+          id: ann.id,
+          description: ann.description,
+          epistemic_class: ann.epistemic_class,
+          annotation_type: ann.annotation_type,
+          color: EPISTEMIC_COLORS[ann.epistemic_class] ?? "#6B7280",
+        },
+      });
+    } catch { /* skip malformed */ }
+  }
+
+  if (features.length === 0) return;
+
+  map.addSource("annotations", { type: "geojson", data: { type: "FeatureCollection", features } });
+  map.addLayer({
+    id: "annotations-fill",
+    type: "fill",
+    source: "annotations",
+    paint: { "fill-color": ["get", "color"], "fill-opacity": 0.18 },
+  });
+  map.addLayer({
+    id: "annotations-outline",
+    type: "line",
+    source: "annotations",
+    paint: { "line-color": ["get", "color"], "line-width": 1.5 },
+  });
+
+  // Click popup
+  map.on("click", "annotations-fill", (e) => {
+    const props = e.features?.[0]?.properties;
+    if (!props) return;
+    new maplibregl.Popup()
+      .setLngLat(e.lngLat)
+      .setHTML(`<strong>${props.annotation_type}</strong><br/><span style="font-size:11px;color:#6b7280">${props.epistemic_class}</span><br/><p style="margin:4px 0 0;font-size:12px">${props.description}</p>`)
+      .addTo(map);
+  });
+  map.on("mouseenter", "annotations-fill", () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", "annotations-fill", () => { map.getCanvas().style.cursor = ""; });
+}
+
+export function InvestigationMap({
+  center = [77.6478, 12.9153],
+  zoom = 12,
+  layers = [],
+  aoiGeojson,
+  annotations = [],
+  interactive = true,
+  height,
+}: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const addedLayers = useRef<Set<string>>(new Set());
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
+  const aoiRef = useRef(aoiGeojson);
+  aoiRef.current = aoiGeojson;
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: {
+        version: 8,
+        sources: {
+          "osm-tiles": {
+            type: "raster",
+            tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "© OpenStreetMap contributors",
+          },
+        },
+        layers: [{ id: "osm", type: "raster", source: "osm-tiles" }],
+      },
+      center,
+      zoom,
+      interactive,
+    });
+    mapRef.current = map;
+
+    if (interactive) {
+      map.addControl(new maplibregl.NavigationControl(), "top-right");
+      map.addControl(new maplibregl.ScaleControl(), "bottom-left");
+    }
+
+    map.on("load", () => {
+      syncLayers(map, layersRef.current, addedLayers.current);
+      if (aoiRef.current) {
+        const bounds = bboxFromCoords(aoiRef.current);
+        if (bounds) map.fitBounds(bounds, { padding: 40, animate: false });
+        addAoiBoundary(map, aoiRef.current);
+      }
+      if (annotationsRef.current.length > 0) addAnnotationLayer(map, annotationsRef.current);
+    });
+
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      addedLayers.current.clear();
+    };
+  }, []);  // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (mapRef.current) syncLayers(mapRef.current, layers, addedLayers.current);
+  }, [layers]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    if (aoiGeojson) {
+      addAoiBoundary(map, aoiGeojson);
+      const bounds = bboxFromCoords(aoiGeojson);
+      if (bounds) map.fitBounds(bounds, { padding: 24, animate: false });
+    }
+  }, [aoiGeojson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    addAnnotationLayer(map, annotations);
+  }, [annotations]);
+
+  return (
+    <>
+      <div
+        ref={containerRef}
+        className="map-container"
+        aria-label="Investigation area map"
+        style={height ? { height } : undefined}
+      />
+      {interactive && (
+        <p className="map-provenance-notice">
+          Base layer: OpenStreetMap. Raster analysis layers require TiTiler (profile: tiler) with
+          processed COG outputs accessible to the container.
+          {aoiGeojson && " AOI boundary shown. "}
+          {annotations.length > 0 && `${annotations.filter(a => a.geometry_geojson).length} spatial annotation(s) shown.`}
+        </p>
+      )}
+    </>
+  );
+}

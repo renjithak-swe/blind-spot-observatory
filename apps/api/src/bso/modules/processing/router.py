@@ -1,0 +1,384 @@
+"""Processing API — experiment creation and job queuing.
+
+PO-040: POST /api/v1/processing-experiments
+PO-041: POST /api/v1/processing-experiments/{id}/jobs
+PO-042: GET  /api/v1/processing-jobs/{id}
+PO-043: GET  /api/v1/processing-experiments/{id}/manifest
+
+shortcut: no auth enforcement (D-04 open); all endpoints are open for M1.
+
+SQL note: use CAST(:p AS type) everywhere — asyncpg rejects :p::type casts.
+Pass Python datetime for timestamptz, Python list for text[].
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, field_validator
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bso.auth import ContributorDep
+from bso.db.session import async_session_factory
+from bso.modules.processing.fingerprint import config_hash, request_fingerprint
+
+log = logging.getLogger(__name__)
+router = APIRouter(tags=["processing"])
+
+
+# ---------------------------------------------------------------------------
+# DB dependency
+# ---------------------------------------------------------------------------
+
+async def get_db() -> AsyncSession:  # type: ignore[return]
+    async with async_session_factory() as session:
+        async with session.begin():
+            yield session
+
+
+DbDep = Annotated[AsyncSession, Depends(get_db)]
+
+
+# ---------------------------------------------------------------------------
+# Request / response DTOs
+# ---------------------------------------------------------------------------
+
+class ExperimentInput(BaseModel):
+    evidence_version_id: UUID
+    input_role: str
+    input_order: int = 0
+
+
+class CreateExperimentRequest(BaseModel):
+    investigation_id: UUID
+    name: str
+    description: str | None = None
+    operation_name: str
+    operation_version: str
+    parameters: dict[str, Any] = {}
+    inputs: list[ExperimentInput]
+    aoi_version_id: UUID | None = None
+    parent_experiment_id: UUID | None = None
+
+    @field_validator("inputs")
+    @classmethod
+    def at_least_one_input(cls, v: list[ExperimentInput]) -> list[ExperimentInput]:
+        if not v:
+            raise ValueError("at least one input is required")
+        return v
+
+
+class CreateExperimentResponse(BaseModel):
+    experiment_id: str
+    config_hash: str
+
+
+class QueueJobResponse(BaseModel):
+    job_id: str
+    status: str
+    was_existing: bool
+
+
+class AttemptSummary(BaseModel):
+    id: str
+    attempt_number: int
+    state: str
+    worker_id: str | None
+    started_at: str | None
+    finished_at: str | None
+    failure_code: str | None
+
+
+class JobDetail(BaseModel):
+    id: str
+    experiment_id: str
+    status: str
+    attempt_count: int
+    lease_generation: int
+    error_code: str | None
+    error_detail: str | None
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    attempts: list[AttemptSummary] = []
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/processing-experiments
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/api/v1/processing-experiments",
+    response_model=CreateExperimentResponse,
+    status_code=201,
+)
+async def create_experiment(body: CreateExperimentRequest, db: DbDep, _: ContributorDep) -> CreateExperimentResponse:
+    # Validate investigation exists
+    inv_row = await db.execute(
+        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
+        {"id": str(body.investigation_id)},
+    )
+    if inv_row.fetchone() is None:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+
+    # Validate all evidence versions exist
+    for inp in body.inputs:
+        ev_row = await db.execute(
+            text("SELECT id FROM bso.evidence_version WHERE id = CAST(:id AS uuid)"),
+            {"id": str(inp.evidence_version_id)},
+        )
+        if ev_row.fetchone() is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Evidence version {inp.evidence_version_id} not found",
+            )
+
+    cfg_hash = config_hash(
+        operation_name=body.operation_name,
+        operation_version=body.operation_version,
+        parameters=body.parameters,
+        input_version_ids=[i.evidence_version_id for i in body.inputs],
+        aoi_version_id=body.aoi_version_id,
+    )
+
+    exp_result = await db.execute(
+        text("""
+            INSERT INTO bso.processing_experiment
+                (name, description, operation_name, operation_version,
+                 parameter_set, investigation_id, aoi_version_id, config_hash,
+                 parent_experiment_id)
+            VALUES (:name, :desc, :op_name, :op_ver,
+                    CAST(:params AS jsonb), CAST(:inv_id AS uuid),
+                    CAST(:aoi_id AS uuid), :cfg_hash,
+                    CAST(:parent_id AS uuid))
+            RETURNING id
+        """),
+        {
+            "name": body.name,
+            "desc": body.description,
+            "op_name": body.operation_name,
+            "op_ver": body.operation_version,
+            "params": __import__("json").dumps(body.parameters),
+            "inv_id": str(body.investigation_id),
+            "aoi_id": str(body.aoi_version_id) if body.aoi_version_id else None,
+            "cfg_hash": cfg_hash,
+            "parent_id": str(body.parent_experiment_id) if body.parent_experiment_id else None,
+        },
+    )
+    experiment_id = str(exp_result.scalar_one())
+
+    for inp in body.inputs:
+        await db.execute(
+            text("""
+                INSERT INTO bso.processing_experiment_input
+                    (experiment_id, evidence_version_id, input_role, input_order)
+                VALUES (CAST(:exp_id AS uuid), CAST(:ev_id AS uuid), :role, :order)
+            """),
+            {
+                "exp_id": experiment_id,
+                "ev_id": str(inp.evidence_version_id),
+                "role": inp.input_role,
+                "order": inp.input_order,
+            },
+        )
+
+    return CreateExperimentResponse(experiment_id=experiment_id, config_hash=cfg_hash)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/processing-experiments/{experiment_id}/jobs
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/api/v1/processing-experiments/{experiment_id}/jobs",
+    response_model=QueueJobResponse,
+    status_code=202,
+)
+async def queue_job(
+    experiment_id: UUID,
+    db: DbDep,
+    _: ContributorDep,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> QueueJobResponse:
+    if not idempotency_key:
+        raise HTTPException(status_code=422, detail="Idempotency-Key header is required")
+
+    exp_row = await db.execute(
+        text("SELECT id FROM bso.processing_experiment WHERE id = CAST(:id AS uuid)"),
+        {"id": str(experiment_id)},
+    )
+    if exp_row.fetchone() is None:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+
+    req_fp = request_fingerprint({"experiment_id": str(experiment_id)})
+
+    # Idempotency: same key already exists?
+    existing = await db.execute(
+        text("""
+            SELECT id, status::text, request_fingerprint
+            FROM bso.processing_job
+            WHERE idempotency_key = :ikey
+        """),
+        {"ikey": idempotency_key},
+    )
+    existing_row = existing.fetchone()
+    if existing_row is not None:
+        if existing_row.request_fingerprint != req_fp:
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency-Key reused with a different request",
+            )
+        return QueueJobResponse(
+            job_id=str(existing_row.id),
+            status=existing_row.status,
+            was_existing=True,
+        )
+
+    job_result = await db.execute(
+        text("""
+            INSERT INTO bso.processing_job
+                (experiment_id, idempotency_key, request_fingerprint, status)
+            VALUES (CAST(:exp_id AS uuid), :ikey, :fp, 'QUEUED')
+            RETURNING id, status::text
+        """),
+        {
+            "exp_id": str(experiment_id),
+            "ikey": idempotency_key,
+            "fp": req_fp,
+        },
+    )
+    row = job_result.fetchone()
+    return QueueJobResponse(job_id=str(row.id), status=row.status, was_existing=False)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/processing-jobs/{job_id}
+# ---------------------------------------------------------------------------
+
+@router.get("/api/v1/processing-jobs/{job_id}", response_model=JobDetail)
+async def get_job(job_id: UUID, db: DbDep) -> JobDetail:
+    job_row = await db.execute(
+        text("""
+            SELECT id, experiment_id, status::text, attempt_count,
+                   lease_generation, error_code, error_detail,
+                   created_at::text, started_at::text, finished_at::text
+            FROM bso.processing_job
+            WHERE id = CAST(:id AS uuid)
+        """),
+        {"id": str(job_id)},
+    )
+    r = job_row.fetchone()
+    if r is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    attempts_rows = await db.execute(
+        text("""
+            SELECT id, attempt_number, state::text, worker_id,
+                   started_at::text, finished_at::text, failure_code
+            FROM bso.processing_attempt
+            WHERE processing_job_id = CAST(:job_id AS uuid)
+            ORDER BY attempt_number
+        """),
+        {"job_id": str(job_id)},
+    )
+    attempts = [
+        AttemptSummary(
+            id=str(a.id),
+            attempt_number=a.attempt_number,
+            state=a.state,
+            worker_id=a.worker_id,
+            started_at=a.started_at,
+            finished_at=a.finished_at,
+            failure_code=a.failure_code,
+        )
+        for a in attempts_rows.fetchall()
+    ]
+
+    return JobDetail(
+        id=str(r.id),
+        experiment_id=str(r.experiment_id),
+        status=r.status,
+        attempt_count=r.attempt_count,
+        lease_generation=r.lease_generation,
+        error_code=r.error_code,
+        error_detail=r.error_detail,
+        created_at=r.created_at,
+        started_at=r.started_at,
+        finished_at=r.finished_at,
+        attempts=attempts,
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/investigations/{investigation_id}/processing-jobs
+# ---------------------------------------------------------------------------
+
+@router.get("/api/v1/investigations/{investigation_id}/processing-jobs")
+async def list_investigation_jobs(investigation_id: UUID, db: DbDep) -> list[dict]:
+    rows = await db.execute(
+        text("""
+            SELECT pj.id, pj.status::text, pj.created_at::text,
+                   pj.started_at::text, pj.finished_at::text,
+                   pj.error_code,
+                   pe.id AS experiment_id, pe.name AS experiment_name,
+                   pe.operation_name, pe.operation_version
+            FROM bso.processing_job pj
+            JOIN bso.processing_experiment pe ON pe.id = pj.experiment_id
+            WHERE pe.investigation_id = CAST(:inv AS uuid)
+            ORDER BY pj.created_at DESC
+        """),
+        {"inv": str(investigation_id)},
+    )
+    return [
+        {
+            "job_id": str(r.id),
+            "status": r.status,
+            "created_at": r.created_at,
+            "started_at": r.started_at,
+            "finished_at": r.finished_at,
+            "error_code": r.error_code,
+            "experiment_id": str(r.experiment_id),
+            "experiment_name": r.experiment_name,
+            "operation_name": r.operation_name,
+            "operation_version": r.operation_version,
+        }
+        for r in rows.fetchall()
+    ]
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/processing-experiments/{experiment_id}/manifest
+# ---------------------------------------------------------------------------
+
+@router.get("/api/v1/processing-experiments/{experiment_id}/manifest")
+async def get_manifest(experiment_id: UUID, db: DbDep) -> dict[str, Any]:
+    row = await db.execute(
+        text("""
+            SELECT pm.id, pm.manifest_content, pm.manifest_checksum,
+                   pm.schema_version, pm.published_at::text
+            FROM bso.processing_job pj
+            JOIN bso.processing_manifest pm ON pm.processing_job_id = pj.id
+            WHERE pj.experiment_id = CAST(:exp_id AS uuid)
+              AND pj.status = 'SUCCEEDED'
+            ORDER BY pm.published_at DESC
+            LIMIT 1
+        """),
+        {"exp_id": str(experiment_id)},
+    )
+    r = row.fetchone()
+    if r is None:
+        raise HTTPException(
+            status_code=404,
+            detail="No successful manifest for this experiment yet",
+        )
+    return {
+        "manifest_id": str(r.id),
+        "schema_version": r.schema_version,
+        "checksum": r.manifest_checksum,
+        "published_at": r.published_at,
+        "manifest": r.manifest_content,
+    }

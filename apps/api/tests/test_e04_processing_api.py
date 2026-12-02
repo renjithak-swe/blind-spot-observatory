@@ -1,0 +1,251 @@
+"""E04 — increment 1: processing experiment + job API tests.
+
+Fast unit tests (no DB) + integration tests (require live DB).
+Run integration tests with:  uv run pytest tests/test_e04_processing_api.py -v -m integration
+"""
+
+from __future__ import annotations
+
+import json
+from uuid import uuid4
+
+import pytest
+
+from bso.modules.processing.fingerprint import config_hash, request_fingerprint
+
+
+# ---------------------------------------------------------------------------
+# Unit tests — no DB
+# ---------------------------------------------------------------------------
+
+class TestFingerprint:
+    def test_config_hash_deterministic(self) -> None:
+        h1 = config_hash("sentinel2_ndvi", "1.0.0", {"cloud_mask": "strict"}, [], None)
+        h2 = config_hash("sentinel2_ndvi", "1.0.0", {"cloud_mask": "strict"}, [], None)
+        assert h1 == h2
+        assert len(h1) == 64
+
+    def test_config_hash_input_order_independent(self) -> None:
+        a = uuid4()
+        b = uuid4()
+        h1 = config_hash("op", "1", {}, [a, b], None)
+        h2 = config_hash("op", "1", {}, [b, a], None)
+        assert h1 == h2  # sorted() makes order independent
+
+    def test_config_hash_different_params_differ(self) -> None:
+        h1 = config_hash("op", "1", {"k": 1}, [], None)
+        h2 = config_hash("op", "1", {"k": 2}, [], None)
+        assert h1 != h2
+
+    def test_request_fingerprint_stable(self) -> None:
+        fp = request_fingerprint({"experiment_id": "abc"})
+        assert fp == request_fingerprint({"experiment_id": "abc"})
+        assert len(fp) == 64
+
+
+# ---------------------------------------------------------------------------
+# Integration tests
+# ---------------------------------------------------------------------------
+
+TEST_DSN = "postgresql://bso:bso_dev@127.0.0.1:5432/bso"
+
+
+@pytest.mark.integration
+class TestProcessingEndpoints:
+    @pytest.fixture(autouse=True)
+    def _setup(self):
+        from fastapi.testclient import TestClient
+        from bso.main import app
+        with TestClient(app) as client:
+            self.client = client
+            from bso.auth import create_token
+            self.client.headers["Authorization"] = f"Bearer {create_token('test', 'STEWARD')}"
+            yield
+
+    @pytest.fixture
+    async def seeded_ids(self):
+        """Seed committed test rows; clean up all test-created rows after the test."""
+        from sqlalchemy.pool import NullPool
+        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+        from sqlalchemy import text
+
+        engine = create_async_engine(
+            "postgresql+asyncpg://bso:bso_dev@127.0.0.1:5432/bso",
+            poolclass=NullPool,
+        )
+        factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+        inv_id = uuid4()
+        ev_id = uuid4()
+        acq_id = uuid4()
+        ver_id = uuid4()
+
+        # Commit seed data so the TestClient's connection can see it
+        async with factory() as session:
+            async with session.begin():
+                await session.execute(
+                    text("""INSERT INTO bso.investigation (id, slug, title, status)
+                            VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE')"""),
+                    {"id": str(inv_id), "slug": f"e04-{inv_id}", "title": "E04 test"},
+                )
+                await session.execute(
+                    text("""INSERT INTO bso.evidence (id, title, evidence_kind, epistemic_class)
+                            VALUES (CAST(:id AS uuid), 'test', 'SOURCE_OBSERVATION', 'EMPIRICAL')"""),
+                    {"id": str(ev_id)},
+                )
+                await session.execute(
+                    text("INSERT INTO bso.acquisition (id) VALUES (CAST(:id AS uuid))"),
+                    {"id": str(acq_id)},
+                )
+                await session.execute(
+                    text("""INSERT INTO bso.evidence_version
+                            (id, evidence_id, version_number, acquisition_id)
+                            VALUES (CAST(:id AS uuid), CAST(:ev_id AS uuid), 1, CAST(:acq_id AS uuid))"""),
+                    {"id": str(ver_id), "ev_id": str(ev_id), "acq_id": str(acq_id)},
+                )
+
+        try:
+            yield {"investigation_id": inv_id, "evidence_version_id": ver_id}
+        finally:
+            # Clean up in FK-safe reverse order; handle any experiments/jobs created by the test
+            async with factory() as session:
+                async with session.begin():
+                    await session.execute(
+                        text("""DELETE FROM bso.processing_job WHERE experiment_id IN (
+                                    SELECT id FROM bso.processing_experiment
+                                    WHERE investigation_id = CAST(:inv_id AS uuid))"""),
+                        {"inv_id": str(inv_id)},
+                    )
+                    await session.execute(
+                        text("""DELETE FROM bso.processing_experiment_input WHERE experiment_id IN (
+                                    SELECT id FROM bso.processing_experiment
+                                    WHERE investigation_id = CAST(:inv_id AS uuid))"""),
+                        {"inv_id": str(inv_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.processing_experiment WHERE investigation_id = CAST(:inv_id AS uuid)"),
+                        {"inv_id": str(inv_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.investigation_evidence WHERE investigation_id = CAST(:inv_id AS uuid)"),
+                        {"inv_id": str(inv_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.evidence_version WHERE id = CAST(:ver_id AS uuid)"),
+                        {"ver_id": str(ver_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.acquisition WHERE id = CAST(:acq_id AS uuid)"),
+                        {"acq_id": str(acq_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.evidence WHERE id = CAST(:ev_id AS uuid)"),
+                        {"ev_id": str(ev_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.investigation WHERE id = CAST(:inv_id AS uuid)"),
+                        {"inv_id": str(inv_id)},
+                    )
+            await engine.dispose()
+
+    def test_create_experiment_unknown_investigation_returns_404(self):
+        resp = self.client.post(
+            "/api/v1/processing-experiments",
+            json={
+                "investigation_id": str(uuid4()),
+                "name": "test",
+                "operation_name": "sentinel2_ndvi",
+                "operation_version": "1.0.0",
+                "parameters": {},
+                "inputs": [{"evidence_version_id": str(uuid4()), "input_role": "nir"}],
+            },
+        )
+        assert resp.status_code == 404
+
+    def test_create_experiment_no_inputs_returns_422(self):
+        resp = self.client.post(
+            "/api/v1/processing-experiments",
+            json={
+                "investigation_id": str(uuid4()),
+                "name": "test",
+                "operation_name": "sentinel2_ndvi",
+                "operation_version": "1.0.0",
+                "parameters": {},
+                "inputs": [],
+            },
+        )
+        assert resp.status_code == 422
+
+    async def test_create_experiment_and_queue_job(self, seeded_ids):
+        inv_id = seeded_ids["investigation_id"]
+        ver_id = seeded_ids["evidence_version_id"]
+
+        # Create experiment
+        resp = self.client.post(
+            "/api/v1/processing-experiments",
+            json={
+                "investigation_id": str(inv_id),
+                "name": "NDVI test",
+                "operation_name": "sentinel2_ndvi",
+                "operation_version": "1.0.0",
+                "parameters": {"cloud_mask_policy": "strict"},
+                "inputs": [
+                    {"evidence_version_id": str(ver_id), "input_role": "source", "input_order": 0},
+                ],
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        exp = resp.json()
+        assert "experiment_id" in exp
+        assert len(exp["config_hash"]) == 64
+
+        # Queue a job
+        exp_id = exp["experiment_id"]
+        ikey = f"test-{uuid4()}"
+        resp2 = self.client.post(
+            f"/api/v1/processing-experiments/{exp_id}/jobs",
+            headers={"Idempotency-Key": ikey},
+        )
+        assert resp2.status_code == 202, resp2.text
+        job = resp2.json()
+        assert job["status"] == "QUEUED"
+        assert job["was_existing"] is False
+
+        # Idempotent repeat — returns same job
+        resp3 = self.client.post(
+            f"/api/v1/processing-experiments/{exp_id}/jobs",
+            headers={"Idempotency-Key": ikey},
+        )
+        assert resp3.status_code == 202
+        assert resp3.json()["job_id"] == job["job_id"]
+        assert resp3.json()["was_existing"] is True
+
+    async def test_queue_job_missing_idempotency_key_returns_422(self, seeded_ids):
+        inv_id = seeded_ids["investigation_id"]
+        ver_id = seeded_ids["evidence_version_id"]
+
+        # Create experiment first
+        resp = self.client.post(
+            "/api/v1/processing-experiments",
+            json={
+                "investigation_id": str(inv_id),
+                "name": "test",
+                "operation_name": "sentinel2_ndvi",
+                "operation_version": "1.0.0",
+                "parameters": {},
+                "inputs": [{"evidence_version_id": str(ver_id), "input_role": "source"}],
+            },
+        )
+        assert resp.status_code == 201
+        exp_id = resp.json()["experiment_id"]
+
+        resp2 = self.client.post(f"/api/v1/processing-experiments/{exp_id}/jobs")
+        assert resp2.status_code == 422
+
+    def test_get_job_not_found_returns_404(self):
+        resp = self.client.get(f"/api/v1/processing-jobs/{uuid4()}")
+        assert resp.status_code == 404
+
+    def test_get_manifest_not_found_returns_404(self):
+        resp = self.client.get(f"/api/v1/processing-experiments/{uuid4()}/manifest")
+        assert resp.status_code == 404

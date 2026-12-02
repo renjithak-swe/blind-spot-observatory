@@ -1,0 +1,401 @@
+"""Review and Withdrawal API.
+
+E10-001: POST  /api/v1/contributions/{id}/reviews    — submit review (append-only; DB trigger blocks UPDATE)
+E10-002: GET   /api/v1/contributions/{id}/reviews    — full review history (rejected content not hidden)
+E10-003: PATCH /api/v1/contributions/{id}/status     — steward updates contribution status
+E10-004: POST  /api/v1/contributions/{id}/withdrawal — contributor requests withdrawal
+E10-005: GET   /api/v1/withdrawals/{id}              — steward inspects request + dependency count
+E10-006: PATCH /api/v1/withdrawals/{id}              — steward records decision
+
+SQL note: use CAST(:p AS type); never :p::type (asyncpg positional param conflict).
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, field_validator
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bso.auth import ContributorDep, StewardDep
+from bso.db.session import async_session_factory
+
+log = logging.getLogger(__name__)
+router = APIRouter(tags=["reviews"])
+
+_REVIEW_OUTCOMES = {"ACCEPTED", "NEEDS_REVISION", "REJECTED", "DISPUTED", "RESTRICTED"}
+_CONTRIBUTION_STATUSES = {
+    "DRAFT", "SUBMITTED", "UNDER_REVIEW", "ACCEPTED", "NEEDS_REVISION",
+    "REJECTED", "RESTRICTED", "WITHDRAWAL_REQUESTED", "WITHDRAWN", "PARTIALLY_WITHDRAWN",
+}
+_WITHDRAWAL_REASONS = {
+    "CONSENT_WITHDRAWN", "PERSONAL_DATA", "INCORRECT_DATA",
+    "RIGHTS_CONFLICT", "SAFETY_CONCERN", "OTHER",
+}
+_STEWARDSHIP_DECISIONS = {"REDACT", "RESTRICT", "DELETE", "DEFER", "REJECT_REQUEST"}
+
+
+async def get_db() -> AsyncSession:  # type: ignore[return]
+    async with async_session_factory() as session:
+        async with session.begin():
+            yield session
+
+
+DbDep = Annotated[AsyncSession, Depends(get_db)]
+
+
+# ---------------------------------------------------------------------------
+# DTOs
+# ---------------------------------------------------------------------------
+
+class SubmitReviewRequest(BaseModel):
+    reviewer_role: str
+    outcome: str
+    rationale: str
+
+    @field_validator("outcome")
+    @classmethod
+    def valid_outcome(cls, v: str) -> str:
+        if v not in _REVIEW_OUTCOMES:
+            raise ValueError(f"outcome must be one of {sorted(_REVIEW_OUTCOMES)}")
+        return v
+
+
+class ReviewSummary(BaseModel):
+    id: str
+    reviewer_role: str
+    outcome: str
+    rationale: str
+    reviewed_at: str
+
+
+class UpdateContributionStatusRequest(BaseModel):
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def valid_status(cls, v: str) -> str:
+        if v not in _CONTRIBUTION_STATUSES:
+            raise ValueError(f"status must be one of {sorted(_CONTRIBUTION_STATUSES)}")
+        return v
+
+
+class RequestWithdrawalRequest(BaseModel):
+    reason_category: str | None = None
+    notes: str | None = None
+
+    @field_validator("reason_category")
+    @classmethod
+    def valid_reason(cls, v: str | None) -> str | None:
+        if v is not None and v not in _WITHDRAWAL_REASONS:
+            raise ValueError(f"reason_category must be one of {sorted(_WITHDRAWAL_REASONS)}")
+        return v
+
+
+class WithdrawalDetail(BaseModel):
+    id: str
+    contribution_id: str
+    requested_at: str
+    reason_category: str | None
+    containment_status: str
+    stewardship_decision: str | None
+    completed_at: str | None
+    notes: str | None
+    dependency_count: int
+
+
+class RecordWithdrawalDecisionRequest(BaseModel):
+    stewardship_decision: str
+    containment_status: str
+    notes: str | None = None
+
+    @field_validator("stewardship_decision")
+    @classmethod
+    def valid_decision(cls, v: str) -> str:
+        if v not in _STEWARDSHIP_DECISIONS:
+            raise ValueError(f"stewardship_decision must be one of {sorted(_STEWARDSHIP_DECISIONS)}")
+        return v
+
+    @field_validator("containment_status")
+    @classmethod
+    def valid_containment(cls, v: str) -> str:
+        allowed = {"PENDING", "CONTAINED", "PARTIALLY_CONTAINED", "FAILED"}
+        if v not in allowed:
+            raise ValueError(f"containment_status must be one of {sorted(allowed)}")
+        return v
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+async def _require_contribution(db: AsyncSession, contribution_id: UUID) -> Any:
+    row = (await db.execute(
+        text("SELECT id FROM bso.contribution WHERE id = CAST(:id AS uuid)"),
+        {"id": str(contribution_id)},
+    )).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Contribution not found")
+    return row
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/contributions/{id}/reviews
+# ---------------------------------------------------------------------------
+
+@router.post("/api/v1/contributions/{contribution_id}/reviews", status_code=201)
+async def submit_review(
+    contribution_id: UUID,
+    body: SubmitReviewRequest,
+    db: DbDep,
+    _: StewardDep,
+) -> dict[str, Any]:
+    await _require_contribution(db, contribution_id)
+
+    row = (await db.execute(
+        text("""
+            INSERT INTO bso.review (contribution_id, reviewer_role, outcome, rationale)
+            VALUES (CAST(:cid AS uuid), :role, :outcome, :rationale)
+            RETURNING id::text, reviewed_at::text
+        """),
+        {
+            "cid": str(contribution_id),
+            "role": body.reviewer_role,
+            "outcome": body.outcome,
+            "rationale": body.rationale,
+        },
+    )).fetchone()
+
+    # Mirror the outcome into contribution.review_state where it maps
+    _outcome_to_state = {
+        "ACCEPTED": "REVIEWED",
+        "NEEDS_REVISION": "UNDER_REVIEW",
+        "REJECTED": "REVIEWED",
+        "DISPUTED": "DISPUTED",
+        "RESTRICTED": "UNDER_REVIEW",
+    }
+    new_state = _outcome_to_state.get(body.outcome, "UNDER_REVIEW")
+    await db.execute(
+        text("""
+            UPDATE bso.contribution
+               SET review_state = CAST(:state AS bso.review_state)
+             WHERE id = CAST(:cid AS uuid)
+        """),
+        {"state": new_state, "cid": str(contribution_id)},
+    )
+
+    return {"review_id": row.id, "reviewed_at": row.reviewed_at}
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/contributions/{id}/reviews
+# ---------------------------------------------------------------------------
+
+@router.get("/api/v1/contributions/{contribution_id}/reviews")
+async def list_reviews(
+    contribution_id: UUID,
+    db: DbDep,
+) -> list[ReviewSummary]:
+    await _require_contribution(db, contribution_id)
+
+    rows = (await db.execute(
+        text("""
+            SELECT id, reviewer_role, outcome, rationale, reviewed_at::text
+            FROM bso.review
+            WHERE contribution_id = CAST(:cid AS uuid)
+            ORDER BY reviewed_at
+        """),
+        {"cid": str(contribution_id)},
+    )).fetchall()
+
+    return [
+        ReviewSummary(
+            id=str(r.id),
+            reviewer_role=r.reviewer_role,
+            outcome=r.outcome,
+            rationale=r.rationale,
+            reviewed_at=r.reviewed_at,
+        )
+        for r in rows
+    ]
+
+
+# ---------------------------------------------------------------------------
+# PATCH /api/v1/contributions/{id}/status
+# ---------------------------------------------------------------------------
+
+@router.patch("/api/v1/contributions/{contribution_id}/status", status_code=200)
+async def update_contribution_status(
+    contribution_id: UUID,
+    body: UpdateContributionStatusRequest,
+    db: DbDep,
+    _: StewardDep,
+) -> dict[str, str]:
+    await _require_contribution(db, contribution_id)
+
+    await db.execute(
+        text("""
+            UPDATE bso.contribution
+               SET status = :status
+             WHERE id = CAST(:cid AS uuid)
+        """),
+        {"status": body.status, "cid": str(contribution_id)},
+    )
+    return {"status": body.status}
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/contributions/{id}/withdrawal
+# ---------------------------------------------------------------------------
+
+@router.post("/api/v1/contributions/{contribution_id}/withdrawal", status_code=201)
+async def request_withdrawal(
+    contribution_id: UUID,
+    body: RequestWithdrawalRequest,
+    db: DbDep,
+    _: ContributorDep,
+) -> dict[str, Any]:
+    await _require_contribution(db, contribution_id)
+
+    # Prevent duplicate open requests
+    existing = (await db.execute(
+        text("""
+            SELECT id FROM bso.withdrawal_request
+            WHERE contribution_id = CAST(:cid AS uuid)
+              AND containment_status = 'PENDING'
+        """),
+        {"cid": str(contribution_id)},
+    )).fetchone()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="A pending withdrawal request already exists")
+
+    row = (await db.execute(
+        text("""
+            INSERT INTO bso.withdrawal_request
+                (contribution_id, reason_category, notes)
+            VALUES (CAST(:cid AS uuid), :reason, :notes)
+            RETURNING id::text, requested_at::text
+        """),
+        {
+            "cid": str(contribution_id),
+            "reason": body.reason_category,
+            "notes": body.notes,
+        },
+    )).fetchone()
+
+    # Mark the contribution as withdrawal requested
+    await db.execute(
+        text("""
+            UPDATE bso.contribution SET status = 'WITHDRAWAL_REQUESTED'
+            WHERE id = CAST(:cid AS uuid)
+        """),
+        {"cid": str(contribution_id)},
+    )
+
+    return {"withdrawal_id": row.id, "requested_at": row.requested_at}
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/withdrawals/{id}
+# ---------------------------------------------------------------------------
+
+@router.get("/api/v1/withdrawals/{withdrawal_id}", response_model=WithdrawalDetail)
+async def get_withdrawal(withdrawal_id: UUID, db: DbDep) -> WithdrawalDetail:
+    row = (await db.execute(
+        text("""
+            SELECT id, contribution_id, requested_at::text, reason_category,
+                   containment_status, stewardship_decision, completed_at::text, notes
+            FROM bso.withdrawal_request
+            WHERE id = CAST(:id AS uuid)
+        """),
+        {"id": str(withdrawal_id)},
+    )).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Withdrawal request not found")
+
+    # Count governance dependencies on this contribution
+    dep_row = (await db.execute(
+        text("""
+            SELECT COUNT(*) AS cnt
+            FROM bso.governance_dependency
+            WHERE source_type = 'contribution' AND source_id = CAST(:cid AS uuid)
+        """),
+        {"cid": str(row.contribution_id)},
+    )).fetchone()
+
+    return WithdrawalDetail(
+        id=str(row.id),
+        contribution_id=str(row.contribution_id),
+        requested_at=row.requested_at,
+        reason_category=row.reason_category,
+        containment_status=row.containment_status,
+        stewardship_decision=row.stewardship_decision,
+        completed_at=row.completed_at,
+        notes=row.notes,
+        dependency_count=dep_row.cnt,
+    )
+
+
+# ---------------------------------------------------------------------------
+# PATCH /api/v1/withdrawals/{id}
+# ---------------------------------------------------------------------------
+
+@router.patch("/api/v1/withdrawals/{withdrawal_id}", status_code=200)
+async def record_withdrawal_decision(
+    withdrawal_id: UUID,
+    body: RecordWithdrawalDecisionRequest,
+    db: DbDep,
+    _: StewardDep,
+) -> dict[str, Any]:
+    row = (await db.execute(
+        text("SELECT id, contribution_id FROM bso.withdrawal_request WHERE id = CAST(:id AS uuid)"),
+        {"id": str(withdrawal_id)},
+    )).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Withdrawal request not found")
+
+    from datetime import datetime, timezone
+    completed_at = datetime.now(timezone.utc) if body.containment_status in {"CONTAINED", "FAILED"} else None
+
+    await db.execute(
+        text("""
+            UPDATE bso.withdrawal_request
+               SET stewardship_decision = :decision,
+                   containment_status   = :containment,
+                   notes                = COALESCE(:notes, notes),
+                   completed_at         = :completed_at
+             WHERE id = CAST(:wid AS uuid)
+        """),
+        {
+            "decision": body.stewardship_decision,
+            "containment": body.containment_status,
+            "notes": body.notes,
+            "completed_at": completed_at,
+            "wid": str(withdrawal_id),
+        },
+    )
+
+    # Update contribution status to match decision
+    _decision_to_status = {
+        "REDACT": "PARTIALLY_WITHDRAWN",
+        "RESTRICT": "RESTRICTED",
+        "DELETE": "WITHDRAWN",
+        "DEFER": "WITHDRAWAL_REQUESTED",
+        "REJECT_REQUEST": "SUBMITTED",
+    }
+    new_status = _decision_to_status.get(body.stewardship_decision)
+    if new_status:
+        await db.execute(
+            text("UPDATE bso.contribution SET status = :status WHERE id = CAST(:cid AS uuid)"),
+            {"status": new_status, "cid": str(row.contribution_id)},
+        )
+
+    return {
+        "withdrawal_id": str(withdrawal_id),
+        "stewardship_decision": body.stewardship_decision,
+        "containment_status": body.containment_status,
+    }
