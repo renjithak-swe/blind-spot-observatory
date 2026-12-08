@@ -140,6 +140,7 @@ async def register_evidence_endpoint(
     try:
         async with admission.upstream_slot():
             candidate = await adapter.inspect(body.collection, body.provider_item_id)
+            licence = await adapter.collection_licence(body.collection)
     except ProviderTimeoutError as exc:
         raise HTTPException(
             status_code=504,
@@ -161,6 +162,7 @@ async def register_evidence_endpoint(
             notes=body.notes,
             candidate=candidate,
             provider_cfg=provider_cfg,
+            licence=licence,
         )
     except InvestigationNotFound as exc:
         raise HTTPException(status_code=404, detail=f"Investigation not found: {exc}") from exc
@@ -328,7 +330,9 @@ async def get_sensor_passport(version_id: UUID, db: DbDep, actor: OptionalActorD
                    snap.id AS snap_id,
                    snap.snapshot_checksum,
                    snap.retrieved_at::text AS retrieved_at,
-                   snap.metadata AS item_dict
+                   snap.metadata AS item_dict,
+                   ev.source_licence,
+                   acq.identity_key
             FROM bso.evidence_version ev
             LEFT JOIN bso.acquisition acq ON acq.id = ev.acquisition_id
             LEFT JOIN bso.catalogue_item_snapshot snap ON snap.id = ev.source_snapshot_id
@@ -361,4 +365,6 @@ async def get_sensor_passport(version_id: UUID, db: DbDep, actor: OptionalActorD
         snapshot_checksum=r.snapshot_checksum,
         retrieved_at=r.retrieved_at,
         item_dict=item_dict,
+        licence=r.source_licence,
+        acquisition_key=r.identity_key,
     )

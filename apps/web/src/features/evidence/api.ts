@@ -17,22 +17,25 @@ export interface EvidenceVersionSummary {
   created_at: string;
 }
 
+// Mirrors apps/api/src/bso/modules/evidence/passport.py build_passport (camelCase, status per value).
+export interface MetaField<T = unknown> { value: T | null; status: "REPORTED" | "DERIVED" | "UNKNOWN" | string; source: string }
+
 export interface SensorPassport {
-  evidence_version_id: string;
-  platform: string | null;
-  instrument: string | null;
-  acquisition_date: string | null;
-  acquisition_start: string | null;
-  acquisition_end: string | null;
-  cloud_cover_percent: number | null;
-  gsd_metres: number | null;
-  crs: string | null;
-  collection: string | null;
-  item_id: string | null;
-  processing_level: string | null;
-  bands: Array<{ name: string; common_name: string | null; gsd_metres: number | null }>;
-  assets: Array<{ key: string; title: string | null; type: string | null; roles: string[] }>;
-  effective_resolution_metres: string;
+  evidenceVersionId: string;
+  evidenceId: string;
+  versionNumber: number;
+  acquisition: { platform: MetaField; instrument: MetaField; acquisitionDatetime: MetaField<string> };
+  quality: { sceneCloudCoverPercent: MetaField<number> };
+  processingBaseline: MetaField<string>;
+  acquisitionKey: MetaField<string>;
+  licence: { identifier: MetaField<string>; url: MetaField<string>; retrievedAt: string | null; note: string | null };
+  bands: Array<{
+    assetKey: string; bandName: MetaField<string>; commonName: MetaField<string>;
+    nativeGridSpacingMetres: MetaField<number>; effectiveResolutionMetres: MetaField<number>;
+    representation: { scale: MetaField<number>; offset: MetaField<number>; nodata: MetaField<number>; dataType: MetaField<string> };
+  }>;
+  stacExtensions: string[];
+  provenance: { snapshotId: string; snapshotChecksum: string | null; retrievedAt: string };
 }
 
 export interface RegisterEvidenceRequest {

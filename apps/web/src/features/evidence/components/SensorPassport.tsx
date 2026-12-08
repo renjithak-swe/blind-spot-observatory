@@ -1,17 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
-import { evidenceApi } from "../api";
+import { evidenceApi, type MetaField } from "../api";
 import { ApiError } from "../../../shared/api/client";
 import { Spinner } from "../../../shared/components/Spinner";
 import { ErrorMessage } from "../../../shared/components/ErrorMessage";
 
-function PassportRow({ label, value }: { label: string; value: string | null | undefined }) {
-  const isUnknown = value == null || value === "UNKNOWN" || value === "";
+function show(v: unknown): string {
+  return Array.isArray(v) ? v.join(", ") : String(v);
+}
+
+// Unknown stays visibly unknown (never blank, never zero); derived values say so.
+function Row({ label, field, unit = "" }: { label: string; field: MetaField | undefined; unit?: string }) {
+  const unknown = !field || field.value == null || field.status === "UNKNOWN";
   return (
     <div className="passport-row">
       <span className="passport-label">{label}</span>
-      <span className={`passport-value ${isUnknown ? "unknown-value" : ""}`}>
-        {isUnknown ? "Unknown" : String(value)}
+      <span className={`passport-value ${unknown ? "unknown-value" : ""}`}>
+        {unknown ? "Unknown (not reported)" : `${show(field.value)}${unit}`}
+        {!unknown && field.status === "DERIVED" && <span style={{ color: "var(--text-secondary)" }}> · derived by BSO</span>}
       </span>
+    </div>
+  );
+}
+
+function Plain({ label, value }: { label: string; value: string | null | undefined }) {
+  return (
+    <div className="passport-row">
+      <span className="passport-label">{label}</span>
+      <span className={`passport-value ${value ? "" : "unknown-value"}`}>{value || "Unknown"}</span>
     </div>
   );
 }
@@ -39,49 +54,48 @@ export function SensorPassport({ versionId }: { versionId: string }) {
   return (
     <div>
       <div className="passport-section">
-        <h4>Platform &amp; Instrument</h4>
-        <PassportRow label="Platform" value={data.platform} />
-        <PassportRow label="Instrument" value={data.instrument} />
-        <PassportRow label="Collection" value={data.collection} />
-        <PassportRow label="Processing level" value={data.processing_level} />
-      </div>
-
-      <div className="passport-section">
         <h4>Acquisition</h4>
-        <PassportRow label="Date" value={data.acquisition_date} />
-        <PassportRow label="Start" value={data.acquisition_start} />
-        <PassportRow label="End" value={data.acquisition_end} />
-        <PassportRow label="Cloud cover" value={data.cloud_cover_percent != null ? `${data.cloud_cover_percent}%` : null} />
+        <Row label="Platform" field={data.acquisition.platform} />
+        <Row label="Instrument" field={data.acquisition.instrument} />
+        <Row label="Acquired" field={data.acquisition.acquisitionDatetime} />
+        <Row label="Acquisition identity" field={data.acquisitionKey} />
+        <Row label="Scene cloud cover (not AOI cover)" field={data.quality.sceneCloudCoverPercent} unit="%" />
       </div>
 
       <div className="passport-section">
-        <h4>Spatial characteristics</h4>
-        <PassportRow label="GSD" value={data.gsd_metres != null ? `${data.gsd_metres} m` : null} />
-        <PassportRow label="Effective resolution" value={data.effective_resolution_metres} />
-        <PassportRow label="CRS" value={data.crs} />
+        <h4>Source product</h4>
+        <Row label="Processing baseline" field={data.processingBaseline} />
+        <Row label="Licence" field={data.licence.identifier} />
+        <Row label="Licence terms" field={data.licence.url} />
+        {data.licence.note ? <Plain label="Licence record" value={data.licence.note} />
+          : <Plain label="Licence recorded" value={data.licence.retrievedAt} />}
+        <Plain label="Catalogue snapshot" value={data.provenance.snapshotId} />
+        <Plain label="Snapshot checksum (sha256)" value={data.provenance.snapshotChecksum} />
+        <Plain label="Snapshot retrieved" value={data.provenance.retrievedAt} />
       </div>
 
       {data.bands.length > 0 && (
         <div className="passport-section">
-          <h4>Spectral bands ({data.bands.length})</h4>
-          {data.bands.map((b) => (
-            <div key={b.name} className="passport-row">
-              <span className="passport-label">{b.name}{b.common_name ? ` (${b.common_name})` : ""}</span>
-              <span className="passport-value">{b.gsd_metres != null ? `${b.gsd_metres} m` : "GSD unknown"}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {data.assets.length > 0 && (
-        <div className="passport-section">
-          <h4>Assets ({data.assets.length})</h4>
-          {data.assets.map((a) => (
-            <div key={a.key} className="passport-row">
-              <span className="passport-label">{a.title ?? a.key}</span>
-              <span className="passport-value">{a.roles.join(", ") || a.type || "—"}</span>
-            </div>
-          ))}
+          <h4>Bands and value encoding ({data.bands.length})</h4>
+          <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "0 0 8px" }}>
+            Grid spacing is nominal, not effective resolution. Scale and offset are as the provider reports them.
+          </p>
+          {data.bands.map((b) => {
+            const r = b.representation;
+            const enc = [r.scale.value != null ? `scale ${r.scale.value}` : "scale unknown",
+              r.offset.value != null ? `offset ${r.offset.value}` : "offset unknown",
+              r.nodata.value != null ? `nodata ${r.nodata.value}` : "nodata unknown",
+              r.dataType.value != null ? String(r.dataType.value) : "type unknown"].join(" · ");
+            const name = b.commonName.value ?? b.bandName.value;
+            return (
+              <div key={`${b.assetKey}-${b.bandName.value ?? ""}`} className="passport-row">
+                <span className="passport-label">{b.assetKey}{name ? ` (${show(name)})` : ""}</span>
+                <span className="passport-value">
+                  {b.nativeGridSpacingMetres.value != null ? `${b.nativeGridSpacingMetres.value} m grid` : "grid unknown"} · {enc}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

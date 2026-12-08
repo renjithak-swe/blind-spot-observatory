@@ -52,6 +52,7 @@ def _extract_bands(item_dict: dict[str, Any]) -> list[dict[str, Any]]:
                     ),
                     # shortcut: effective resolution is never computed here; E04+ derives it
                     "effectiveResolutionMetres": _mf(None, "UNKNOWN"),
+                    **_representation(asset),
                 })
         elif asset.get("type", "").startswith("image/"):
             # Image asset without eo:bands: record minimal entry with available gsd
@@ -66,9 +67,26 @@ def _extract_bands(item_dict: dict[str, Any]) -> list[dict[str, Any]]:
                     "REPORTED" if gsd_val is not None else "UNKNOWN",
                 ),
                 "effectiveResolutionMetres": _mf(None, "UNKNOWN"),
+                **_representation(asset),
             })
 
     return result
+
+
+def _representation(asset: dict[str, Any]) -> dict[str, Any]:
+    """How the provider encodes the asset's values (M04-S4): scale, offset, nodata and data type,
+    as reported (`raster:bands` on Earth Search; asset-level `raster:scale`/`nodata` on CDSE).
+    An absent offset is UNKNOWN, not zero: M05 must not assume calibration that is not stated."""
+    rb = (asset.get("raster:bands") or [{}])[0]
+
+    def pick(*keys: str) -> dict[str, Any]:
+        for k in keys:
+            for src in (rb, asset):
+                if src.get(k) is not None:
+                    return _mf(src[k], "REPORTED")
+        return _mf(None, "UNKNOWN")
+    return {"representation": {"scale": pick("scale", "raster:scale"), "offset": pick("offset", "raster:offset"),
+                               "nodata": pick("nodata", "raster:nodata"), "dataType": pick("data_type", "raster:data_type")}}
 
 
 def build_passport(
@@ -85,6 +103,8 @@ def build_passport(
     snapshot_checksum: str | None,
     retrieved_at: str,
     item_dict: dict[str, Any],
+    licence: dict[str, Any] | None = None,
+    acquisition_key: str | None = None,
 ) -> dict[str, Any]:
     """Assemble the Sensor Passport response dict from stored fields."""
     props = item_dict.get("properties", {})
@@ -93,6 +113,7 @@ def build_passport(
     platform_val = platform or props.get("platform")
     instrument_val = instrument or props.get("instruments")
     cloud_cover = props.get("eo:cloud_cover")
+    baseline = props.get("s2:processing_baseline") or props.get("processing:version")
 
     return {
         "evidenceVersionId": version_id,
@@ -112,6 +133,14 @@ def build_passport(
                 "REPORTED" if cloud_cover is not None else "UNKNOWN",
             ),
         },
+        "processingBaseline": _mf(baseline, "REPORTED" if baseline else "UNKNOWN"),
+        "acquisitionKey": _mf(acquisition_key, "DERIVED" if acquisition_key else "UNKNOWN", "BSO"),
+        # As recorded when this version was registered; never re-read at display time.
+        "licence": {"identifier": _mf((licence or {}).get("identifier"),
+                                      "REPORTED" if (licence or {}).get("identifier") else "UNKNOWN"),
+                    "url": _mf((licence or {}).get("url"), "REPORTED" if (licence or {}).get("url") else "UNKNOWN"),
+                    "retrievedAt": (licence or {}).get("retrieved_at"),
+                    "note": None if licence else "not recorded: version registered before licence snapshots (M04-S4)"},
         "bands": _extract_bands(item_dict),
         "stacExtensions": stac_extensions,
         "provenance": {

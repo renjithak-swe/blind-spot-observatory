@@ -376,6 +376,11 @@ async def test_shared_evidence_versions_are_scoped_per_investigation(monkeypatch
         return candidate
     monkeypatch.setattr(evidence_router.StacCatalogueProvider, "inspect", fake_inspect)
 
+    async def fake_licence(self: Any, collection: str) -> dict[str, Any]:
+        return {"status": "REPORTED", "identifier": "proprietary", "url": "https://example.invalid/legal",
+                "collection": "sentinel-2-c1-l2a", "retrieved_at": "2026-12-09T00:00:00+00:00"}
+    monkeypatch.setattr(evidence_router.StacCatalogueProvider, "collection_licence", fake_licence)
+
     tag = uuid4().hex[:8]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         a, b = await _login(c, f"alice-{tag}"), await _login(c, f"bob-{tag}")

@@ -62,6 +62,7 @@ async def register_evidence(
     notes: str | None,
     candidate: Any,       # CatalogueCandidate from stac_adapter
     provider_cfg: Any,    # ProviderConfig from providers module
+    licence: dict[str, Any] | None = None,  # collection licence as fetched for this registration
 ) -> RegistrationResult:
     """Register (or idempotently re-register) a catalogue item as evidence.
 
@@ -272,9 +273,9 @@ async def register_evidence(
         text("""
             INSERT INTO bso.evidence_version
                 (evidence_id, version_number, acquisition_id,
-                 source_snapshot_id, version_description)
+                 source_snapshot_id, version_description, source_licence)
             VALUES (CAST(:ev_id AS uuid), :vnum,
-                    CAST(:acq_id AS uuid), CAST(:snap_id AS uuid), :desc)
+                    CAST(:acq_id AS uuid), CAST(:snap_id AS uuid), :desc, CAST(:licence AS jsonb))
             RETURNING id
         """),
         {
@@ -283,6 +284,7 @@ async def register_evidence(
             "acq_id": acquisition_id,
             "snap_id": snapshot_id,
             "desc": notes,
+            "licence": json.dumps(licence) if licence is not None else None,
         },
     )
     version_id = str(ver_result.scalar_one())

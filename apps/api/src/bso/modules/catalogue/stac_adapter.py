@@ -173,11 +173,13 @@ class StacCatalogueProvider:
     def provider_id(self) -> str:
         return self._id
 
-    def _open_client(self) -> pystac_client.Client:
+    def _io(self) -> _EndpointHostIO:
         # One retry at most (pystac-client defaults to 5 per request), per-request timeout.
-        io = _EndpointHostIO(urlparse(self._config.endpoint).hostname or "",
-                             timeout=self._config.timeout_seconds, max_retries=1)
-        return pystac_client.Client.open(self._config.endpoint, stac_io=io)
+        return _EndpointHostIO(urlparse(self._config.endpoint).hostname or "",
+                               timeout=self._config.timeout_seconds, max_retries=1)
+
+    def _open_client(self) -> pystac_client.Client:
+        return pystac_client.Client.open(self._config.endpoint, stac_io=self._io())
 
     async def _call(self, fn: Callable[[], T]) -> T:
         """Run a blocking provider call under one overall deadline (M02-S3). The thread cannot be
@@ -320,6 +322,34 @@ class StacCatalogueProvider:
                 f"Item {item_id!r} not found in collection {collection_cfg.id!r} on {self._config.endpoint}"
             )
         return _normalize_item(item_dict, self._id, collection_key, collection_cfg.id)
+
+    async def collection_licence(self, collection_key: str) -> dict[str, Any]:
+        """The collection's declared licence, as the provider states it now (M04-S4). A failure is
+        recorded as UNKNOWN with its reason; registration never invents or omits terms silently."""
+        collection_cfg = self._config.collection(collection_key)
+
+        def _run() -> dict[str, Any]:
+            try:
+                # One direct read: get_collection() may crawl child links when a provider does not
+                # advertise the collections conformance class.
+                url = f"{self._config.endpoint.rstrip('/')}/collections/{collection_cfg.id}"
+                coll: dict[str, Any] = self._io().read_json(url)
+                return coll
+            except ValueError as exc:  # not JSON
+                raise ProviderError(f"collection document unreadable: {exc}") from exc
+            except (ReadTimeout, APIError, RequestsConnectionError) as exc:
+                raise self._wrap_error(exc) from exc
+
+        retrieved_at = datetime.now(UTC).isoformat()
+        try:
+            coll = await self._call(_run)
+        except ProviderError as exc:
+            return {"status": "UNKNOWN", "reason": str(exc)[:300], "collection": collection_cfg.id,
+                    "retrieved_at": retrieved_at}
+        link = next((lk.get("href") for lk in coll.get("links", []) if lk.get("rel") == "license"), None)
+        ident = coll.get("license")
+        return {"status": "REPORTED" if ident or link else "UNKNOWN", "identifier": ident, "url": link,
+                "collection": collection_cfg.id, "retrieved_at": retrieved_at}
 
     async def inspect_asset(
         self, collection_key: str, item_id: str, asset_key: str

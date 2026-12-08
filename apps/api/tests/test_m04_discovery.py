@@ -51,6 +51,11 @@ class FakeProvider:
                                "conformsTo": self.conforms,
                                "links": [{"rel": "search", "href": EP + "/search", "type": "application/geo+json", "method": "POST"},
                                          {"rel": "self", "href": EP}]})
+        if href.rstrip("/").endswith("/collections/sentinel-2-c1-l2a"):
+            return json.dumps({"type": "Collection", "id": "sentinel-2-c1-l2a", "stac_version": "1.0.0", "description": "x",
+                               "license": "proprietary", "extent": {"spatial": {"bbox": [[-180, -90, 180, 90]]},
+                                                                    "temporal": {"interval": [[None, None]]}},
+                               "links": [{"rel": "license", "href": "https://sentinel.esa.int/legal"}]})
         if self.fail_with is not None:
             exc, self.fail_with = self.fail_with, None
             raise exc
@@ -182,3 +187,47 @@ async def test_duplicates_are_grouped_not_merged(provider: Any) -> None:
     assert (r["distinct_acquisitions"], r["unknown_identity"]) == (4, 1)
     keys = {i["provider_item_id"]: i["acquisition_key"] for i in r["items"]}
     assert keys[dup["id"]] == keys[LIVE["features"][0]["id"]] and keys["no-datatake"] is None
+
+
+
+# --- M04-S4 Sensor Passport: licence, baseline, identity, representation (live-trace items) ---
+
+def test_passport_reports_licence_baseline_identity_and_representation() -> None:
+    from bso.modules.evidence.passport import build_passport
+
+    lic = {"status": "REPORTED", "identifier": "proprietary",
+           "url": "https://sentinel.esa.int/documents/247904/690755/Sentinel_Data_Legal_Notice", "retrieved_at": "t"}
+    common = {"version_id": "v", "evidence_id": "e", "version_number": 1, "platform": None, "instrument": None,
+              "acquisition_start": None, "footprint": None, "source_properties": {}, "snapshot_id": "s",
+              "snapshot_checksum": "c", "retrieved_at": "t"}
+    es = build_passport(**common, item_dict=LIVE["features"][0], licence=lic, acquisition_key="k")
+    assert es["licence"]["identifier"]["value"] == "proprietary" and es["licence"]["url"]["status"] == "REPORTED"
+    assert es["processingBaseline"] == {"value": "05.13", "status": "REPORTED", "source": "REPORTED"}
+    red = next(b for b in es["bands"] if b["assetKey"] == "red")["representation"]
+    assert (red["scale"]["value"], red["offset"]["value"], red["nodata"]["value"]) == (0.0001, -0.1, 0)
+
+    cdse = build_passport(**common, item_dict=COP["features"][0])  # registered before licence snapshots
+    assert cdse["licence"]["identifier"]["status"] == "UNKNOWN" and cdse["licence"]["note"]
+    assert cdse["processingBaseline"]["value"] == "05.13" and cdse["acquisitionKey"]["status"] == "UNKNOWN"
+    b04 = next(b for b in cdse["bands"] if b["assetKey"] == "B04_10m")["representation"]
+    assert (b04["scale"]["value"], b04["offset"]["value"]) == (0.0001, -0.1)  # asset-level raster:* on CDSE
+    stripped = copy.deepcopy(COP["features"][0])
+    stripped["assets"]["B04_10m"].pop("raster:offset")
+    b04 = next(b for b in build_passport(**common, item_dict=stripped)["bands"] if b["assetKey"] == "B04_10m")
+    assert b04["representation"]["offset"] == {"value": None, "status": "UNKNOWN", "source": "REPORTED"}  # never 0
+
+
+
+async def test_collection_licence_is_reported_or_unknown_with_a_reason(provider: Any) -> None:
+    from bso.config import settings
+    from bso.modules.catalogue.providers import load_providers
+    from bso.modules.catalogue.stac_adapter import StacCatalogueProvider
+    cfg = load_providers(settings.providers_config_path).get("earth_search")
+    fake = provider([])
+    lic = await StacCatalogueProvider("earth_search", cfg).collection_licence("sentinel2_l2a_collection1")
+    assert (lic["status"], lic["identifier"], lic["url"]) == ("REPORTED", "proprietary", "https://sentinel.esa.int/legal")
+    fake.fail_with = ReadTimeout("slow")
+    fake.request = (lambda orig: lambda io, href, *a: (_ for _ in ()).throw(ReadTimeout("slow"))
+                    if "collections" in href else orig(io, href, *a))(fake.request)
+    lic = await StacCatalogueProvider("earth_search", cfg).collection_licence("sentinel2_l2a_collection1")
+    assert lic["status"] == "UNKNOWN" and lic["reason"] and "identifier" not in lic
