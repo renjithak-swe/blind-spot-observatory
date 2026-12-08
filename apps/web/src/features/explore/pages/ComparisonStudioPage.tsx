@@ -31,6 +31,15 @@ function inferType(platform: unknown): SourceType {
 // Only reviewed provider origins (thumbnailPolicy); null renders the "unavailable" icon.
 const getThumb = itemThumbnailUrl;
 
+// An approved image that fails to load is reported as unavailable, not left as a blank box.
+function markThumbUnavailable(e: React.SyntheticEvent<HTMLImageElement>) {
+  const img = e.currentTarget;
+  img.style.display = "none";
+  img.parentElement?.setAttribute("role", "img");
+  img.parentElement?.setAttribute("aria-label", "Thumbnail unavailable");
+  img.parentElement?.setAttribute("title", "Thumbnail unavailable");
+}
+
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
@@ -169,7 +178,7 @@ function ObservationTimeline({ items }: { items: CandidateItem[] }) {
                 {/* Circular thumbnail */}
                 <div style={{ width: 48, height: 48, borderRadius: "50%", overflow: "hidden", border: `2px solid ${type.color}`, flexShrink: 0, background: "#1A3A2C" }}>
                   {thumb
-                    ? <img src={thumb} alt={abbrev} referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                    ? <img src={thumb} alt={abbrev} referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={markThumbUnavailable} />
                     : (
                       <div role="img" aria-label="Thumbnail unavailable" title="Thumbnail unavailable" style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
                         <svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={type.color} strokeWidth={1.2}>
@@ -445,7 +454,7 @@ export function ComparisonStudioPage() {
                   {/* Thumbnail */}
                   <div style={{ width: 44, height: 44, borderRadius: 6, overflow: "hidden", background: "#1A3A2C", flexShrink: 0 }}>
                     {thumb
-                      ? <img src={thumb} alt={displayName} referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      ? <img src={thumb} alt={displayName} referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={markThumbUnavailable} />
                       : (
                         <div role="img" aria-label="Thumbnail unavailable" title="Thumbnail unavailable" style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
                           <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke={type.color} strokeWidth={1.2}>

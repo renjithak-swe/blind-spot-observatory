@@ -6,6 +6,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 const INV_ID = "00000000-0000-4000-8000-000000000001";
 const APPROVED_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com";
+// Constant basemap tile hosts in the app (not data-driven); requests to them are blocked here.
+const BASEMAP_HOSTS = new Set(["tile.openstreetmap.org", "server.arcgisonline.com"]);
+const nonBasemapHosts = (urls: string[]) => [...new Set(urls.map((u) => new URL(u).hostname))].filter((h) => !BASEMAP_HOSTS.has(h));
 const PNG_1PX = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
@@ -127,7 +130,7 @@ for (const payload of XSS) {
     expect(await page.evaluate(() => (window as unknown as { __xss?: string }).__xss)).toBeUndefined();
     expect(rec.dialogs).toEqual([]);
     expect(rec.unmocked).toEqual([]);
-    expect(rec.external.filter((u) => !u.startsWith("https://tile.openstreetmap.org/"))).toEqual([]);
+    expect(nonBasemapHosts(rec.external)).toEqual([]);
   });
 }
 
@@ -219,7 +222,39 @@ test("thumbnails: only the approved origin is requested, with no referrer", asyn
 
   expect(thumbRequests.map((r) => r.url)).toEqual([APPROVED]);
   expect(thumbRequests[0].referer).toBeUndefined();
-  const externalHosts = new Set(rec.external.map((u) => new URL(u).hostname));
-  externalHosts.delete("tile.openstreetmap.org");
-  expect([...externalHosts]).toEqual([APPROVED_HOST]);
+  expect(nonBasemapHosts(rec.external)).toEqual([APPROVED_HOST]);
+});
+
+test("comparison studio thumbnails: same policy, no rejected requests, no referrer", async ({ page }) => {
+  const items = [
+    candidate("earth_search", "S2A_APPROVED", APPROVED),
+    ...REJECTED.map(([p, href], i) => candidate(p, `S2A_REJECTED_${i}`, href)),
+  ];
+  const rec = await mockApp(page, {
+    "POST /api/v1/discovery/search": {
+      trace_id: "t", provider: "copernicus", provider_endpoint: "fixture", collection: "sentinel2_l2a",
+      items, total_returned: items.length,
+    },
+  });
+  const thumbRequests: Array<{ url: string; referer: string | undefined }> = [];
+  page.on("request", (r) => {
+    if (r.resourceType() === "image" && !r.url().startsWith("http://127.0.0.1")) {
+      thumbRequests.push({ url: r.url(), referer: r.headers()["referer"] });
+    }
+  });
+
+  await page.goto("/explore/compare?w=77.60&s=12.87&e=77.70&n=12.96&label=Synthetic");
+  const imgs = page.locator(`img[src^="https://"]`);
+  await expect(imgs.first()).toBeVisible();
+  for (const img of await imgs.all()) {
+    await expect(img).toHaveAttribute("src", APPROVED);
+    await expect(img).toHaveAttribute("referrerpolicy", "no-referrer");
+  }
+  expect(await page.getByRole("img", { name: "Thumbnail unavailable" }).count()).toBeGreaterThanOrEqual(REJECTED.length);
+  expect(thumbRequests.length).toBeGreaterThan(0);
+  for (const r of thumbRequests) {
+    expect(r.url).toBe(APPROVED);
+    expect(r.referer).toBeUndefined();
+  }
+  expect(nonBasemapHosts(rec.external)).toEqual([APPROVED_HOST]);
 });

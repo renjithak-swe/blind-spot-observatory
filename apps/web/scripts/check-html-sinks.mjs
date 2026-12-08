@@ -5,7 +5,7 @@
 //   node scripts/check-html-sinks.mjs              scan src/
 //   node scripts/check-html-sinks.mjs --self-test  check the detector on built-in samples
 // Exit 0 clean, 1 findings (or nothing scanned).
-// Limits: dynamic keys (el[k] = v), aliasing (const f = el.insertAdjacentHTML) and sinks inside
+// Limits: dynamic keys (el[k] = v, { [k]: v }), aliasing (const f = el.insertAdjacentHTML) and sinks inside
 // third-party code are not seen. A sanitiser is not a reason to allowlist (D-S1-2).
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -64,6 +64,16 @@ export function findSinks(fileName, text) {
       }
     }
     if (ts.isJsxAttribute(node) && JSX_ATTRS.has(node.name.getText(sf))) add(node, `JSX ${node.name.getText(sf)}`);
+    // Object literals reach sinks via Object.assign(el, {...}), createElement props or JSX spread.
+    if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && node.name) {
+      const key = ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name) ? node.name.text : undefined;
+      if (key && (PROPERTY_WRITES.has(key) || JSX_ATTRS.has(key))) add(node, `object key ${key}`);
+    }
+    if (ts.isCallExpression(node) && memberName(node.expression) === "set" && ts.isIdentifier(node.expression.expression)
+        && node.expression.expression.text === "Reflect" && node.arguments[1] && ts.isStringLiteralLike(node.arguments[1])
+        && PROPERTY_WRITES.has(node.arguments[1].text)) {
+      add(node, `Reflect.set ${node.arguments[1].text}`);
+    }
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -92,7 +102,11 @@ function selfTest() {
     ["a.ts", 'eval(x); new Function("return 1"); setTimeout("alert(1)", 1);', 3],
     ["a.tsx", "const c = <div dangerouslySetInnerHTML={{ __html: x }} />;", 1],
     ["a.tsx", "const c = <iframe srcDoc={x} />;", 1],
+    ["a.ts", "Object.assign(el, { innerHTML: x }); Reflect.set(el, \"outerHTML\", x);", 2],
+    ["a.ts", 'React.createElement("div", { dangerouslySetInnerHTML: { __html: x } });', 1],
+    ["a.tsx", "const c = <div {...{ dangerouslySetInnerHTML: { __html: x } }} />;", 1],
     // must NOT be flagged
+    ["a.ts", "const o = { html: x, text: el.innerHTML }; Reflect.get(el, 'innerHTML');", 0],
     ["a.ts", "// el.innerHTML = x; setHTML(x)\nconst s = 'el.innerHTML = x';", 0],
     ["a.ts", "const t = el.innerHTML; popup.setDOMContent(node); el.textContent = x;", 0],
     ["a.ts", 'writer.write(x); el.setAttribute("class", x); setTimeout(() => f(), 1);', 0],

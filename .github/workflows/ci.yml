@@ -76,9 +76,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: make web-security
       - name: Install Playwright browser (version from package-lock.json)
+        if: ${{ !cancelled() }}
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
       - name: Security regressions in a real browser (Playwright)
+        if: ${{ !cancelled() }}
         run: make web-e2e
       - name: Upload Playwright traces on failure
         if: ${{ failure() }}

@@ -48,7 +48,8 @@ function CandidateCard({ item, investigationId }: { item: CandidateItem; investi
   const instrument = String(item.instrument.value ?? "");
   const date = item.acquired_at ? item.acquired_at.slice(0, 10) : "—";
   const cloud = cloudValue(item);
-  const thumbnail = itemThumbnailUrl(item); // reviewed provider origins only
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const thumbnail = thumbFailed ? null : itemThumbnailUrl(item); // reviewed provider origins only
 
   const register = useMutation({
     mutationFn: () =>
@@ -74,7 +75,7 @@ function CandidateCard({ item, investigationId }: { item: CandidateItem; investi
           referrerPolicy="no-referrer"
           style={{ width: "100%", height: 120, objectFit: "cover", display: "block", borderRadius: "var(--radius-md) var(--radius-md) 0 0" }}
           loading="lazy"
-          onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+          onError={() => setThumbFailed(true)}
         />
       ) : (
         <div className="thumbnail-unavailable" role="img" aria-label="Thumbnail unavailable">
