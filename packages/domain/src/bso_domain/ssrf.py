@@ -127,6 +127,45 @@ def pinned_client(timeout: float) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=transport, follow_redirects=False, timeout=timeout, trust_env=False)
 
 
+class SyncPinnedBackend(httpcore.NetworkBackend):
+    """Synchronous twin of PinnedBackend, for readers GDAL calls synchronously (M04-S3 range reads)."""
+
+    def __init__(self) -> None:
+        self._inner = httpcore.SyncBackend()
+
+    def connect_tcp(self, host: str, port: int, timeout: float | None = None,
+                    local_address: str | None = None, socket_options: Any = None) -> httpcore.NetworkStream:
+        try:
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        except socket.gaierror as exc:
+            raise httpcore.ConnectError(f"DNS resolution failed for {host!r}: {exc}") from exc
+        try:
+            addresses = _check_addresses(host, (str(i[4][0]) for i in infos))
+        except SsrfError as exc:
+            raise httpcore.ConnectError(str(exc)) from exc
+        last: Exception | None = None
+        for address in dict.fromkeys(addresses):
+            try:
+                return self._inner.connect_tcp(address, port, timeout=timeout,
+                                               local_address=local_address, socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last = exc
+        raise httpcore.ConnectError(f"could not connect to {host!r}: {last}")
+
+    def connect_unix_socket(self, *args: Any, **kwargs: Any) -> httpcore.NetworkStream:
+        raise httpcore.ConnectError("unix sockets are never used for outbound fetches")
+
+    def sleep(self, seconds: float) -> None:
+        self._inner.sleep(seconds)
+
+
+def pinned_sync_client(timeout: float) -> httpx.Client:
+    transport = httpx.HTTPTransport()
+    transport._pool = httpcore.ConnectionPool(  # same swap as pinned_client
+        ssl_context=httpx.create_ssl_context(), network_backend=SyncPinnedBackend())
+    return httpx.Client(transport=transport, follow_redirects=False, timeout=timeout, trust_env=False)
+
+
 def next_hop(current_url: str, response: httpx.Response, allowed_hosts: list[str]) -> str | None:
     """The redirect target if `response` is a redirect (checked like the first URL), else None."""
     if not response.is_redirect:

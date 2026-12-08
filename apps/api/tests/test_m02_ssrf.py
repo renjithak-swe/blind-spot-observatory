@@ -96,3 +96,36 @@ async def test_pinned_client_refuses_internal_address_at_connect() -> None:
     finally:
         server.close()
         await server.wait_closed()
+
+
+def test_sync_pinned_client_refuses_internal_address_at_connect() -> None:
+    """The synchronous twin (M04-S3 range reads) refuses the same way; a plain client connects."""
+    import http.server
+    import threading
+
+    from bso_domain.ssrf import pinned_sync_client
+
+    hits: list[int] = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            hits.append(1)
+            self.send_response(200)
+            self.send_header("content-length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a: object) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://localhost:{srv.server_address[1]}/"
+    try:
+        with httpx.Client(trust_env=False) as plain:
+            assert plain.get(url).status_code == 200
+        with pinned_sync_client(5) as pinned, pytest.raises(httpx.ConnectError, match="blocked IP"):
+            pinned.get(url)
+        assert hits == [1]
+    finally:
+        srv.shutdown()

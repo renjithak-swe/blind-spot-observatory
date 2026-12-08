@@ -10,7 +10,6 @@ suitable is not assessed here (invariant 3; M05).
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +46,8 @@ def _lonlat_bounds(geojson: dict[str, Any]) -> tuple[float, float, float, float]
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def ndvi_window(nir_path: Path, red_path: Path, aoi_geojson: dict[str, Any] | None,
-                baseline_ge_4: bool, out_path: Path) -> dict[str, Any]:
+def ndvi_window(nir_path: Path | str, red_path: Path | str, aoi_geojson: dict[str, Any] | None,
+                baseline_ge_4: bool, out_path: Path, openers: tuple[Any, Any] = (None, None)) -> dict[str, Any]:
     """NDVI over the AOI's bounding window, written as a tiled float32 GeoTIFF (NaN = no data)."""
     import rasterio
     import rasterio.errors
@@ -60,7 +59,8 @@ def ndvi_window(nir_path: Path, red_path: Path, aoi_geojson: dict[str, Any] | No
     # GTiff only: any other driver (VRT, for one) could make GDAL fetch URLs named inside the file,
     # past every SSRF check (M02-S4 review M3).
     try:
-        nir_ds, red_ds = rasterio.open(nir_path, driver="GTiff"), rasterio.open(red_path, driver="GTiff")
+        nir_ds = rasterio.open(nir_path, driver="GTiff", opener=openers[0])
+        red_ds = rasterio.open(red_path, driver="GTiff", opener=openers[1])
     except rasterio.errors.RasterioIOError as exc:
         raise OperationError("INPUT_NOT_GEOTIFF", "a band asset is not a GeoTIFF", retryable=False) from exc
     with nir_ds as nir, red_ds as red:
@@ -87,7 +87,8 @@ def ndvi_window(nir_path: Path, red_path: Path, aoi_geojson: dict[str, Any] | No
 
 
 def sentinel2_ndvi(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    from bso_worker.assets import DownloadError, DownloadRetryableError, download_cog
+    from bso_worker.assets import DownloadError, DownloadRetryableError
+    from bso_worker.rangefile import RangeReader, opener_for
 
     if len(spec["inputs"]) != 1:
         raise OperationError("INPUT_COUNT_UNSUPPORTED",
@@ -100,25 +101,36 @@ def sentinel2_ndvi(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
     nir_href = _band_href(scene["assets"], _NIR_KEYS, "NIR")
     red_href = _band_href(scene["assets"], _RED_KEYS, "red")
 
-    read: list[dict[str, str]] = []
+    def _failed(exc: DownloadError | DownloadRetryableError) -> OperationError:
+        if isinstance(exc, DownloadRetryableError):
+            return OperationError("INPUT_DOWNLOAD_RETRYABLE", str(exc), retryable=True)
+        return OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False)
 
-    async def fetch(href: str, band: str) -> Path:
-        path, sha = await download_cog(href, spec["allowed_hosts"], str(workdir),
-                                       max_bytes=spec["max_download_bytes"])
-        read.append({"band": band, "href": href, "sha256": sha})  # what was actually read (invariant 5)
-        return path
-
-    try:
-        nir_path = asyncio.run(fetch(nir_href, "nir"))
-        red_path = asyncio.run(fetch(red_href, "red"))
-    except DownloadRetryableError as exc:
-        raise OperationError("INPUT_DOWNLOAD_RETRYABLE", str(exc), retryable=True) from exc
-    except DownloadError as exc:
-        raise OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False) from exc
-
+    # AOI window reads over HTTP ranges through the pinned client (M04-S3, D-M04-3): same SSRF
+    # guard and byte budget as a whole download, a fraction of the transfer.
     out = workdir / "output.tif"
     baseline_ge_4 = float(baseline) >= 4.0
-    info = ndvi_window(nir_path, red_path, spec.get("aoi"), baseline_ge_4, out)
+    readers: list[RangeReader] = []
+    try:
+        try:
+            for href in (nir_href, red_href):
+                readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"]))
+        except (DownloadError, DownloadRetryableError) as exc:
+            raise _failed(exc) from exc
+        nir_r, red_r = readers
+        try:
+            info = ndvi_window(nir_href, red_href, spec.get("aoi"), baseline_ge_4, out,
+                               openers=(opener_for(nir_r, nir_href), opener_for(red_r, red_href)))
+        except Exception as exc:
+            cause = nir_r.failure or red_r.failure  # GDAL wraps what the reader raised
+            if cause is not None:
+                raise _failed(cause) from exc
+            raise
+        read = [{"band": band, "href": href, **r.identity()}  # what was actually read (invariant 5)
+                for band, href, r in (("nir", nir_href, nir_r), ("red", red_href, red_r))]
+    finally:
+        for r in readers:
+            r.dispose()
     import rasterio
 
     for item in read:
