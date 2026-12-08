@@ -1,6 +1,6 @@
 """Integration tests for E01 schema invariants.
 
-Requires a running PostgreSQL on 127.0.0.1:5432 with the bso database at head.
+Requires the disposable test database at head (make test-db-up; BSO_TEST_DATABASE_URL).
 Run with: pytest tests/test_e01_schema.py
 """
 
@@ -16,8 +16,9 @@ from bso_domain.types import (
     ComparisonSuitability,
     DisagreementType,
 )
+from bso.config import settings as _settings
 
-DSN = "postgresql://bso:bso_dev@127.0.0.1:5432/bso"
+DSN = _settings.database_url.replace("+asyncpg", "", 1)
 
 
 @pytest.fixture

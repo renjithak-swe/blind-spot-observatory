@@ -20,6 +20,7 @@ import pytest
 from bso.modules.catalogue.domain import MetadataStatus
 from bso.modules.evidence.passport import _extract_bands, build_passport
 from bso.modules.evidence.registration import _canonical_checksum
+from bso.config import settings as _settings
 
 FIXTURES = Path(__file__).parent / "fixtures" / "stac"
 
@@ -131,7 +132,7 @@ class TestPassportAssembler:
 # Integration tests — require live DB with migrations applied
 # ---------------------------------------------------------------------------
 
-TEST_DSN = "postgresql://bso:bso_dev@127.0.0.1:5432/bso"
+TEST_DSN = _settings.database_url.replace("+asyncpg", "", 1)
 
 
 @pytest.mark.integration
@@ -145,7 +146,7 @@ class TestEvidenceRegistration:
         from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
         engine = create_async_engine(
-            "postgresql+asyncpg://bso:bso_dev@127.0.0.1:5432/bso",
+            _settings.database_url,
             poolclass=NullPool,
         )
         factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)

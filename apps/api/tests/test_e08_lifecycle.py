@@ -17,6 +17,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from bso.config import settings as _settings
 
 
 # ---------------------------------------------------------------------------
@@ -43,7 +44,7 @@ class TestInvestigationLifecycle:
         from sqlalchemy import text
 
         engine = create_async_engine(
-            "postgresql+asyncpg://bso:bso_dev@127.0.0.1:5432/bso",
+            _settings.database_url,
             poolclass=NullPool,
         )
         factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)

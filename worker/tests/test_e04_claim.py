@@ -22,8 +22,9 @@ from bso_worker.claim import (
     renew_lease,
     try_claim,
 )
+from bso_worker.config import settings as _settings
 
-DSN = "postgresql://bso:bso_dev@127.0.0.1:5432/bso"
+DSN = _settings.database_url
 
 
 # ---------------------------------------------------------------------------
