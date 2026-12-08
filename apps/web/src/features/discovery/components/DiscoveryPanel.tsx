@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PROVIDERS,
+  describeDiscoveryError,
   bboxToPolygon,
   discoveryApi,
   type CandidateItem,
@@ -160,10 +161,12 @@ export function DiscoveryPanel({ investigationId, aoiGeojson }: { investigationI
 
   const providerMap = rawProviders?.length ? buildProviderMap(rawProviders) : PROVIDERS;
   const providerKeys = Object.keys(providerMap);
-  const [provider, setProvider] = useState(() => Object.keys(PROVIDERS)[0]);
+  // Earth Search first: the primary public source (no credentials), and the one whose band assets
+  // the worker can read (CDSE assets are s3:// and not fetchable). M04.
+  const [provider, setProvider] = useState("earth_search");
   const effectiveProvider = providerMap[provider] ? provider : providerKeys[0];
   const collectionKeys = Object.keys(providerMap[effectiveProvider]?.collections ?? {});
-  const [collection, setCollection] = useState(() => Object.keys(Object.values(PROVIDERS)[0]?.collections ?? {})[0]);
+  const [collection, setCollection] = useState("sentinel2_l2a_collection1");
   const effectiveCollection = collectionKeys.includes(collection) ? collection : collectionKeys[0];
   const [dateStart, setDateStart] = useState("2024-01-01");
   const [dateEnd, setDateEnd] = useState("2024-04-01");
@@ -351,7 +354,7 @@ export function DiscoveryPanel({ investigationId, aoiGeojson }: { investigationI
 
       {mutation.isError && (
         <div style={{ marginTop: 24, padding: 12, background: "var(--surface-raised)", borderRadius: 4, color: "var(--color-error, #b91c1c)", fontSize: 13 }}>
-          Search failed: {String(mutation.error)}
+          <span role="alert">Search failed. {describeDiscoveryError(mutation.error)}</span>
         </div>
       )}
 

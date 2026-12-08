@@ -12,7 +12,8 @@ Runs the shipped dev compose in a disposable project (bso-storagecheck, `down -v
    read-only key); a guest and another account get 404.
 
 Needs Docker and outbound https to Earth Search (public, no credentials). Prints one line per
-check and exits 1 on any failure. Not part of ci-local (network, minutes, ~400 MB of downloads).
+check and exits 1 on any failure. Not part of ci-local (network, about 2 minutes; since M04-S3 the worker reads
+AOI windows, a few MB, instead of ~480 MB of whole bands).
 """
 
 from __future__ import annotations

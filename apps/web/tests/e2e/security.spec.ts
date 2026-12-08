@@ -3,22 +3,8 @@
 // No real participant data. Every non-local request is recorded and blocked (or, for the one
 // approved thumbnail host, answered locally), so the tests never reach the internet.
 import { expect, test, type Page } from "@playwright/test";
-import { INV_ID, APPROVED_HOST, nonBasemapHosts, SQUARE, annotation, investigation, mockApp, openStudio } from "./fixtures";
+import { INV_ID, APPROVED_HOST, nonBasemapHosts, SQUARE, annotation, investigation, mockApp, openStudio, popupApi } from "./fixtures";
 
-export function popupApi(description: string, epistemic_class?: string) {
-  return {
-    [`GET /api/v1/investigations/${INV_ID}`]: investigation,
-    [`GET /api/v1/investigations/${INV_ID}/evidence`]: [],
-    [`GET /api/v1/investigations/${INV_ID}/questions`]: { original: [], alternatives: [] },
-    [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [],
-    // Requested by the overview tab; empty is a valid state for each.
-    [`GET /api/v1/investigations/${INV_ID}/limitations`]: [],
-    [`GET /api/v1/investigations/${INV_ID}/comparison-assessments`]: [],
-    [`GET /api/v1/investigations/${INV_ID}/proposals`]: [],
-    [`GET /api/v1/investigations/${INV_ID}/claims`]: [],
-    [`GET /api/v1/investigations/${INV_ID}/annotations`]: [annotation(description, epistemic_class)],
-  };
-}
 
 async function openPopup(page: Page) {
   await page.goto(`/investigations/${INV_ID}`);

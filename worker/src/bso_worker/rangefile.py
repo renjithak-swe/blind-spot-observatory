@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 from bso_domain.ssrf import MAX_REDIRECTS, SsrfError, assert_safe_url, next_hop, pinned_sync_client
 
-from bso_worker.assets import DownloadError, DownloadRetryableError
+from bso_worker.assets import DownloadError, DownloadRetryableError, _caused_by_ssrf
 
 BLOCK = 64 * 1024      # measured 2026-12-09 (M04-S3 study): 64 KiB beat 16 and 256 KiB on a real COG
 MAX_BLOCKS = 256       # block cache bound: 16 MiB
@@ -41,7 +41,7 @@ class RangeReader:
         self._client = client or pinned_sync_client(timeout)
         try:
             for _hop in range(MAX_REDIRECTS + 1):
-                first = self._get(self.url, 0, 0, etag=None)
+                first, _ = self._get(self.url, 0, 0, etag=None)
                 try:
                     target = next_hop(self.url, first, allowed_hosts)
                 except SsrfError as exc:
@@ -51,7 +51,6 @@ class RangeReader:
                 self.url = target
             else:
                 raise DownloadError(f"More than {MAX_REDIRECTS} redirects")
-            self._check(first)
             m = _RANGE.fullmatch(first.headers.get("content-range", ""))
             if not m:
                 raise DownloadError("server did not return a byte range (no Content-Range)")
@@ -65,23 +64,34 @@ class RangeReader:
             raise
 
     # -- HTTP --------------------------------------------------------------------------------
-    def _get(self, url: str, start: int, end: int, etag: str | None) -> httpx.Response:
+    def _get(self, url: str, start: int, end: int, etag: str | None) -> tuple[httpx.Response, bytes]:
+        """Streamed: the status is checked before any body byte is read, and no more than the
+        requested range or the budget is ever held (a server ignoring Range cannot fill memory)."""
         headers = {"Range": f"bytes={start}-{end}"}
         if etag:
             headers["If-Match"] = etag
+        want = end - start + 1
         try:
-            r = self._client.get(url, headers=headers)
+            with self._client.stream("GET", url, headers=headers) as r:
+                self.requests += 1
+                if r.is_redirect:
+                    return r, b""
+                self._check(r)
+                body = bytearray()
+                for chunk in r.iter_bytes():
+                    body += chunk
+                    self.bytes_read += len(chunk)
+                    if self.bytes_read > self._max:
+                        raise DownloadError(f"range reads exceeded {self._max} bytes")
+                    if len(body) > want:
+                        raise DownloadError("server sent more than the requested range")
+                return r, bytes(body)
         except httpx.ConnectError as exc:
-            if "blocked" in str(exc).lower():
+            if _caused_by_ssrf(exc):
                 raise DownloadError(f"Blocked at connect: {exc}") from exc
             raise DownloadRetryableError(f"Network error: {exc}") from exc
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             raise DownloadRetryableError(f"Network error: {exc}") from exc
-        self.requests += 1
-        self.bytes_read += len(r.content)
-        if self.bytes_read > self._max:
-            raise DownloadError(f"range reads exceeded {self._max} bytes")
-        return r
 
     def _check(self, r: httpx.Response) -> None:
         if r.status_code == 412:
@@ -94,14 +104,13 @@ class RangeReader:
     def _fetch(self, first: int, last: int) -> None:
         """Blocks first..last (inclusive) in one request: GDAL reads a whole tile per read()."""
         start, end = first * BLOCK, min((last + 1) * BLOCK, self.size) - 1
-        r = self._get(self.url, start, end, self.etag)
-        self._check(r)
+        r, body = self._get(self.url, start, end, self.etag)
         if r.headers.get("etag") not in (None, self.etag):
             raise DownloadError("object changed during the read (ETag differs)")
-        if len(r.content) != end - start + 1:
+        if len(body) != end - start + 1:
             raise DownloadError("short range response")
         for i in range(first, last + 1):
-            self._blocks[i] = r.content[(i - first) * BLOCK:(i - first + 1) * BLOCK]
+            self._blocks[i] = body[(i - first) * BLOCK:(i - first + 1) * BLOCK]
             self._blocks.move_to_end(i)
         while len(self._blocks) > MAX_BLOCKS:
             self._blocks.popitem(last=False)
@@ -166,7 +175,10 @@ class RangeReader:
     def identity(self) -> dict[str, Any]:
         """What was read (invariant 5): the object version, not a hash of bytes never fetched."""
         return {"read_from": self.url, "etag": self.etag, "last_modified": self.last_modified,
-                "size": self.size, "bytes_read": self.bytes_read, "requests": self.requests}
+                "size": self.size, "bytes_read": self.bytes_read, "requests": self.requests,
+                # ARCHITECTURE §92: record the ETag limitation. Earth Search sends no x-amz-version-id
+                # and multipart ETags (`…-29`) are not content digests (checked 2026-12-09).
+                "digest": None, "identity_limitation": "ETag pins the object version; it is not a verified content digest"}
 
 
 def opener_for(reader: RangeReader, name: str) -> Any:

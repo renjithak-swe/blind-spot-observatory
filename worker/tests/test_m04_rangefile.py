@@ -157,6 +157,7 @@ def test_the_ndvi_op_reads_through_the_reader_and_records_object_versions(monkey
     res = sentinel2_ndvi(spec, tmp_path)
     nir = next(d for d in res["input_details"] if d["band"] == "nir")
     assert nir["href"] == assets["nir"] and nir["etag"] == '"/B08.tif"' and nir["bytes_read"] > 0
+    assert nir["digest"] is None and "not a verified content digest" in nir["identity_limitation"]
     with rasterio.open(tmp_path / res["path"]) as out:
         assert np.allclose(out.read(1)[1, 1], (0.3 - 0.1) / (0.3 + 0.1))  # baseline >= 4: offset -1000 applied
 
@@ -171,3 +172,25 @@ def test_the_ndvi_op_maps_a_budget_overrun_to_a_download_failure(monkeypatch: py
     with pytest.raises(OperationError) as err:
         sentinel2_ndvi(spec, tmp_path)
     assert err.value.code == "INPUT_DOWNLOAD_FAILED" and "exceeded" in str(err.value) and not err.value.retryable
+
+
+def test_a_server_ignoring_range_is_refused_before_its_body_is_read() -> None:
+    streamed: list[int] = []
+
+    def whole(req: httpx.Request) -> httpx.Response:
+        def body():  # a generator: counts what the reader actually pulls
+            for i in range(0, len(DATA), 65536):
+                streamed.append(1)
+                yield DATA[i:i + 65536]
+        return httpx.Response(200, content=body(), headers={"etag": '"v1"'})
+    with pytest.raises(DownloadError, match="expected 206"):
+        RangeReader(URL, [HOST], max_bytes=len(DATA), client=httpx.Client(transport=httpx.MockTransport(whole)))
+    assert streamed == []
+
+
+def test_an_oversized_partial_response_is_cut_off() -> None:
+    def too_much(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(206, content=DATA[:200_000], headers={
+            "content-range": f"bytes 0-0/{len(DATA)}", "etag": '"v1"'})
+    with pytest.raises(DownloadError, match="more than the requested range"):
+        RangeReader(URL, [HOST], max_bytes=len(DATA), client=httpx.Client(transport=httpx.MockTransport(too_much)))

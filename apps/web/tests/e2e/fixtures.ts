@@ -112,3 +112,18 @@ export async function openStudio(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Explore this area" }).last().click();
   await expect(page).toHaveURL(/\/explore\/compare$/);  // no geometry in the URL
 }
+
+export function popupApi(description: string, epistemic_class?: string) {
+  return {
+    [`GET /api/v1/investigations/${INV_ID}`]: investigation,
+    [`GET /api/v1/investigations/${INV_ID}/evidence`]: [],
+    [`GET /api/v1/investigations/${INV_ID}/questions`]: { original: [], alternatives: [] },
+    [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [],
+    // Requested by the overview tab; empty is a valid state for each.
+    [`GET /api/v1/investigations/${INV_ID}/limitations`]: [],
+    [`GET /api/v1/investigations/${INV_ID}/comparison-assessments`]: [],
+    [`GET /api/v1/investigations/${INV_ID}/proposals`]: [],
+    [`GET /api/v1/investigations/${INV_ID}/claims`]: [],
+    [`GET /api/v1/investigations/${INV_ID}/annotations`]: [annotation(description, epistemic_class)],
+  };
+}

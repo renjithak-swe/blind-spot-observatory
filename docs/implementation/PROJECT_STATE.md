@@ -25,7 +25,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M01 P0 | M00 | Partial: identity, policy, ownership verified (S1–S3); OIDC BFF implemented, verified against a synthetic issuer (S4, D-F-1) | Open: real Auth0 tenant verification (owner), exports/aggregates, consent semantics. Foundation report §3 |
 | M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore — drill verified 0 failed (D-F-2..4, D-F-10, D-F-11, D-F-13) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
 | M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
-| M04 P0 | M03,M02 | Partial (C3) | See inventory |
+| M04 P0 | M03,M02 | In progress: S1 honest discovery (T02), S2 acquisition identity (T03), S3 guarded AOI range reads + study (D-M04-1..3) verified locally; open: S4 staged source previews, Sensor Passport license/baseline/representation, T22 gaps | RASTER_ACCESS_STUDY.md; observation report M04 section pending |
 | M05 P0 | M04,M02 | Partial (H5) | See inventory |
 | M06 P0 | M05 | Missing | See inventory |
 | M07 P0 | M06 | Partial | See inventory |
@@ -148,6 +148,8 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-09 / M04-S3 commit | `make test` ; `make ratchet` | 0 ; 0 | 426 API (sync pinned client refuses internal address) + 70 worker (8 range-reader tests: equal pixels vs whole file, budget, ETag pin, redirect, sidecar, op identity and error code) | — |
 | 2026-12-09 / M04-S3 commit | live raster study `scripts/bench_cog_window.py` (pinned / vsicurl / full) | 0 | pinned B04+B08 3.54 MB 17.2 s 99 MB RSS; vsicurl ≤1.34 MB 4.2 s; equal pixel hashes; SCL full vs pinned equal | — |
 | 2026-12-09 / M04-S3 commit | `make storage-check` (shipped compose, real worker, Earth Search) | 0 | 0 failed checks in 123 s; **NDVI SUCCEEDED in 25 s** (was 225–1417 s); object = manifest sha256; tiles owner 200, guest/other 404 | — |
+| 2026-12-09 / M04-S3 follow-up commit | `make test` ; `make ratchet` ; `npm run build` ; `npx playwright test` (exit codes captured) | 0 ; 0 ; 0 ; 0 | 426 API + 72 worker (range ignored → refused before body; oversized 206 cut off); 31 e2e passed, 0 failed (3 new discovery-failure states) | — |
+| 2026-12-09 | live multi-page search via dev API container (max 130) | 0 | copernicus 130/241, 4 requests; earth_search 130/243, 3 requests; all on the configured endpoint host | — |
 | 2026-12-09 | live STAC trace: Earth Search + configured Copernicus endpoint, T43PGQ, 2026-11-15..30 | — | 4 items each, same platform / grid:code / datatake id; item ids and datetimes differ (18 min); fixtures `live_20261209_*` | — |
 | 2026-12-09 / M04-S1 commit | real discovery via dev API, ≤30% cloud, Jun–Nov 2026 | — | before: 6 returned, truncated, total unknown, filter local; after (query extension): 6 of 6, complete, provider-filtered | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |

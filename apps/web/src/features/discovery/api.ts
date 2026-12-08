@@ -83,3 +83,22 @@ export const discoveryApi = {
     return apiFetch("/api/v1/discovery/providers");
   },
 };
+
+// T02: each failure says what is (not) known. None of them means "no scenes here".
+const FAILURES: Record<string, string> = {
+  provider_timeout: "The catalogue did not answer in time. Nothing is known about this area yet; this is not an empty result.",
+  provider_error: "The catalogue returned an error. Nothing is known about this area yet; this is not an empty result.",
+  provider_not_configured: "This catalogue is not configured here.",
+  provider_disabled: "This catalogue is switched off here.",
+  collection_not_supported: "This collection is not offered by the chosen catalogue.",
+};
+
+export function describeDiscoveryError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  try {
+    const d = JSON.parse(raw) as { error?: string; message?: string };
+    if (d.error && FAILURES[d.error]) return FAILURES[d.error];
+    if (d.message) return d.message;
+  } catch { /* plain-text detail */ }
+  return raw;
+}

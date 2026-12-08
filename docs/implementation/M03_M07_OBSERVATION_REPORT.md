@@ -8,7 +8,7 @@ In progress. Each module section is written when its slices are committed. Statu
 |---|---|
 | Backup/restore with withdrawal ledger | Verified locally: drill run 4, 0 failed checks (D-F-13). Restore to a closed gate in 17.1 s; to serving in 32.2 s |
 | Worker overwrite protection | Verified on real MinIO: `If-None-Match` → 412, bucket versioning (probe-only run) |
-| NDVI slowness | External transfer bottleneck (483 MB whole-band downloads for a 220 KB output), not a worker defect. Window reads measured at ≤1.34 MB; adoption waits for GDAL SSRF controls (D-F-12) |
+| NDVI slowness | External transfer bottleneck (483 MB whole-band downloads for a 220 KB output), not a worker defect. Resolved in M04-S3 (D-M04-3): AOI window reads through the SSRF-pinned client; the real NDVI job took 25 s (was 225–1417 s) |
 | Clean-clone `make ci-local` | 0 failed at `6fbfa2d` |
 | Remote CI, Auth0 tenant, Docker cache cleanup, secret rotation | Owner actions; not performed |
 

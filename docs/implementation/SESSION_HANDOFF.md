@@ -2,7 +2,7 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
+**Updated:** 2026-12-09 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
 
 ## Standing approval: read first
 **`M03_M07_BATCH_APPROVAL.md` (D-B-0) is active.** It covers continuous execution through M07:
@@ -11,30 +11,31 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 - no push and no deployment;
 - not M08+, not M15.
 
-## Done this session
-- Foundation F-11 (`692fd43`): review fixes, backup/restore drill **0 failed** (D-F-13), worker If-None-Match, bucket versioning, isolated override publishes only the API.
-- M03-S1a (`7f10554`): place search broker `POST /api/v1/places/search`; the browser calls no geocoder; no geometry in URLs (D-M03-1).
-- M03-S1b (`620241d`): canonical AOI (`admission.aoi_facts`), `POST /api/v1/aoi/validate`, NDVI method limit 25 km² (T01), stale-safe Explore discovery (T30) (D-M03-2).
+## Done
+- Foundation closure and M03 (S1a–S3): see PROJECT_STATE; M03 report section written.
+- M04-S1 `42a5b56`: honest discovery (D-M04-1). Pages to the cap; provider links held to the endpoint host; cloud filter by CQL2, else the `query` extension (Earth Search), else locally with an unknown total; outcome codes; no fallback provider. Explore and studio use Earth Search.
+- M04-S2 `f01741e`: acquisition identity key (D-M04-2), migration 0027. Ledger correction: a hidden e2e failure since M03-S3 (`tail -1` hid it); gates now read pass and fail lines and exit codes.
+- M04-S3 `a37573b` + follow-up: guarded AOI range reads (D-M04-3, RASTER_ACCESS_STUDY.md). Real NDVI job 25 s, was up to 1417 s. Follow-up:
+  - streamed range responses (status checked before the body; never more than the range or the budget);
+  - ETag limitation recorded in the manifest;
+  - evidence discovery panel defaults to Earth Search;
+  - distinct failure text (e2e for 504, 502, 422).
 
-- M03-S2: guest → signed-in handoff (D-M03-3), real-stack journey passed. Clean-clone `make ci-local` at `6fbfa2d`: 0 failed.
+## Active task: M04-S4
+- **Source preview.** An AOI clip of the visual/TCI asset, if the item has one, produced as a job in the existing pipeline: worker RangeReader → publish fence → manifest → tiler read-only key. The API never fetches rasters. Label it "source preview of evidence version X", never an analysis product.
+- **Sensor Passport.** Add:
+  - the license and license link, snapshotted at registration from the live collection;
+  - the baseline (`s2:processing_baseline` or `processing:version`);
+  - the snapshot id and checksum;
+  - `raster:bands` scale and offset per asset, beside the worker's −1000 rule.
+- **T22.** Map the existing M02-S4 tile tests first. Build only the gaps: a concurrent panning burst against the real tiler; a tiler memory limit with a bounded OOM test (check `mem_limit` first).
+- **Audit placeholder or fallback imagery** near observations.
+- Then the M04 report section, and the M04 module row → verified.
 
-## Active task
-Rest of M03:
-- An analysis-area refine control: a map click selects ~226 km², but NDVI needs ≤25 km² (the server enforces it already).
-- Bbox and coordinate entry through `/aoi/validate` (DiscoveryPanel w/s/e/n).
-- Studio discovery keyed and abortable (T30 is covered on Explore only).
-- Accessibility T24.
-- M03 DoD report.
-
-## Open foundation items
-- M02 rows updated (`a0a5b28`). Re-run clean-clone `make ci-local` at the batch's final HEAD (e2e ports 4173/5174 must be free).
+## Open items
+- Clean-clone `make ci-local` at the batch's final HEAD (e2e ports 4173/5174 must be free).
 - Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`.
 
-## Exact next action
-1. Rest of M03 (accessibility T24, coordinate/bbox entry through `/aoi/validate`).
-2. Then M04 per the batch approval (COG window reads need the SSRF controls in D-F-12 first).
-
 ## Dev stack
-- `docker compose -p infra -f infra/docker-compose.yml -f <scratch>/dev-noport.yml up -d`
+- `docker compose -p infra -f infra/docker-compose.yml -f <scratch>/dev-noport.yml up -d --quiet-pull` (dev DB at migration 0027).
 - Vite at http://localhost:5173.
-- The isolated override no longer clashes on 5432, so the plain dev compose now works too.
