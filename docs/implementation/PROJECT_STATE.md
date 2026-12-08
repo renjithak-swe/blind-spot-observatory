@@ -114,6 +114,13 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / b1b9450 | `test_m02_ssrf.py` ; mutation (pinned pool removed) | 0 ; 1 (expected) | 38 passed; the connect-time test fails without the pinned backend | — |
 | 2026-12-08 / fdedb70 | mutation (signed area sum restored) | 1 (expected) | winding test fails | — |
 | 2026-12-08 / fdedb70 | `make ci-local` (working tree, Node 24.23.0) | 0 | 0 failed steps: roundtrip, 307 API + 30 worker, ratchet ruff 59 / mypy 59, compose-check, web-check, assets, html-sinks, e2e 18 | — |
+| 2026-12-08 / 177d3cc | tiler isolation in disposable `bso-prodcheck` (host :8080 ; tiles net -> tiler ; default net -> tiler ; tiles net -> internet DNS ; -> 1.1.1.1 raw IP ; GDAL remote URL ; tiles net -> storage) | — | refused (curl 7) ; 200 ; name not resolved ; not resolved ; network unreachable ; 500 ; 200. Project removed (`down -v`) | — |
+| 2026-12-08 / 177d3cc | e2e raster test ; mutation (old direct TiTiler URL) ; compose-check mutation (tiles network not internal) | 0 ; 1 (expected) ; 2 (expected) | tiles only from same-origin API with the token, never :8080/s3 | — |
+| 2026-12-08 / 177d3cc | S4 review (Opus, read-only) | — | 0 blocker, 3 major (tiles never rendered: GDAL virtual-host addressing; tile requests held DB connections; VRT input lets GDAL fetch internal URLs), 6 minor. Fixed in 1168cf1 except: tiler uses read-write S3 key and writable root in prod (D-S4-2) | — |
+| 2026-12-08 / 1168cf1 | real tiler smoke in disposable project (COG in MinIO, shipped tiler config) | — | z0 tile 200 image/png (855 B); out of bounds 404 -> API 204. Project removed | — |
+| 2026-12-08 / 1168cf1 | `make test` ; `make compose-check` ; `make ratchet` | 0 ; 0 ; 0 | 318 API + 58 worker; ratchet ruff 45 / mypy 55 (lowered after real decreases) | — |
+| 2026-12-08 / 1168cf1 | flaky check: terminated-connection, lost-lease, cancel tests x10 | 0 | 10/10 after DB_ERRORS fix (InternalClientError escaped the heartbeat before) | — |
+| 2026-12-08 / 1168cf1 | mutation (GTiff driver pin removed) | 1 (expected) | VRT test fails | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -161,6 +168,8 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M02-S2B | `1359882`, `3ed8737`, `8dd8339`, `86fa2f1`, `ff20c16`, `b14a031` | fail-closed prod config and compose override, digest-pinned non-root images, no secrets in images, compose-check ([report](M02-S2B_INFRA_REPORT.md)) |
 | M02-S3 | `ee1fcde`, `563f4ce`, `05e70eb`, `5cca754`, `fdedb70` | admission: body cap, AOI/date validation, rate limits, upstream slots, provider deadline, pixel budget, job quotas, per-experiment idempotency (0022), operation allowlist, paged lists; review fixes |
 | M02-S4 (part) | `b1b9450` | SSRF guard: global-only IPs incl. embedded IPv4, pinned connections, checked redirects, download cap |
+| M02-S4 | `177d3cc`, `1168cf1` (review fixes) | internal-only TiTiler on `tiles` network (no egress, no port), authorized tile endpoint by experiment id, products-bucket-only objects, fixed rendering, no-store, web via API with token |
+| M02-S5 | `1168cf1` | worker engine: claim/lease/heartbeat/fence, bounded retries, cancel, recovery, child-process limits, attempt-scoped artifacts, fenced publication with provenance; cancel endpoint |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |

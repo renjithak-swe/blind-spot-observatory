@@ -2,22 +2,19 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `fdedb70` (M02-S3 review fixes)
+**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `1168cf1` (M02-S5 engine + S4 review fixes)
 
 ## Active task
-Owner batch (D-S1A-4): … M02-S2B ✅ → M02-S3 ✅ (`fdedb70`, review fixed, D-S3-1) → **M02-S4 (SSRF part done `b1b9450`; raster delivery next)** → M02-S5 → `M01_M02_FOUNDATION_REPORT.md`. Do not start M03+.
+Owner batch (D-S1A-4): M02-S3 ✅ → M02-S4 ✅ (`b1b9450`, `177d3cc`, review fixed in `1168cf1`) → **M02-S5 (`1168cf1`; independent review running)** → `M01_M02_FOUNDATION_REPORT.md` (drafted, uncommitted; placeholders S5_REVIEW and FINAL_CI). Do not start M03+.
 
 ## Last verified result
-`make ci-local` at `fdedb70`: exit 0, 0 failed steps (307 API + 30 worker, ratchet ruff 59 / mypy 59, e2e 18).
+At `1168cf1`: `make test` 318 API + 58 worker passed (exit 0); `make ratchet` 0 (ruff 45 / mypy 55); `make compose-check` 0. A real tile rendered through the shipped tiler config in a disposable project.
 
 ## Exact next action
-1. M02-S4 raster delivery:
-   - API `GET /api/v1/rasters/{manifest_id}/tiles/{z}/{x}/{y}.png`: policy check through the job's experiment and investigation; s3 URI from the DB only; fixed render parameters; `Cache-Control: private, no-store`.
-   - TiTiler unpublished, on an internal network with storage only (no egress).
-   - Web `ComparisonMapView`: use the API tile URL plus MapLibre `transformRequest` with Authorization; drop `TITILER_BASE`.
-   - Prove that the browser cannot reach TiTiler. Then run the S4 review.
-2. M02-S5: **the worker never executes jobs.** `queue.poll_jobs` is a sleep-only placeholder. Build the claim → lease/heartbeat → fenced publish loop and the owner-listed integration tests. Remove the 24 h quota window shortcut once jobs terminate.
-3. `M01_M02_FOUNDATION_REPORT.md`.
+1. Process the S5 review findings. Fix them with commits gated on exit codes, never on a pipe.
+2. Fill §12 S5_REVIEW in the report.
+3. Run `make ci-local` (Node 24.23.0) at the final HEAD, put the result in §14 FINAL_CI, and commit the report plus memory.
+4. Stop: M03 is not started. The recommended first slice is in report §19.
 
 ## Blockers / owner items
 - Remote GitHub Actions and actionlint: pending owner push (D-S1-11). Do not claim remote CI.
