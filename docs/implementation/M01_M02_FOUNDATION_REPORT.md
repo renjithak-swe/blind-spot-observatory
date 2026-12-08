@@ -5,7 +5,7 @@ Status words follow the owner's scale: **Verified** (executed evidence), **Imple
 
 ## 1. Executive summary
 
-- **Engineering foundation: substantially in place, not complete.** Every API route is deny-by-default behind one policy module. Hidden objects answer the same 404 as missing ones. Compute work is admitted against budgets before any provider or asset I/O. Raster tiles flow only through an authorized API endpoint to an internal TiTiler with no egress. The worker now really executes jobs: claim, lease, fencing, retries, cancellation, recovery, resource limits, and fenced publication with provenance. It previously only slept.
+- **Engineering foundation: substantially in place, not complete.** Every API route is deny-by-default behind one policy module. Hidden objects answer the same 404 as missing ones. Compute work is admitted against budgets before any provider or asset I/O. Raster tiles flow only through an authorized API endpoint to an internal TiTiler with no egress. The worker now executes jobs; it previously only slept. It claims, leases, fences, retries, cancels, recovers, enforces resource limits and publishes under the fence with provenance. The engine is verified by integration tests with test operations. The shipped stack was run once end to end (§12). **No production NDVI job has succeeded anywhere yet**: it needs fetchable band assets and an AOI.
 - **M01 is not complete.**
   - Real OIDC/BFF login is not implemented. The identity seam is ready, but choosing a provider is an owner decision.
   - Exports and aggregate paths do not exist yet.
@@ -256,6 +256,14 @@ Generated from `app.openapi()` and the `INVENTORY` in `apps/api/tests/test_m01_a
 
 **Browser side:** the e2e test asserts the browser never requests `:8080`, `s3://` or `/cog/`.
 
+**Full path API → tiler → MinIO in the shipped stack** (disposable project, a real COG, an authorized owner):
+
+| Request | Result |
+|---|---|
+| Owner, in bounds | 200 `image/png` with `private, no-store` |
+| Guest | 404 |
+| Out of bounds | 204 |
+
 **Not done (M04):** per-asset access policies for restricted *source* imagery; there is no delivery path for source imagery at all.
 
 ## 12. Worker reliability and concurrency guarantees
@@ -276,7 +284,20 @@ Generated from `app.openapi()` and the `INVENTORY` in `apps/api/tests/test_m01_a
 
 **Integration tests** (real test DB): competing workers, expired lease recovery, lost lease mid-run, stale heartbeat/failure/publish, DB outage longer than the lease, terminated DB backends, retry exhaustion, poison job, partial upload, publication rollback, memory/time/file-size limits, cancel (running and queued), no credentials in the child, temp cleanup.
 
-**Storage faults** are simulated through a local double; the S3 path (`S3Storage`) is implemented but has no integration test against MinIO (**Implemented but unverified**).
+**Storage faults** are simulated through a local double.
+
+**Shipped stack, run once in the disposable `bso-prodcheck` project** (dev compose with storage and tiler, then `down -v`):
+
+| Check | Result |
+|---|---|
+| Health | 200 |
+| `storage-init` creates `bso-products` | exit 0. Before this batch nothing created the bucket, so every upload would have failed |
+| The real `python -m bso_worker.main` claims a `sentinel2_ndvi` job with no snapshot | records FAILED METADATA_MISSING on the job and its attempt |
+| SIGTERM | clean stop, exit 0 |
+
+**Implemented but unverified:**
+- A successful `S3Storage` upload with a real product.
+- A real NDVI run on Sentinel-2 data.
 
 **Observability:** structured logs only. Metrics are **Not implemented**.
 
