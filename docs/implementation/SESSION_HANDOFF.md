@@ -2,7 +2,7 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `89bee88`
+**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `620241d`
 
 ## Standing approval: read first
 **`M03_M07_BATCH_APPROVAL.md` (D-B-0) is active.** It covers continuous execution through M07:
@@ -11,37 +11,25 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 - no push and no deployment;
 - not M08+, not M15.
 
+## Done this session
+- Foundation F-11 (`692fd43`): review fixes, backup/restore drill **0 failed** (D-F-13), worker If-None-Match, bucket versioning, isolated override publishes only the API.
+- M03-S1a (`7f10554`): place search broker `POST /api/v1/places/search`; the browser calls no geocoder; no geometry in URLs (D-M03-1).
+- M03-S1b (`620241d`): canonical AOI (`admission.aoi_facts`), `POST /api/v1/aoi/validate`, NDVI method limit 25 km² (T01), stale-safe Explore discovery (T30) (D-M03-2).
+
 ## Active task
-Foundation closure (owner items 1–10, D-F-*). The work happens before M03-S1.
-1. **Running:** the backup drill (`scripts/backup.py drill`; log in the session scratchpad; disposable projects `bso-drill-*`, port 18000).
-2. **Uncommitted, tested (380 API + 62 worker; ratchet ok):** independent review fixes D-F-11:
-   - `recovery.py`, `manage.py`, migration 0025;
-   - `policy.HIDDEN_FROM_OTHERS`;
-   - `main.py`: the gate fails closed on `OSError`;
-   - worker `jobs.py`: `put_object` with `If-None-Match`;
-   - `storage-init.sh`: bucket versioning;
-   - `scripts/{backup,storage_check,image_scan}.py`;
-   - the dev API gets the tiler key;
-   - the tests.
-3. Storage check run 5 passed: 0 failed, 1497 s; the real NDVI job took 1417 s for a 220 KB output (transfer-bound, D-F-12).
+M03-S2: guest → signed-in handoff, against the existing identity seam (dev session; no Auth0 needed). Plan in `M03-S1_PLAN.md` § M03-S2.
+
+## Open foundation items
+- Foundation report §4 M02 rows: backup/restore verified, worker overwrite protection, commit-before-response.
+- Clean-clone `make ci-local` at the final HEAD. Stop the dev Vite (5173) and check the e2e ports (4173/5174) first.
+- Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`.
 
 ## Exact next action
-1. When the drill passes:
-   - record its timings in PROJECT_STATE and `BACKUP_RESTORE.md`;
-   - commit the review fixes and `backup.py`;
-   - fix `infra/docker-compose.isolated.yml` so db and api host ports never clash with dev (db `ports: !reset []`).
-2. Update the M02 rows of the foundation report §4 (backup/restore verified), and record the remaining M01/M02 conditions.
-3. Run `make ci-local` from a clean clone of the final HEAD, and record the result.
-4. Start M03 (`ROADMAP.md`; the foundation report §19 recommends the first slice).
+1. Implement M03-S2 (server-side one-time draft, HttpOnly cookie, 15 min expiry, cancel, wrong-account refusal, clear at sign-out, compare-and-set revision).
+2. Then the rest of M03 (accessibility T24, coordinate/bbox entry through `/aoi/validate`).
+3. Then M04 per the batch approval (COG window reads need the SSRF controls in D-F-12 first).
 
-The whole-scene download problem (D-F-12) goes to M04/M05: COG range/window reads through the existing SSRF guard.
-
-## Blockers / owner items (do not block engineering)
-- Real Auth0 tenant (`AUTH0_SETUP.md`): production authentication stays off until it is verified.
-- Remote GitHub Actions: pending an owner push. Never claim remote CI.
-- Docker build-cache `.env` exposure and secret rotation: D-F-9. No blanket pruning; never read the credentials.
-- Scientific validation, consent, ethics and governance stay collaborative release conditions.
-
-## Running app
-`/run-bso` skill (`.claude/skills/run-bso/`): dev stack + Vite at http://localhost:5173, driven by its Playwright `driver.mjs`.
-Toolchain: `source ~/.nvm/nvm.sh && nvm use 24.23.0`.
+## Dev stack
+- `docker compose -p infra -f infra/docker-compose.yml -f <scratch>/dev-noport.yml up -d`
+- Vite at http://localhost:5173.
+- The isolated override no longer clashes on 5432, so the plain dev compose now works too.
