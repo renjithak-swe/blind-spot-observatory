@@ -124,6 +124,14 @@ async def attempts(pool: asyncpg.Pool, job: Job) -> list[tuple[int, str, str | N
     return [(r["attempt_number"], r["state"], r["failure_code"]) for r in rows]
 
 
+async def running(pool: asyncpg.Pool, job: Job, timeout: float = 10) -> None:
+    """Wait until the job's attempt is RUNNING (no fixed sleeps: claims can be slow)."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while (1, "RUNNING", None) not in await attempts(pool, job):
+        assert asyncio.get_running_loop().time() < deadline, "job was never claimed"
+        await asyncio.sleep(0.05)
+
+
 async def count(pool: asyncpg.Pool, sql: str, *args: Any) -> int:
     async with pool.acquire() as c:
         return int(await c.fetchval(sql, *args))
@@ -211,7 +219,7 @@ async def test_lost_lease_mid_run_publishes_nothing(pool, seed, tmp_path) -> Non
     store = LocalStorage(tmp_path / "s3")
     run = asyncio.ensure_future(run_once(pool, "w1", store, operations=OPS,
                                          limits=limits(tmp_path, heartbeat_seconds=0.2)))
-    await asyncio.sleep(0.5)
+    await running(pool, job)
     async with pool.acquire() as c:  # another worker's claim bumped the generation
         await c.execute("UPDATE bso.processing_job SET lease_generation = lease_generation + 1 WHERE id = $1", job.id)
     assert await asyncio.wait_for(run, 10) == "LOST"
@@ -240,7 +248,8 @@ async def test_terminated_database_connections_do_not_break_a_run(pool, seed, tm
     job = await seed("ok", params={"sleep": 1.5})
     run = asyncio.ensure_future(run_once(pool, "w1", LocalStorage(tmp_path / "s3"), operations=OPS,
                                          limits=limits(tmp_path, heartbeat_seconds=0.3)))
-    await asyncio.sleep(0.6)
+    await running(pool, job)
+    await asyncio.sleep(0.4)  # let a heartbeat happen first
     killer = await asyncpg.connect(DSN)
     try:
         await killer.fetch("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
@@ -334,23 +343,23 @@ async def test_partial_upload_fails_the_attempt_and_the_retry_publishes_its_own_
 
 
 async def test_publication_failure_rolls_back_everything(pool, seed, tmp_path) -> None:
-    """Real database failure inside the publishing transaction: no manifest, no derived evidence,
-    attempt still RUNNING (lease-expiry recovery retries it)."""
+    """Deterministic database failure inside the publishing transaction: everything rolls back and
+    the attempt records PUBLICATION_ERROR (not retried: it would fail the same way)."""
     job = await seed("ok")
     before = await count(pool, "SELECT count(*) FROM bso.evidence WHERE title = 'ok v1 output'")
     async with pool.acquire() as c:
         await c.execute("ALTER TABLE bso.derived_product ADD CONSTRAINT s5_publication_fault "
                         "CHECK (product_type <> 'ok') NOT VALID")
     try:
-        with pytest.raises(asyncpg.CheckViolationError):
-            await run_once(pool, "w1", LocalStorage(tmp_path / "s3"), operations=OPS, limits=limits(tmp_path))
+        assert await run_once(pool, "w1", LocalStorage(tmp_path / "s3"), operations=OPS,
+                              limits=limits(tmp_path)) == "FAILED"
     finally:
         async with pool.acquire() as c:
             await c.execute("ALTER TABLE bso.derived_product DROP CONSTRAINT s5_publication_fault")
     assert await count(pool, "SELECT count(*) FROM bso.processing_manifest WHERE processing_job_id = $1", job.id) == 0
     assert await count(pool, "SELECT count(*) FROM bso.evidence WHERE title = 'ok v1 output'") == before
-    assert await attempts(pool, job) == [(1, "RUNNING", None)]
-    assert (await job_row(pool, job))["status"] == "RUNNING"
+    assert await attempts(pool, job) == [(1, "FAILED", "PUBLICATION_ERROR")]  # the real cause is recorded
+    assert (await job_row(pool, job))["status"] == "FAILED"
 
 
 # --- cancellation ---------------------------------------------------------------------------------
@@ -360,7 +369,7 @@ async def test_cancel_requested_while_running_stops_the_child(pool, seed, tmp_pa
     store = LocalStorage(tmp_path / "s3")
     run = asyncio.ensure_future(run_once(pool, "w1", store, operations=OPS,
                                          limits=limits(tmp_path, heartbeat_seconds=0.2)))
-    await asyncio.sleep(0.5)
+    await running(pool, job)
     async with pool.acquire() as c:
         await c.execute("UPDATE bso.processing_job SET status = 'CANCEL_REQUESTED' WHERE id = $1", job.id)
     assert await asyncio.wait_for(run, 10) == "CANCELLED"
@@ -387,3 +396,54 @@ async def test_real_ndvi_operation_refuses_unfetchable_inputs(pool, seed, tmp_pa
     assert outcome == "FAILED"
     assert (await job_row(pool, job))["error_code"] == "METADATA_MISSING"  # no snapshot: no baseline, no guess
 
+
+
+async def test_cancel_arriving_at_publication_is_recorded_as_cancelled(pool, seed, tmp_path) -> None:
+    """Cancel lands after the last heartbeat (during upload): CANCELLED, not a lost lease."""
+    job = await seed("ok")
+
+    class CancelDuringUpload(LocalStorage):
+        async def put(self, local: Path, key: str, sha256: str, size: int) -> str:
+            if key.endswith("manifest.json"):
+                async with pool.acquire() as c:
+                    await c.execute("UPDATE bso.processing_job SET status = 'CANCEL_REQUESTED' WHERE id = $1", job.id)
+            return await super().put(local, key, sha256, size)
+
+    assert await run_once(pool, "w1", CancelDuringUpload(tmp_path / "s3"), operations=OPS,
+                          limits=limits(tmp_path)) == "CANCELLED"
+    assert (await job_row(pool, job))["status"] == "CANCELLED"
+    assert await attempts(pool, job) == [(1, "CANCELLED", None)]
+    assert await count(pool, "SELECT count(*) FROM bso.processing_manifest WHERE processing_job_id = $1", job.id) == 0
+
+
+async def test_stopping_the_worker_kills_the_child(pool, seed, tmp_path) -> None:
+    import os
+    pidfile = tmp_path / "child.pid"
+    job = await seed("sleepy", params={"pidfile": str(pidfile)})
+    run = asyncio.ensure_future(run_once(pool, "w1", LocalStorage(tmp_path / "s3"), operations=OPS,
+                                         limits=limits(tmp_path / "work")))
+    (tmp_path / "work").mkdir()
+    await running(pool, job)
+    for _ in range(200):
+        if pidfile.exists() and pidfile.read_text():
+            break
+        await asyncio.sleep(0.05)
+    pid = int(pidfile.read_text())
+    run.cancel()  # what SIGTERM does to the poll loop's current run
+    await asyncio.gather(run, return_exceptions=True)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+async def test_a_hung_renewal_does_not_hang_the_worker(pool, seed, tmp_path, monkeypatch) -> None:
+    job = await seed("ok", params={"sleep": 10})
+
+    async def hang(*_a: Any, **_k: Any) -> None:
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(jobs, "renew_lease", hang)
+    outcome = await asyncio.wait_for(run_once(pool, "w1", LocalStorage(tmp_path / "s3"), operations=OPS,
+                                              limits=limits(tmp_path, lease_seconds=2, heartbeat_seconds=0.3)), 10)
+    assert outcome == "LOST"
+    assert await attempts(pool, job) == [(1, "RUNNING", None)]

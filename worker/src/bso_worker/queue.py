@@ -28,8 +28,11 @@ async def poll_jobs() -> None:
         loop.add_signal_handler(sig, stop.set)
     storage = S3Storage(endpoint_url=settings.s3_endpoint_url, access_key=settings.s3_access_key,
                         secret_key=settings.s3_secret_key, bucket=settings.s3_bucket, region=settings.s3_region)
-    limits = Limits(allowed_hosts=[h.strip() for h in settings.allowed_asset_hosts.split(",") if h.strip()])
-    pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=4)
+    limits = Limits(allowed_hosts=[h.strip() for h in settings.allowed_asset_hosts.split(",") if h.strip()],
+                    tmp_root=settings.work_dir, memory_bytes=settings.job_memory_bytes,
+                    max_download_bytes=settings.max_download_bytes)
+    # command_timeout: a half-open connection must not hang a renewal or a write forever.
+    pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=4, command_timeout=30)
     logger.info("worker %s polling", worker_id)
     try:
         while not stop.is_set():
@@ -44,7 +47,10 @@ async def poll_jobs() -> None:
             try:
                 outcome = run.result()
             except DB_ERRORS as exc:
-                logger.error("worker loop: database unavailable (%s); retrying", type(exc).__name__)
+                logger.error("worker loop: database or storage unavailable (%s); retrying", type(exc).__name__)
+                outcome = None
+            except Exception:  # never let one bad job stop the worker; its lease expires and it retries
+                logger.exception("worker loop: unexpected error; continuing")
                 outcome = None
             if outcome is None:
                 with contextlib.suppress(TimeoutError):

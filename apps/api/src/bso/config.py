@@ -49,7 +49,8 @@ class Settings(BaseSettings):
     products_bucket: str = "bso-products"  # tiles are served only from this bucket
     tiles_per_minute: int = 1200
     max_tiler_concurrency: int = 16  # tiler calls in flight; more answer 503 at once
-    max_job_pixels: float = 300_000_000.0  # budget at a nominal 10 m grid; not an effective resolution
+    # Sized to the worker (M02-S5 review): NDVI peaks near 19 B/px, the child may use 1.5 GiB.
+    max_job_pixels: float = 50_000_000.0  # budget at a nominal 10 m grid; not an effective resolution
 
     @property
     def dev_steward_set(self) -> frozenset[str]:

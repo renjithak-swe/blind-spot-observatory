@@ -18,12 +18,13 @@ claim marks its attempt ABANDONED and retries the job.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
 import os
-import resource
 import shutil
+import signal
 import sys
 import tempfile
 import time
@@ -43,7 +44,7 @@ from bso_worker.claim import (
     try_claim,
 )
 from bso_worker.errors import OperationError
-from bso_worker.manifest import StaleLease, build_manifest, publish_manifest
+from bso_worker.manifest import CancelRequested, StaleLease, build_manifest, publish_manifest
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ log = logging.getLogger(__name__)
 # as InternalClientError mid-transaction). Treated as "database unavailable", never as a crash.
 DB_ERRORS: tuple[type[BaseException], ...] = (
     OSError, asyncpg.PostgresError, asyncpg.InterfaceError, asyncpg.InternalClientError)
+RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a renewal may also hang
 
 # Production registry: only operations that really run. Tests pass their own registry.
 OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi"}
@@ -149,44 +151,49 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
     }
 
 
-def _child_limits(limits: Limits) -> Any:
-    def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_AS, (limits.memory_bytes, limits.memory_bytes))
-        resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_seconds, limits.cpu_seconds))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (limits.output_bytes, limits.output_bytes))
-    return apply
+def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)  # the child and anything it started
 
 
 async def _run_child(target: str, spec: dict[str, Any], workdir: Path, limits: Limits) -> dict[str, Any]:
     spec_path = workdir / "spec.json"
     spec_path.write_text(json.dumps(spec))
-    # Minimal environment: no database or storage credentials reach the operation.
+    # Minimal environment: no database or storage credentials reach the operation. The child sets
+    # its own resource limits first thing (runner.main): preexec_fn is unsafe with threads.
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(workdir), "TMPDIR": str(workdir),
-           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
-    proc = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", "bso_worker.runner", target, str(spec_path), cwd=workdir, env=env,
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
-        preexec_fn=_child_limits(limits))
+           "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
+           "BSO_CHILD_LIMITS": json.dumps({"as": limits.memory_bytes, "cpu": limits.cpu_seconds,
+                                           "fsize": limits.output_bytes})}
+    with (workdir / "stderr.log").open("wb") as err:
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "bso_worker.runner", target, str(spec_path), cwd=workdir, env=env,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=err,
+            start_new_session=True)
     try:
-        _, stderr = await asyncio.wait_for(proc.communicate(), limits.wall_seconds)
+        await asyncio.wait_for(proc.wait(), limits.wall_seconds)
     except TimeoutError as exc:
-        proc.kill()
+        _kill_group(proc)
         await proc.wait()
         raise OperationError("TIME_LIMIT", f"operation ran longer than {limits.wall_seconds:g} s",
                              retryable=False) from exc
     except asyncio.CancelledError:
-        proc.kill()  # lease lost or cancel requested: the child must not keep running
+        _kill_group(proc)  # lease lost, cancel requested or worker stopping: nothing may keep running
         await proc.wait()
         raise
     result_path = workdir / "result.json"
-    result: dict[str, Any] = json.loads(result_path.read_text()) if result_path.exists() else {}
+    try:
+        result: dict[str, Any] = json.loads(result_path.read_text()) if result_path.exists() else {}
+    except json.JSONDecodeError:
+        result = {}  # killed while writing its result
     if result.get("ok"):
         return result
     if result:
         raise OperationError(result["code"], result["message"], retryable=bool(result["retryable"]))
-    # No result: the child was killed (CPU limit, memory, file size) or crashed.
-    tail = stderr.decode(errors="replace")[-500:]
-    if proc.returncode is not None and proc.returncode < 0 or "MemoryError" in tail:
+    with (workdir / "stderr.log").open("rb") as fh:
+        fh.seek(max(0, fh.seek(0, os.SEEK_END) - 500))
+        tail = fh.read().decode(errors="replace")
+    if proc.returncode in (-signal.SIGKILL, -signal.SIGXCPU, -signal.SIGXFSZ) or "MemoryError" in tail:
         raise OperationError("RESOURCE_LIMIT", f"operation killed (exit {proc.returncode})", retryable=False)
     raise OperationError("OPERATION_CRASHED", f"exit {proc.returncode}: {tail}", retryable=False)
 
@@ -201,10 +208,10 @@ async def _heartbeat(pool: asyncpg.Pool, claim: ClaimResult, limits: Limits, sto
         except TimeoutError:
             pass
         try:
-            async with pool.acquire() as conn:
+            async with asyncio.timeout(limits.heartbeat_seconds), pool.acquire() as conn:  # never hang
                 status = await renew_lease(conn, claim.job_id, claim.lease_generation, claim.attempt_id,
                                            lease_seconds=limits.lease_seconds)
-        except DB_ERRORS as exc:
+        except RENEW_ERRORS as exc:
             log.warning("job %s: lease renewal failed (%s)", claim.job_id, type(exc).__name__)
             if time.monotonic() - last_ok >= limits.lease_seconds - limits.heartbeat_seconds:
                 why["stop"] = "LOST"  # the lease may have expired: another worker may own the job
@@ -241,9 +248,25 @@ async def run_once(pool: asyncpg.Pool, worker_id: str, storage: Storage, *,
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def _software() -> dict[str, str]:
+    from importlib.metadata import PackageNotFoundError, version
+
+    found = {"python": sys.version.split()[0]}
+    for package in ("bso-worker", "rasterio", "numpy"):
+        with contextlib.suppress(PackageNotFoundError):
+            found[package] = version(package)
+    return found
+
+
+def _connection_lost(exc: BaseException) -> bool:
+    return isinstance(exc, (OSError, asyncpg.InterfaceError, asyncpg.InternalClientError,
+                            asyncpg.PostgresConnectionError, TimeoutError))
+
+
 async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
                    operations: Mapping[tuple[str, str], str], limits: Limits, workdir: Path,
                    stop: asyncio.Event, why: dict[str, str]) -> str:
+    work: asyncio.Future[dict[str, Any]] | None = None
     try:
         target = operations.get((claim.operation_name, claim.operation_version))
         if target is None:
@@ -254,11 +277,9 @@ async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
         work = asyncio.ensure_future(_run_child(target, spec, workdir, limits))
         stopped = asyncio.ensure_future(stop.wait())
         await asyncio.wait({work, stopped}, return_when=asyncio.FIRST_COMPLETED)
-        if not work.done():
-            work.cancel()
-            await asyncio.gather(work, return_exceptions=True)
-            return await _stopped(pool, claim, why)
         stopped.cancel()
+        if not work.done():
+            return await _stopped(pool, claim, why)  # the finally below kills the child
         result = work.result()
 
         output = (workdir / str(result["path"])).resolve()
@@ -272,19 +293,31 @@ async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
             parameters=claim.parameter_set, input_version_ids=[uuid.UUID(i["version_id"]) for i in spec["inputs"]],
             output_s3_uri=output_uri, output_checksum=sha, output_crs=str(result["crs"]),
             output_shape=(int(result["shape"][0]), int(result["shape"][1])), output_bytes=size,
-            worker_id=claim.worker_id, job_id=claim.job_id, attempt_id=claim.attempt_id)
+            worker_id=claim.worker_id, job_id=claim.job_id, attempt_id=claim.attempt_id,
+            aoi_version_id=claim.aoi_version_id, input_details=list(result.get("input_details") or []),
+            software={**_software(), **dict(result.get("software") or {})})
         manifest_path = workdir / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, sort_keys=True))
         msha, msize = _sha256(manifest_path)
         manifest_uri = await storage.put(manifest_path, f"{prefix}/manifest.json", msha, msize)
         if stop.is_set():
             return await _stopped(pool, claim, why)
-        async with pool.acquire() as conn:
-            await publish_manifest(conn, job_id=claim.job_id, attempt_id=claim.attempt_id,
-                                   lease_generation=claim.lease_generation, investigation_id=claim.investigation_id,
-                                   manifest=manifest, manifest_uri=manifest_uri)
+        try:
+            async with pool.acquire() as conn:
+                await publish_manifest(conn, job_id=claim.job_id, attempt_id=claim.attempt_id,
+                                       lease_generation=claim.lease_generation,
+                                       investigation_id=claim.investigation_id, manifest=manifest,
+                                       manifest_uri=manifest_uri)
+        except asyncpg.PostgresError as exc:
+            if _connection_lost(exc):
+                raise  # database unavailable: the lease expires and another attempt retries
+            # Deterministic (constraint, data): the transaction rolled back; record why, do not retry.
+            return await _fail(pool, claim, "PUBLICATION_ERROR", f"{type(exc).__name__}: {exc}", False, limits)
         log.info("job %s published by attempt %d", claim.job_id, claim.attempt_number)
         return "SUCCEEDED"
+    except CancelRequested:
+        why["stop"] = "CANCEL"
+        return await _stopped(pool, claim, why)
     except StaleLease:
         log.warning("job %s: lease lost before publication; nothing published", claim.job_id)
         return "LOST"
@@ -292,6 +325,10 @@ async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
         return await _fail(pool, claim, exc.code, str(exc), exc.retryable, limits)
     except StorageError as exc:
         return await _fail(pool, claim, "STORAGE_ERROR", str(exc), True, limits)
+    finally:
+        if work is not None and not work.done():  # stopped, failed or the worker itself is stopping
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
 
 
 async def _stopped(pool: asyncpg.Pool, claim: ClaimResult, why: dict[str, str]) -> str:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import errno
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,19 @@ def _write(workdir: Path, result: dict[str, Any]) -> None:
     (workdir / "result.json").write_text(json.dumps(result))
 
 
+def _apply_limits() -> None:
+    """Resource limits for this process, set before the operation is imported."""
+    import resource
+
+    limits = json.loads(os.environ.get("BSO_CHILD_LIMITS", "{}"))
+    for name, key in (("as", resource.RLIMIT_AS), ("cpu", resource.RLIMIT_CPU), ("fsize", resource.RLIMIT_FSIZE)):
+        if name in limits:
+            resource.setrlimit(key, (int(limits[name]), int(limits[name])))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))  # no core dumps of possibly sensitive data
+
+
 def main(argv: list[str]) -> int:
+    _apply_limits()
     target, spec_path = argv[1], Path(argv[2])
     workdir = spec_path.parent
     module, _, function = target.partition(":")

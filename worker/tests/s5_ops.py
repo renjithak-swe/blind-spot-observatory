@@ -27,6 +27,8 @@ def broken(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
 
 
 def sleepy(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    if "pidfile" in spec["parameters"]:
+        Path(spec["parameters"]["pidfile"]).write_text(str(os.getpid()))
     time.sleep(60)
     return {"path": "output.tif", "crs": "EPSG:4326", "shape": [1, 1]}
 

@@ -4,6 +4,8 @@ WORKDIR /app
 
 # uv pinned to the CI version; dependencies come from uv.lock (--locked fails on a stale lock).
 RUN pip install --no-cache-dir uv==0.13.13
+# rasterio's wheel links libexpat, which python:3.12-slim lacks (M02-S5 review B1).
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml uv.lock ./
 COPY packages/ packages/
@@ -18,6 +20,6 @@ ENV PYTHONPATH="/app/worker/src:/app/packages/domain/src"
 WORKDIR /app/worker
 
 # Run as an unprivileged user (M02-S2B); the code and venv stay root-owned and read-only.
-RUN useradd --system --uid 10001 --no-create-home bso
+RUN useradd --system --uid 10001 --no-create-home bso && mkdir /scratch && chown 10001 /scratch
 USER 10001
 CMD ["python", "-m", "bso_worker.main"]

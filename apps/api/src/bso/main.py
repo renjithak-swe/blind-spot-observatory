@@ -44,7 +44,7 @@ app = FastAPI(
     redoc_url="/redoc" if _docs else None,
     openapi_url="/openapi.json" if _docs else None,
 )
-app.add_middleware(BodyLimit, max_bytes=settings.max_body_bytes)
+app.add_middleware(BodyLimit, max_bytes=settings.max_body_bytes)  # M02-S3: 413 before any parsing
 
 
 @app.middleware("http")
@@ -54,7 +54,7 @@ async def tiles_never_cached(request: Request, call_next: Any) -> Any:
     if "/tiles/" in request.url.path:
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Authorization"
-    return response  # M02-S3: 413 before any parsing
+    return response
 
 
 @app.exception_handler(RequestValidationError)

@@ -50,10 +50,12 @@ async def _dispose_app_pool():
 def _reset_admission(monkeypatch):
     """Rate buckets and upstream slots are process state: every test starts with full buckets.
     Jobs never finish in tests (no worker), so the persistent test DB piles up QUEUED jobs: the
-    global cap is lifted here, and the tests of that cap set their own."""
+    global cap is lifted here, and the tests of that cap set their own. Same for the pixel budget."""
     from bso import admission
     from bso.config import settings
     monkeypatch.setattr(settings, "max_active_jobs_total", 10**6)
+    # Fixtures create whole-scene experiments (no AOI); the pixel-budget tests set their own budget.
+    monkeypatch.setattr(settings, "max_job_pixels", 10.0**12)
     admission.reset()
     yield
     admission.reset()

@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     # Matches apps/api/providers.toml asset_hosts: the hosts whose band COGs may be fetched.
     allowed_asset_hosts: str = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com,zipper.dataspace.copernicus.eu"
 
+    # Job execution (M02-S5). Scratch holds downloads and outputs: on a volume, not tmpfs, so it
+    # does not count against container memory. The child's address-space limit stays below the
+    # container's mem_limit (2 GiB) so RLIMIT_AS, not the OOM killer, ends a runaway operation.
+    work_dir: str | None = None
+    job_memory_bytes: int = 1536 * 1024 * 1024
+    max_download_bytes: int = 400 * 1024 * 1024
     # Required, no default: a deployment must name itself (M02-S2B, as in the API).
     bso_env: Literal["development", "test", "production"]
 

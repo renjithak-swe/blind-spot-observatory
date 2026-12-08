@@ -27,17 +27,27 @@ MANIFEST_SCHEMA_VERSION = "1.0"
 
 
 class StaleLease(Exception):
-    """The attempt lost its lease (or the job was cancelled) before publishing."""
+    """The attempt lost its lease before publishing."""
+
+
+class CancelRequested(StaleLease):
+    """The attempt still holds the lease, but the job was asked to stop: record CANCELLED."""
 
 
 def build_manifest(*, operation_name: str, operation_version: str, parameters: dict[str, Any],
                    input_version_ids: list[uuid.UUID], output_s3_uri: str, output_checksum: str,
                    output_crs: str, output_shape: tuple[int, int], output_bytes: int, worker_id: str,
-                   job_id: uuid.UUID, attempt_id: uuid.UUID) -> dict[str, Any]:
+                   job_id: uuid.UUID, attempt_id: uuid.UUID, aoi_version_id: uuid.UUID | None = None,
+                   input_details: list[dict[str, Any]] | None = None,
+                   software: dict[str, str] | None = None) -> dict[str, Any]:
+    """Everything needed to identify the exact inputs and method (invariant 5)."""
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "operation": {"name": operation_name, "version": operation_version, "parameters": parameters},
         "inputs": [str(v) for v in input_version_ids],
+        "input_details": input_details or [],  # e.g. band hrefs with the sha256 actually read
+        "aoi_version_id": str(aoi_version_id) if aoi_version_id else None,
+        "software": software or {},
         "output": {"s3_uri": output_s3_uri, "sha256": output_checksum, "bytes": output_bytes,
                    "crs": output_crs, "shape": list(output_shape)},
         "job_id": str(job_id),
@@ -69,6 +79,8 @@ async def publish_manifest(
         job = await conn.fetchrow("""
             SELECT lease_generation, status::text AS status FROM bso.processing_job WHERE id = $1 FOR UPDATE
         """, job_id)
+        if job is not None and job["lease_generation"] == lease_generation and job["status"] == "CANCEL_REQUESTED":
+            raise CancelRequested(f"job {job_id}: cancel requested before publication")
         if job is None or job["lease_generation"] != lease_generation or job["status"] != "RUNNING":
             raise StaleLease(f"job {job_id}: generation {lease_generation} no longer holds the lease")
         attempt = await conn.execute("""
@@ -85,7 +97,10 @@ async def publish_manifest(
             VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7::jsonb, $8::jsonb, $9)
             RETURNING id
         """, job_id, attempt_id, manifest_uri, json.dumps(manifest), checksum, MANIFEST_SCHEMA_VERSION,
-            json.dumps({"output_sha256_verified": True, "output_bytes": manifest["output"]["bytes"]}),
+            # The worker computed the sha256; storage confirmed the size and the hash metadata it was
+            # given. The store did not recompute the hash (S5 review M6).
+            json.dumps({"output_bytes_verified": True, "output_sha256_source": "worker",
+                        "output_bytes": manifest["output"]["bytes"]}),
             json.dumps({"status": "NOT_ASSESSED"}), now)
 
         # The derived product is new evidence: one version, scoped to this investigation, linked to

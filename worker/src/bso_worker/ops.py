@@ -50,7 +50,6 @@ def _lonlat_bounds(geojson: dict[str, Any]) -> tuple[float, float, float, float]
 def ndvi_window(nir_path: Path, red_path: Path, aoi_geojson: dict[str, Any] | None,
                 baseline_ge_4: bool, out_path: Path) -> dict[str, Any]:
     """NDVI over the AOI's bounding window, written as a tiled float32 GeoTIFF (NaN = no data)."""
-    import numpy as np
     import rasterio
     import rasterio.errors
     from rasterio.warp import transform_bounds
@@ -75,7 +74,7 @@ def ndvi_window(nir_path: Path, red_path: Path, aoi_geojson: dict[str, Any] | No
             window = window.intersection(Window(0, 0, nir.width, nir.height))
         nir_dn = nir.read(1, window=window)
         red_dn = red.read(1, window=window)
-        ndvi = compute_ndvi(nir_dn.astype(np.uint16), red_dn.astype(np.uint16), baseline_ge_4=baseline_ge_4)
+        ndvi = compute_ndvi(nir_dn, red_dn, baseline_ge_4=baseline_ge_4)
         profile = {
             "driver": "GTiff", "dtype": "float32", "count": 1, "nodata": float("nan"),
             "width": ndvi.shape[1], "height": ndvi.shape[0], "crs": nir.crs,
@@ -101,19 +100,29 @@ def sentinel2_ndvi(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
     nir_href = _band_href(scene["assets"], _NIR_KEYS, "NIR")
     red_href = _band_href(scene["assets"], _RED_KEYS, "red")
 
-    async def fetch(href: str) -> Path:
-        path, _sha = await download_cog(href, spec["allowed_hosts"], str(workdir),
-                                        max_bytes=spec["max_download_bytes"])
+    read: list[dict[str, str]] = []
+
+    async def fetch(href: str, band: str) -> Path:
+        path, sha = await download_cog(href, spec["allowed_hosts"], str(workdir),
+                                       max_bytes=spec["max_download_bytes"])
+        read.append({"band": band, "href": href, "sha256": sha})  # what was actually read (invariant 5)
         return path
 
     try:
-        nir_path = asyncio.run(fetch(nir_href))
-        red_path = asyncio.run(fetch(red_href))
+        nir_path = asyncio.run(fetch(nir_href, "nir"))
+        red_path = asyncio.run(fetch(red_href, "red"))
     except DownloadRetryableError as exc:
         raise OperationError("INPUT_DOWNLOAD_RETRYABLE", str(exc), retryable=True) from exc
     except DownloadError as exc:
         raise OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False) from exc
 
     out = workdir / "output.tif"
-    info = ndvi_window(nir_path, red_path, spec.get("aoi"), float(baseline) >= 4.0, out)
-    return {"path": out.name, **info}
+    baseline_ge_4 = float(baseline) >= 4.0
+    info = ndvi_window(nir_path, red_path, spec.get("aoi"), baseline_ge_4, out)
+    import rasterio
+
+    for item in read:
+        item.update({"version_id": scene["version_id"], "processing_baseline": str(baseline),
+                     "reflectance_offset": "-1000" if baseline_ge_4 else "0"})
+    return {"path": out.name, **info, "input_details": read,
+            "software": {"gdal": rasterio.__gdal_version__, "rasterio": rasterio.__version__}}

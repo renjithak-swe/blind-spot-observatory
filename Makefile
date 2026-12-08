@@ -78,6 +78,13 @@ ci-web: web-check check-assets web-security web-e2e
 compose-check:
 	uv run --frozen python scripts/check_compose_prod.py
 
+# M02-S5 review B1: the worker image must import its raster stack as it runs in production.
+worker-image-check:
+	docker build -q -f worker/Dockerfile -t bso-ci-worker . >/dev/null
+	docker run --rm --read-only --tmpfs /tmp:size=64m --user 10001 --network none bso-ci-worker \
+		python -c "import rasterio, numpy, bso_worker.jobs, bso_worker.ops, bso_worker.runner; print('worker-image: ok', rasterio.__gdal_version__)"
+	docker image rm bso-ci-worker >/dev/null
+
 ci-local:
 	bash scripts/ci_local.sh
 

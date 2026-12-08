@@ -82,7 +82,8 @@ services:
       dockerfile: worker/Dockerfile
     <<: *hardening
     mem_limit: 2g
-    # shortcut: no worker health check yet; M02-S5 adds a heartbeat the check can read.
+    restart: unless-stopped
+    # shortcut: no worker health check yet (liveness is visible as lease renewals in the DB).
     environment:
       DATABASE_URL: postgresql://bso:bso_dev@db:5432/bso
       S3_ENDPOINT_URL: http://storage:9000
@@ -90,6 +91,9 @@ services:
       S3_SECRET_KEY: bso_dev_secret
       S3_BUCKET: bso-products
       BSO_ENV: development
+      WORK_DIR: /scratch
+    volumes:
+      - worker_scratch:/scratch
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -138,5 +142,6 @@ networks:
     internal: true
 
 volumes:
+  worker_scratch:
   postgres_data:
   minio_data:

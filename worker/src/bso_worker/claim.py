@@ -200,9 +200,10 @@ async def mark_cancelled(conn: asyncpg.Connection, job_id: uuid.UUID, attempt_id
     """The worker stopped for a cancel request: attempt and job become CANCELLED, under the fence."""
     now = datetime.now(tz=UTC)
     async with conn.transaction():
-        gen = await conn.fetchval("SELECT lease_generation FROM bso.processing_job WHERE id = $1 FOR UPDATE",
-                                  job_id)
-        if gen != lease_generation:
+        job = await conn.fetchrow("SELECT lease_generation, status::text AS status FROM bso.processing_job "
+                                  "WHERE id = $1 FOR UPDATE", job_id)
+        if job is None or job["lease_generation"] != lease_generation or job["status"] not in (
+                "RUNNING", "CANCEL_REQUESTED"):
             return False
         await conn.execute("""UPDATE bso.processing_attempt SET state = 'CANCELLED', finished_at = $1
                               WHERE id = $2 AND state = 'RUNNING'""", now, attempt_id)
