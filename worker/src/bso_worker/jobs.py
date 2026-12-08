@@ -58,6 +58,7 @@ RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a 
 OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi",
                                               ("source_preview", "1.0.0"): "bso_worker.ops:source_preview",
                                               ("sentinel2_ndvi", "2.0.0"): "bso_worker.ops:sentinel2_ndvi_v2",
+                                              ("missingness", "1.0.0"): "bso_worker.ops:missingness",
                                               ("ndvi_difference", "1.0.0"): "bso_worker.ops:ndvi_difference",
                                               ("replay", "1.0.0"): "bso_worker.ops:replay"}
 # Operations over earlier published products: the parent (which holds storage credentials) copies
@@ -208,6 +209,12 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                   JOIN bso.evidence_version sv ON sv.id = d.source_evidence_version_id
                   JOIN bso.acquisition a ON a.id = sv.acquisition_id
                  WHERE d.derived_evidence_version_id = i.evidence_version_id LIMIT 1) AS source_acquired_at,
+               (SELECT ST_AsGeoJSON(a.footprint) FROM bso.evidence_version v
+                  JOIN bso.acquisition a ON a.id = v.acquisition_id
+                 WHERE v.id = i.evidence_version_id) AS footprint,
+               (SELECT a.acquisition_start::text FROM bso.evidence_version v
+                  JOIN bso.acquisition a ON a.id = v.acquisition_id
+                 WHERE v.id = i.evidence_version_id) AS acquired_at,
                COALESCE((SELECT jsonb_object_agg(e.key, e.value->'raster:bands'->0)
                          FROM jsonb_each(COALESCE(s.metadata->'assets', '{}'::jsonb)) e
                          WHERE jsonb_typeof(e.value->'raster:bands') = 'array'),
@@ -232,7 +239,9 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                     "representation": json.loads(r["representation"]) if isinstance(r["representation"], str)
                     else dict(r["representation"]),
                     "product": json.loads(r["product"]) if isinstance(r["product"], str) else r["product"],
-                    "source_acquired_at": r["source_acquired_at"]}
+                    "source_acquired_at": r["source_acquired_at"],
+                    "footprint": json.loads(r["footprint"]) if r["footprint"] else None,
+                    "acquired_at": r["acquired_at"]}
                    for r in rows],
         "aoi": aoi,
         "allowed_hosts": limits.allowed_hosts,

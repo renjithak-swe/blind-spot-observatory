@@ -63,6 +63,8 @@ _OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
     # ndvi_difference 1.0.0 (M05): later minus earlier of two compatible NDVI 2.0.0 products.
     ("ndvi_difference", "1.0.0"): {},
     ("source_preview", "1.0.0"): {},
+    # missingness 1.0.0 (M06): six-class spatial missingness of one scene over the AOI.
+    ("missingness", "1.0.0"): {"policy": frozenset({"s2-l2a-missingness/1"})},
 }
 
 
@@ -529,6 +531,9 @@ _RENDER: dict[str, dict[str, str]] = {
     "sentinel2_ndvi": {"rescale": "-1,1", "colormap_name": "rdylgn"},
     "ndvi_difference": {"rescale": "-0.5,0.5", "colormap_name": "rdbu"},
     "source_preview": {},
+    # Classes 1..6 (worker missingness.CLASSES), Okabe-Ito colours: outside footprint grey, nodata
+    # black, obscured sky blue, invalid orange, unknown purple, valid green. 0 (not in the area) is clear.
+    "missingness": {"colormap": '{"1":[153,153,153,255],"2":[0,0,0,255],"3":[86,180,233,255],"4":[230,159,0,255],"5":[204,121,167,255],"6":[0,158,115,255]}'},
 }
 
 
@@ -665,7 +670,7 @@ async def check_compatibility(version_id: UUID, other_version_id: UUID, db: DbDe
 
 
 # Operations whose published results can be replayed (worker ops._REPLAYABLE).
-_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"), ("ndvi_difference", "1.0.0")}
+_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"), ("ndvi_difference", "1.0.0"), ("missingness", "1.0.0")}
 
 
 @router.post("/api/v1/processing-experiments/{experiment_id}/replay", response_model=CreateExperimentResponse,

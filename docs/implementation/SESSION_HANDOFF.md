@@ -24,19 +24,17 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 ## Done since: M05-S5 (D-M05-6)
 Comparison experience in the Map tab: compare form with the server verdict, replay button, synchronized side-by-side maps, pixel inspection endpoint, retried shed tiles.
 
-## Active task: M06, Blind Spot Explorer (approval §8; DoD in BSO_Module_Definition_of_Done.md; tests T02, T06, T24, T27, T33)
-Read the ROADMAP rows for T06, T24 and T27 first. Plan:
-1. **Spatial missingness** (worker, deterministic). Six exclusive classes: outside footprint › nodata › obscured (SCL 3, 8, 9, 10) › invalid-for-method (e.g. negative reflectance, zero denominator, SCL 1, 11 per profile) › valid › unknown.
-   - Precedence is to be documented.
-   - Denominator: the AOI polygon area. Areas must sum to the AOI within tolerance.
-   - It can reuse `ndvi_method.ndvi_with_masks` reasons, but must make them exclusive.
-   - Footprint from the acquisition geometry.
-   - Versioned QA policy.
-   - Persist the assessment: method, denominator, scope, evidence version, mask asset (a manifest + raster through the job pipeline, an op such as `missingness 1.0.0`, which creates no evidence or its own kind; decide).
-2. **Temporal availability** from discovery: available / unusable / missing opportunity / incomplete search (`outcome: truncated`) / provider failure. Never report confirmed absence.
-3. **Detectability and capability** texts: nominal grid ≠ effective resolution; NDVI is not every condition; no probabilities.
-4. **Missing Map UI:** a map with an accessible textual alternative; contributed limitations stay separate (existing limitations module).
-- M06 also needs, from M05: a UI to start a difference or a replay (Comparison Studio), "not validated" in the evidence list, and a retry or concurrency decision for shed tiles (dual maps double the load).
+## Active task: M06 Blind Spot Explorer: S1 done (D-M06-1), S2 next
+Done: `missingness 1.0.0` (six exclusive classes, fractional weights, closure enforced, footprint from the acquisition, no evidence created, replayable) and the Missing Map (map + table, method, limits, detectability and capability texts) in Blind Spots.
+Next, S2, **temporal availability** (approval §8): per investigation, from discovery results plus registered scenes and their assessments:
+- available acquisitions;
+- unusable observations (an assessment with valid share ≈ 0);
+- missing opportunities: a gap longer than the nominal revisit, labelled "expected under the nominal cadence, not confirmed";
+- incomplete searches (`outcome: truncated`);
+- provider failures.
+Never present confirmed absence (T02). Cap the scenes per assessment run.
+Then: an M06 report section; then M07.
+Owner and reviewer items: expert validation of the policy thresholds; expert-reviewed limitation examples (none fabricated); T27 teach-back with real participants.
 
 ## Open items
 - Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`, scientific reviewer for M05.

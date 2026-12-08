@@ -62,7 +62,11 @@ const LAYER_KIND: Record<string, string> = {
   ndvi_difference: "NDVI difference (later − earlier)",
   source_preview: "Provider true colour, not analysis",
   replay: "Replay check",
+  missingness: "Missing map (where the scene is usable, and why not)",
 };
+// Raster codes of missingness 1.0.0 (worker missingness.CLASSES).
+const MISSINGNESS_CODES: Record<number, string> = { 1: "not observed (outside the footprint)", 2: "no data in the file",
+  3: "obscured", 4: "observed, unusable for the method", 5: "quality unknown", 6: "usable for the method" };
 
 function LayerRow({
   experimentId,
@@ -263,7 +267,7 @@ export function ComparisonMapView({ investigationId, initialSplit = false }: { i
 
         {activeLayers.length > 0 && (
           <p style={{ margin: "10px 0 0", fontSize: 11, color: "var(--text-muted)" }}>
-            Each layer keeps its own legend; no shared scale is implied. NDVI: colormap rdylgn over −1 to 1. NDVI difference (later − earlier): colormap rdbu over −0.5 to +0.5, blue = higher later, red = lower later; pixels missing in either date are empty, not 0. Source previews: the provider's own true-colour image, clipped to the area; no stretch or colour of ours, and no measurement. Replays draw with their original's legend.
+            Each layer keeps its own legend; no shared scale is implied. NDVI: colormap rdylgn over −1 to 1. NDVI difference (later − earlier): colormap rdbu over −0.5 to +0.5, blue = higher later, red = lower later; pixels missing in either date are empty, not 0. Source previews: the provider's own true-colour image, clipped to the area; no stretch or colour of ours, and no measurement. Replays draw with their original's legend. Missing map: green usable, sky blue obscured, orange unusable for the method, purple quality unknown, black no data, grey not observed; the table in Blind Spots gives the areas.
           </p>
         )}
       </div>
@@ -311,6 +315,7 @@ export function ComparisonMapView({ investigationId, initialSplit = false }: { i
                       : !result!.inside_raster ? "outside this layer"
                       : result!.value === null ? (job.operation_name === "source_preview" ? "no value (a picture, not a measurement)" : "no valid value: excluded by the mask or outside the area, not 0")
                       : job.operation_name === "source_preview" ? "a picture, not a measurement"
+                      : job.operation_name === "missingness" ? (MISSINGNESS_CODES[result!.value] ?? "not in the area")
                       : result!.value.toFixed(4)}
                   </td>
                 </tr>

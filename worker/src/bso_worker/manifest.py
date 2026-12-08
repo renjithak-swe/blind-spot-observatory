@@ -28,7 +28,8 @@ MANIFEST_SCHEMA_VERSION = "1.0"
 # Operations whose output is not new evidence: previews are for looking, not measuring (D-M04-8);
 # a replay re-checks an existing result (T34). Their manifest and object are published (tiles,
 # provenance), but no evidence is created, so they can never be cited, compared or derived from.
-VISUAL_ONLY_OPERATIONS = frozenset({"source_preview", "replay"})
+# Outputs that are not evidence: a provider picture, a replay check, a missingness assessment.
+NON_EVIDENCE_OPERATIONS = frozenset({"source_preview", "replay", "missingness"})
 
 
 class StaleLease(Exception):
@@ -109,7 +110,7 @@ async def publish_manifest(
                         "output_bytes": manifest["output"]["bytes"]}),
             json.dumps({"status": "NOT_ASSESSED"}), now)
 
-        if op["name"] not in VISUAL_ONLY_OPERATIONS:
+        if op["name"] not in NON_EVIDENCE_OPERATIONS:
             await _derived_evidence(conn, investigation_id, manifest_id, manifest)
 
         await conn.execute("""

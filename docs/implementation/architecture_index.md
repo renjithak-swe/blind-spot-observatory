@@ -73,3 +73,4 @@ Cross-cutting: lifecycle tests `test_e08_lifecycle.py`; schema `test_e01_schema.
 - Project hooks load only when Claude Code is started in the repo root (Q-03).
 - Packages have no build-system: run alembic with `PYTHONPATH=src` from `apps/api`, and worker tests with `PYTHONPATH=src` from `worker/`.
 - Tests need `BSO_TEST_DATABASE_URL` (a `*_test` DB). Otherwise they exit 4 by design.
+| M06 spatial missingness / Missing Map | worker `missingness.py`, `ops.missingness_raster`/`missingness` (op `missingness 1.0.0`, policy `s2-l2a-missingness/1`), `manifest.NON_EVIDENCE_OPERATIONS`; API `_OPERATIONS`/`_RENDER` (categorical colormap); web `features/missingness/MissingMap.tsx` (Blind Spots tab); tests `worker/tests/test_m06_missingness.py`, e2e `missing-map.spec.ts`; D-M06-1 |

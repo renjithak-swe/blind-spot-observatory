@@ -27,7 +27,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
 | M04 P0 | M03,M02 | Engineering verified locally (S1–S4b, D-M04-1..6): T02, T03, raster study adopted, passport, source previews, T22 live | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M04; [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md); open items for M05 in D-M04-6 |
 | M05 P0 | M04,M02 | Engineering verified locally (S1–S5, D-M05-1..6); T33 edge weighting partial (to M06); reviewer release condition open | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M05 |
-| M06 P0 | M05 | Missing | See inventory |
+| M06 P0 | M05 | In progress: S1 spatial missingness + Missing Map verified (D-M06-1); temporal availability next | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M06 |
 | M07 P0 | M06 | Partial | See inventory |
 | M08 P0 | M01,M07 | Partial | See inventory |
 | M09 P0 | M08,M01 | Unsafe (C1, C2) | See inventory |
@@ -155,6 +155,9 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-09 / M04-S4b commit | `make test` ; ratchet ; build ; e2e | 0 ; 0 ; 0 ; 0 | 429 API (render params per operation, unknown op 502) + 74 worker (preview copies the RGB window unchanged; AOI and 8-bit RGB required; s3 TCI not fetchable); 32 e2e passed (basemap "not evidence") | — |
 | 2026-12-09 / M04-S4b commit | `make storage-check` (shipped compose, real worker, Earth Search) | 0 | 0 failed in 146 s: NDVI SUCCEEDED 25 s; tiler no egress ×3; cgroup limit 2 GiB; 200-tile burst 200/204/503 only, peak 248 MB, answers after; source preview SUCCEEDED 20 s, manifest names TCI + ETag, owner PNG 200, guest 404 | — |
 | 2026-12-09 / M04-S4b commit | real UI journey (dev stack): register scene → Source preview → job SUCCEEDED 12 s → Map layer | 0 | real Sentinel-2 true colour of Bellandur on the map, labelled "provider true colour, not analysis"; `evidence/m04-s4-source-preview-map.png` | — |
+| 2026-12-09 / M06-S1 commit | `make test` ; ratchet ; typecheck ; build ; unit ; e2e | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 96 worker (5 missingness golden); 8 unit; 38 e2e (Missing Map table). First e2e run: 4 `@lifecycle` dev-server tests timed out cold under parallel load; alone 5/5 passed, full rerun 38 passed | — |
+| 2026-12-09 / M06-S1 commit | `make storage-check` | 0 | 0 failed in 363 s: missingness on the real scene closes (1.6e-7), no evidence created, categorical tile 200, replay reproduced | — |
+| 2026-12-09 / M06-S1 commit | real UI (dev stack): Blind Spots → Assess a scene → map + table | 0 | 30 s; 601.00 ha usable on 29 Oct 2026; `evidence/m06-missing-map.png` | — |
 | 2026-12-09 / M05-S5 review fixes | `make test` ; ratchet ; typecheck ; unit ; e2e ; `make storage-check` | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 91 worker; 8 unit; 37 e2e (masked pixel "not 0"); storage-check 0 failed in 212 s incl. real point inspection (valid 0.8805 = raster; masked null; other account 404) | — |
 | 2026-12-09 / M05-S5 review fixes | real UI (dev stack): layer About (method, provenance, limitations); Compare tab Split shows real layers | 0 | `evidence/m05-layer-about.png`, `evidence/m05-compare-tab-split.png` | — |
 | 2026-12-09 / M05-S5 commit | `make test` ; ratchet ; typecheck ; build ; unit ; e2e | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 91 worker; 8 unit (tile retry); 36 e2e (compare form allowed / refused) | — |

@@ -17,6 +17,7 @@ import { ProposalForm } from "../../proposals/components/ProposalForm";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
 import { LimitationsPanel } from "../../limitations/components/LimitationsPanel";
+import { MissingMap } from "../../missingness/MissingMap";
 import { AnnotationPanel } from "../../annotations/components/AnnotationPanel";
 import { ComparisonStudio } from "../components/ComparisonStudio";
 
@@ -311,6 +312,11 @@ export function InvestigationDetailPage() {
                 Non-detection must not be interpreted as absence. Unknown values must remain unknown.
                 Absence of a recorded limitation does not mean no blind spots exist — inspect Sensor Passports, coverage data and processing assumptions.
               </p>
+            </div>
+            <MissingMap investigationId={inv.id} aoiGeojson={inv.aoi?.geometry_geojson} />
+            <div className="page-header">
+              <h2 style={{ fontSize: 16 }}>Contributed limitations</h2>
+              <p>Limitations people have recorded, kept apart from the computed missing map above.</p>
             </div>
             <LimitationsPanel investigationId={inv.id} />
             <div style={{ marginTop: 24 }}>

@@ -126,3 +126,11 @@ Cross-zone and unvalidated harmonisation stay unavailable.
 | Comparison Studio / Many Eyes Lens experience (approval §7) | **Verified** (D-M05-6, D-M05-7: method, provenance and limitations per layer; Compare-tab Split shows real layers; masked pixel null against the real tiler) | Map tab: compare two NDVI results with the server's verdict and reasons; difference only when allowed; replay button; side by side, synchronized maps with per-layer side, opacity and legend; pixel inspection (no valid value ≠ 0); shed tiles retried. Live: `evidence/m05-compare-journey.png` |
 
 **M05 verdict (D-M05-5, D-M05-6):** engineering DoD verified locally on the real stack, including the approval's comparison experience. Two items stay open: T33 area weighting at the area's edge is partial and moves to M06's fractional weights; the release condition awaits a scientific reviewer.
+
+## M06 — Blind Spot Explorer (in progress)
+
+| DoD criterion | Status | Evidence |
+|---|---|---|
+| Six exclusive missingness classes, versioned QA policy, nearest 20 m SCL, footprint and weighted AOI intersections; area partition closes within tolerance (T06, T33) | **Verified** (D-M06-1) | Golden fixture: hand-counted areas within 3 m², 2×2 SCL blocks, AOI past the raster edge. Live 23 Nov 2026: closure 1.6e-7 over 6.010 km². A partition that does not close fails the job |
+| Persist each assessment with method, denominator, scope, exact evidence and mask asset; map and text alternative; contributed limitations separate | **Verified** (D-M06-1) | The manifest `method` is the assessment record; the class raster is stored by checksum; no evidence created; replay reproduced. Missing Map: map plus an equivalent table; contributed limitations under their own heading. `evidence/m06-missing-map.png` |
+| Distinguish incomplete search, no usable observation and unknown quality; detectability is not a probability | **Partial** | Unknown quality is its own class; detectability and capability texts carry no probabilities. Temporal availability (incomplete search, provider failure, missing opportunity) is next |

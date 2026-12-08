@@ -291,6 +291,111 @@ def sentinel2_ndvi_v2(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
                        "statistics": info["statistics"]}}
 
 
+def missingness_raster(paths: tuple[str, str, str], openers: list[Any], aoi: dict[str, Any],
+                       footprint: dict[str, Any], cals: tuple[Any, Any], policy: dict[str, Any],
+                       out_path: Path) -> dict[str, Any]:
+    """Six-class missingness over the AOI's full bounding box on the bands' 10 m grid. Pixels beyond
+    the raster are read as nodata (they are then outside the footprint, which lies within the tile)."""
+    import math as m
+
+    import numpy as np
+    import rasterio
+    import rasterio.errors
+    from affine import Affine
+    from rasterio.enums import Resampling
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform_geom
+    from rasterio.windows import Window, from_bounds
+
+    from bso_worker.missingness import SCL_UNAVAILABLE, assess, classify, coverage_fraction
+
+    try:
+        nir_ds, red_ds, scl_ds = [rasterio.open(p, driver="GTiff", opener=o) for p, o in zip(paths, openers, strict=True)]
+    except rasterio.errors.RasterioIOError as exc:
+        raise OperationError("INPUT_NOT_GEOTIFF", "a band asset is not a GeoTIFF", retryable=False) from exc
+    with nir_ds as nir, red_ds as red, scl_ds as scl:
+        if (nir.crs, nir.transform, nir.shape) != (red.crs, red.transform, red.shape) or scl.crs != nir.crs:
+            raise OperationError("INPUT_GRID_MISMATCH", "red, NIR and SCL are not on one grid", retryable=False)
+        if not nir.crs.is_projected or nir.crs.linear_units not in ("metre", "meter"):
+            raise OperationError("INPUT_GRID_UNSUPPORTED", f"{nir.crs} is not a metric projected grid", retryable=False)
+        geom = transform_geom("EPSG:4326", nir.crs, aoi)
+        fp = transform_geom("EPSG:4326", nir.crs, footprint)
+        xs, ys = zip(*(pt for poly in (geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]])
+                       for ring in poly for pt in ring), strict=True)
+        w = from_bounds(min(xs), min(ys), max(xs), max(ys), transform=nir.transform)
+        col0, row0 = m.floor(w.col_off), m.floor(w.row_off)  # outward, so no AOI edge is cut
+        window = Window(col0, row0, m.ceil(w.col_off + w.width) - col0, m.ceil(w.row_off + w.height) - row0)
+        shape = (int(window.height), int(window.width))
+        transform = nir.window_transform(window)
+        k = policy["subsample"]
+        fine = transform @ Affine.scale(1 / k)
+        fine_shape = (shape[0] * k, shape[1] * k)
+        in_aoi = geometry_mask([geom], out_shape=fine_shape, transform=fine, invert=True)
+        in_fp = geometry_mask([fp], out_shape=fine_shape, transform=fine, invert=True)
+        aoi_frac, aoi_fp_frac = coverage_fraction(in_aoi, k), coverage_fraction(in_aoi & in_fp, k)
+        # Read the part of the window that lies on the raster; the rest stays nodata / unavailable.
+        nir_dn = np.full(shape, cals[0].nodata, dtype=np.float64)
+        red_dn = np.full(shape, cals[1].nodata, dtype=np.float64)
+        scl_arr = np.full(shape, SCL_UNAVAILABLE, dtype=np.uint8)
+        on = window.intersection(Window(0, 0, nir.width, nir.height)) if (
+            col0 < nir.width and row0 < nir.height and col0 + shape[1] > 0 and row0 + shape[0] > 0) else None
+        if on is not None:
+            r0, c0 = int(on.row_off) - row0, int(on.col_off) - col0
+            sl = (slice(r0, r0 + int(on.height)), slice(c0, c0 + int(on.width)))
+            nir_dn[sl], red_dn[sl] = nir.read(1, window=on), red.read(1, window=on)
+            # Categorical 20 m classes onto the 10 m pixels: nearest neighbour.
+            scl_win = from_bounds(*rasterio.windows.bounds(on, nir.transform), transform=scl.transform)
+            scl_arr[sl] = scl.read(1, window=scl_win, out_shape=(int(on.height), int(on.width)),
+                                   resampling=Resampling.nearest)
+        cls = classify(nir_dn, red_dn, scl_arr, cals[0], cals[1], policy)
+        try:
+            record, display = assess(aoi_frac, aoi_fp_frac, cls, abs(transform.a * transform.e),
+                                     polygon_area(geom), policy)
+        except ValueError as exc:
+            raise OperationError("AREA_CLOSURE_FAILED", str(exc), retryable=False) from exc
+        with rasterio.open(out_path, "w", driver="GTiff", dtype="uint8", count=1, nodata=0, width=shape[1],
+                           height=shape[0], crs=nir.crs, transform=transform, tiled=True, blockxsize=256,
+                           blockysize=256, compress="deflate") as out:
+            out.write(display, 1)
+        return {"crs": str(nir.crs), "shape": list(shape), "grid": list(transform)[:6], "assessment": record}
+
+
+def missingness(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """missingness 1.0.0 (M06): where one scene is usable for the NDVI method inside the AOI, and why
+    not elsewhere. An assessment, not evidence (manifest.NON_EVIDENCE_OPERATIONS)."""
+    from bso_worker.missingness import CLASSES, POLICIES
+    from bso_worker.ndvi_method import calibration
+
+    scene = _one_scene(spec, "missingness 1.0.0")
+    if spec.get("aoi") is None:
+        raise OperationError("AOI_REQUIRED", "missingness is assessed over an area; set one", retryable=False)
+    if not scene.get("footprint"):
+        raise OperationError("FOOTPRINT_MISSING", "the acquisition has no recorded footprint, so 'outside the "
+                             "footprint' cannot be told from 'no data'", retryable=False)
+    policy = POLICIES.get(spec["parameters"].get("policy", "s2-l2a-missingness/1"))
+    if policy is None:
+        raise OperationError("PARAMETER_UNSUPPORTED", f"policy {spec['parameters'].get('policy')!r}", retryable=False)
+    keys = [next((k for k in ks if k in scene["assets"]), ks[0]) for ks in (_NIR_KEYS, _RED_KEYS, _SCL_KEYS)]
+    hrefs = [_band_href(scene["assets"], ks, band)
+             for ks, band in ((_NIR_KEYS, "NIR"), (_RED_KEYS, "red"), (_SCL_KEYS, "SCL"))]
+    declared = scene.get("representation") or {}
+    baseline = scene.get("processing_baseline")
+    cals = (calibration(declared.get(keys[0]), baseline, "NIR"), calibration(declared.get(keys[1]), baseline, "red"))
+    out = workdir / "output.tif"
+    info, read = _read_guarded(spec, hrefs, lambda op: missingness_raster(
+        (hrefs[0], hrefs[1], hrefs[2]), op, spec["aoi"], scene["footprint"], cals, policy, out))
+    for item, band, cal in zip(read, ("nir", "red", "scl"), (*cals, None), strict=True):
+        item.update({"band": band, "asset_key": keys[("nir", "red", "scl").index(band)],
+                     "version_id": scene["version_id"], "processing_baseline": baseline,
+                     "calibration": cal.as_dict() if cal else {"categorical": True, "resampling": "nearest"}})
+    return {"path": out.name, "crs": info["crs"], "shape": info["shape"], "input_details": read,
+            "software": _software(),
+            "method": {"policy": policy, "classes": CLASSES, "grid": {"crs": info["crs"], "transform": info["grid"]},
+                       "scope": {"evidence_version_id": scene["version_id"], "acquired_at": scene.get("acquired_at"),
+                                 "footprint": "acquisition footprint as recorded from the catalogue"},
+                       "assessment": info["assessment"]}}
+
+
 def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
     """ndvi_difference 1.0.0 (M05): later minus earlier (input order 1 minus 0) of two NDVI 2.0.0
     products the API found compatible. Both must be on one grid; nothing is resampled. Only
@@ -335,7 +440,8 @@ def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
 
 
 # Operations a replay can re-run, and the tolerance it declares (T34).
-_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"): "sentinel2_ndvi_v2", ("ndvi_difference", "1.0.0"): "ndvi_difference"}
+_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"): "sentinel2_ndvi_v2", ("ndvi_difference", "1.0.0"): "ndvi_difference",
+               ("missingness", "1.0.0"): "missingness"}
 REPLAY_TOLERANCE = 1e-6
 
 
@@ -365,8 +471,11 @@ def replay(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
     nan_equal = same_grid and bool(np.array_equal(np.isnan(va), np.isnan(vb)))
     both = ~np.isnan(va) & ~np.isnan(vb) if same_grid else np.zeros((1,), bool)
     max_diff = float(np.abs(va[both] - vb[both]).max()) if same_grid and both.any() else (0.0 if same_grid else None)
-    stats_then = (original["manifest"].get("method") or {}).get("statistics")
-    stats_now = (result.get("method") or {}).get("statistics")
+    # The recorded numbers: statistics (NDVI, difference) or the assessment (missingness).
+    def numbers(method: Any) -> Any:
+        method = method or {}
+        return method.get("statistics", method.get("assessment"))
+    stats_then, stats_now = numbers(original["manifest"].get("method")), numbers(result.get("method"))
     report = {"original_manifest_id": original["manifest_id"], "operation": op, "tolerance": REPLAY_TOLERANCE,
               "same_grid": same_grid, "nodata_mask_equal": nan_equal, "max_abs_difference": max_diff,
               "statistics_equal": _close(stats_then, stats_now),

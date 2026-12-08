@@ -99,6 +99,11 @@ export interface Manifest {
       common_valid_area_m2?: number; missing_area_m2?: Areas;
       difference?: { mean_area_weighted: number; p10: number; p50: number; p90: number } | null;
     };
+    policy?: { id: string; validation: string; precedence: string[]; definitions: Record<string, string>;
+               closure_tolerance: number; limits: string; area_weights: string };
+    scope?: { evidence_version_id: string; acquired_at: string | null; footprint: string };
+    assessment?: { aoi_area_m2: number; class_area_m2: Areas; class_share: Areas | null; denominator: string;
+                   closure: { sum_m2: number; relative_error: number; tolerance: number }; display_rule: string };
     replay?: { reproduced: boolean; max_abs_difference: number | null; compared_pixels: number; tolerance: number;
                statistics_equal: boolean; original_manifest_id: string };
   } | null;

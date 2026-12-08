@@ -237,6 +237,7 @@ def real_chain() -> dict[str, str]:
     stale_sweep(uri, sha)
     panning_burst(c, owner, exp_id)
     source_preview(c, owner, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
+    missingness_check(c, owner, other, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
     difference_chain(c, owner, inv_id, aoi.json()["aoi_id"], items, item, reg.json()["evidence_version_id"])
     return {"investigation_id": inv_id, "experiment_id": exp_id, "tile_path": path, "object_uri": uri}
 
@@ -419,6 +420,50 @@ def wait_job(c: httpx.Client, owner: dict[str, str], job_id: str) -> tuple[str, 
             break
         time.sleep(5)
     return status, body, time.monotonic() - started
+
+
+def missingness_check(c: httpx.Client, owner: dict[str, str], other: dict[str, str], inv_id: str,
+                      version_id: str, aoi_id: str) -> None:
+    """M06-S1 on the real scene: six exclusive classes whose areas close on the AOI polygon, an
+    assessment that creates no evidence, a categorical tile, and a reproducing replay."""
+    evidence_before = len(c.get(f"/api/v1/investigations/{inv_id}/evidence", headers=owner).json())
+    exp = c.post("/api/v1/processing-experiments", headers=owner, json={
+        "investigation_id": inv_id, "name": "Storage check missingness", "operation_name": "missingness",
+        "operation_version": "1.0.0", "parameters": {"policy": "s2-l2a-missingness/1"}, "aoi_version_id": aoi_id,
+        "inputs": [{"evidence_version_id": version_id, "input_role": "SCENE", "input_order": 0}]})
+    check("missingness experiment", exp.status_code == 201, exp.text[:200])
+    if exp.status_code != 201:
+        return
+    mid = exp.json()["experiment_id"]
+    job = c.post(f"/api/v1/processing-experiments/{mid}/jobs", headers={**owner, "Idempotency-Key": f"storagecheck-{mid}"})
+    status, body, took = wait_job(c, owner, job.json()["job_id"])
+    check("missingness 1.0.0 job SUCCEEDED", status == "SUCCEEDED", f"{status} in {took:.0f}s {body.get('error_code') or ''} "
+          f"{body.get('error_detail') or ''}")
+    if status != "SUCCEEDED":
+        return
+    m = c.get(f"/api/v1/processing-experiments/{mid}/manifest", headers=owner).json()["manifest"]
+    a = (m.get("method") or {}).get("assessment") or {}
+    areas = a.get("class_area_m2") or {}
+    closure = (a.get("closure") or {}).get("relative_error")
+    check("missingness: six exclusive classes close on the AOI polygon within tolerance",
+          set(areas) == {"outside_footprint", "nodata", "obscured", "invalid_for_method", "unknown", "valid"}
+          and closure is not None and closure <= (a.get("closure") or {}).get("tolerance", 0)
+          and abs(sum(areas.values()) - a.get("aoi_area_m2", 0)) <= a.get("aoi_area_m2", 0) * 0.005,
+          f"AOI {a.get('aoi_area_m2', 0) / 1e6:.4f} km², closure {closure}, "
+          + ", ".join(f"{k} {v / 1e4:.2f} ha" for k, v in areas.items()))
+    check("missingness: policy recorded, not validated; scope names the exact evidence version",
+          (m["method"].get("policy") or {}).get("validation") == "NOT_VALIDATED"
+          and (m["method"].get("scope") or {}).get("evidence_version_id") == version_id, str(m["method"].get("scope")))
+    stored_matches_manifest("missingness", str(m["output"]["s3_uri"]), str(m["output"]["sha256"]))
+    check("missingness creates no evidence (an assessment, not an observation)",
+          len(c.get(f"/api/v1/investigations/{inv_id}/evidence", headers=owner).json()) == evidence_before)
+    x, y = tile_xy(77.6675, 12.935, 14)
+    t = c.get(f"/api/v1/processing-experiments/{mid}/tiles/14/{x}/{y}.png", headers=owner)
+    check("missingness tile: categorical colormap rendered; other account 404",
+          t.status_code == 200 and t.content[:8] == b"\x89PNG\r\n\x1a\n"
+          and c.get(f"/api/v1/processing-experiments/{mid}/tiles/14/{x}/{y}.png", headers=other).status_code == 404,
+          f"{t.status_code} {len(t.content)} B")
+    replay_check(c, owner, mid, "missingness (source reads pinned by ETag)")
 
 
 def source_preview(c: httpx.Client, owner: dict[str, str], inv_id: str, version_id: str, aoi_id: str) -> None:
