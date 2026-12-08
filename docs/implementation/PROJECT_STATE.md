@@ -26,7 +26,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore — drill verified 0 failed (D-F-2..4, D-F-10, D-F-11, D-F-13) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
 | M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
 | M04 P0 | M03,M02 | Engineering verified locally (S1–S4b, D-M04-1..6): T02, T03, raster study adopted, passport, source previews, T22 live | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M04; [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md); open items for M05 in D-M04-6 |
-| M05 P0 | M04,M02 | Engineering verified locally (S1–S4, D-M05-1..4); release condition (scientific reviewer) open | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M05 |
+| M05 P0 | M04,M02 | In progress: S1–S4 verified (D-M05-1..5); S5 Comparison Studio / Many Eyes Lens next; T33 weighting partial; reviewer release condition open | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M05 |
 | M06 P0 | M05 | Missing | See inventory |
 | M07 P0 | M06 | Partial | See inventory |
 | M08 P0 | M01,M07 | Partial | See inventory |
@@ -155,6 +155,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-09 / M04-S4b commit | `make test` ; ratchet ; build ; e2e | 0 ; 0 ; 0 ; 0 | 429 API (render params per operation, unknown op 502) + 74 worker (preview copies the RGB window unchanged; AOI and 8-bit RGB required; s3 TCI not fetchable); 32 e2e passed (basemap "not evidence") | — |
 | 2026-12-09 / M04-S4b commit | `make storage-check` (shipped compose, real worker, Earth Search) | 0 | 0 failed in 146 s: NDVI SUCCEEDED 25 s; tiler no egress ×3; cgroup limit 2 GiB; 200-tile burst 200/204/503 only, peak 248 MB, answers after; source preview SUCCEEDED 20 s, manifest names TCI + ETag, owner PNG 200, guest 404 | — |
 | 2026-12-09 / M04-S4b commit | real UI journey (dev stack): register scene → Source preview → job SUCCEEDED 12 s → Map layer | 0 | real Sentinel-2 true colour of Bellandur on the map, labelled "provider true colour, not analysis"; `evidence/m04-s4-source-preview-map.png` | — |
+| 2026-12-09 / M05 ordering fix | `make test` ; ratchet ; `make storage-check` | 0 ; 0 ; 0 | 438 API + 91 worker; storage-check 0 failed in 226 s: client sent newest first, server ordered 2026-10-29 → 2026-11-23 | — |
 | 2026-12-09 / M05-S4 commit | `make test` ; ratchet ; build ; e2e | 0 ; 0 ; 0 ; 0 | 437 API + 90 worker; 34 e2e (processing.spec: one scene, 2.0.0, AOI; products not offered as scenes) | — |
 | 2026-12-09 / M05-S4 commit | `make storage-check` | 0 | 0 failed in 165 s, incl. difference tile owner PNG 200 (rdbu), guest 404 | — |
 | 2026-12-09 / M05-S4 commit | real UI journey (dev stack): Map tab → Compute NDVI → SUCCEEDED 21 s → details → layer | 0 | profile shown not validated; 99.2 % usable; mean 0.564; `evidence/m05-ndvi-journey.png` | — |

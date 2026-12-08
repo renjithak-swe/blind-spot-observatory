@@ -142,3 +142,16 @@ def test_replay_reproduces_a_stored_difference_and_detects_a_different_one(tmp_p
     assert ok["inputs_pinned"] == {"etag": 0, "sha256": 2}
     bad = replay("tampered", tamper=True)["method"]["replay"]
     assert not bad["reproduced"] and bad["max_abs_difference"] > 0.1
+
+
+def test_difference_refuses_an_earlier_that_is_not_earlier(tmp_path) -> None:
+    from bso_worker import ops
+    from bso_worker.errors import OperationError
+
+    product = {"sha256": "x", "s3_uri": "s3://bso-products/x"}
+    spec = {"aoi": {}, "inputs": [
+        {"version_id": "a", "order": 0, "staged": "a.tif", "product": product, "source_acquired_at": "2026-11-23 05:25:19+00"},
+        {"version_id": "b", "order": 1, "staged": "b.tif", "product": product, "source_acquired_at": "2026-10-29 05:22:35+00"}]}
+    with pytest.raises(OperationError) as err:
+        ops.ndvi_difference(spec, tmp_path)
+    assert err.value.code == "INPUT_ORDER_INVALID"

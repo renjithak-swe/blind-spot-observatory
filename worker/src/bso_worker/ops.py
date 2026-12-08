@@ -305,6 +305,10 @@ def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
     if len(spec["inputs"]) != 2 or not all(i.get("staged") for i in spec["inputs"]):
         raise OperationError("INPUT_COUNT_UNSUPPORTED", "ndvi_difference takes two staged products", retryable=False)
     earlier, later = sorted(spec["inputs"], key=lambda i: i["order"])
+    t0, t1 = earlier.get("source_acquired_at"), later.get("source_acquired_at")
+    if t0 is not None and t1 is not None and not t0 < t1:  # the API orders by time; never trust a swap
+        raise OperationError("INPUT_ORDER_INVALID", f"'earlier' was acquired {t0}, not before 'later' {t1}",
+                             retryable=False)
     with rasterio.open(workdir / earlier["staged"], driver="GTiff") as a, \
          rasterio.open(workdir / later["staged"], driver="GTiff") as b:
         if (a.crs, a.transform, a.shape) != (b.crs, b.transform, b.shape):
@@ -322,6 +326,7 @@ def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
             dst.write(diff.astype(np.float32), 1)
         return {"path": out.name, "crs": str(a.crs), "shape": [a.height, a.width], "software": _software(),
                 "input_details": [{"version_id": i["version_id"], "role": "earlier" if i is earlier else "later",
+                                   "source_acquired_at": i.get("source_acquired_at"),
                                    "sha256": i["product"]["sha256"], "s3_uri": i["product"]["s3_uri"]}
                                   for i in (earlier, later)],
                 "method": {"profile": {"id": "ndvi-difference/1", "definition": "later − earlier, common valid pixels",

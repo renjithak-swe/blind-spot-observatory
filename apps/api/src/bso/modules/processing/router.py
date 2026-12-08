@@ -158,14 +158,6 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
                 detail=f"Evidence version {inp.evidence_version_id} not found",
             )
 
-    cfg_hash = config_hash(
-        operation_name=body.operation_name,
-        operation_version=body.operation_version,
-        parameters=body.parameters,
-        input_version_ids=[i.evidence_version_id for i in sorted(body.inputs, key=lambda i: i.input_order)],
-        aoi_version_id=body.aoi_version_id,
-        ordered=body.operation_name in _ORDERED_INPUTS,
-    )
 
     # Parent experiment and AOI must belong to the same investigation (422, identical for
     # missing, hidden and foreign ids; a missing id used to surface as a 500 FK error).
@@ -206,10 +198,25 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
                                                          "reasons": verdict["reasons"]})
         if str(body.aoi_version_id) != a.aoi_version_id:
             raise HTTPException(status_code=422, detail="aoi_version_id must be the area the products were computed over")
+        # The server, not the client, decides which is earlier: from the source acquisition times.
+        earlier, later = sorted([(a.acquired_at or "", body.inputs[0]), (b.acquired_at or "", body.inputs[1])],
+                                key=lambda t: t[0])
+        body.inputs = [ExperimentInput(evidence_version_id=earlier[1].evidence_version_id, input_role="earlier", input_order=0),
+                       ExperimentInput(evidence_version_id=later[1].evidence_version_id, input_role="later", input_order=1)]
 
     # Compute budget before anything is written (M02-S3).
     admission.require_pixel_budget(await admission.estimate_job_pixels(
         db, [i.evidence_version_id for i in body.inputs], body.aoi_version_id))
+
+    # After the server has fixed any input order (ordered operations).
+    cfg_hash = config_hash(
+        operation_name=body.operation_name,
+        operation_version=body.operation_version,
+        parameters=body.parameters,
+        input_version_ids=[i.evidence_version_id for i in sorted(body.inputs, key=lambda i: i.input_order)],
+        aoi_version_id=body.aoi_version_id,
+        ordered=body.operation_name in _ORDERED_INPUTS,
+    )
 
     exp_result = await db.execute(
         text("""

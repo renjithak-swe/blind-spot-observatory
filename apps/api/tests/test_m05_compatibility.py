@@ -10,7 +10,7 @@ GRID = (10.0, 0.0, 600000.0, 0.0, -10.0, 1440000.0)
 def ndvi(vid: str, **kw: object) -> c.ProductFacts:
     base = dict(version_id=vid, evidence_kind="DERIVED_PRODUCT", operation=("sentinel2_ndvi", "2.0.0"),
                 profile="s2-l2a-ndvi-scl-strict/1", crs="EPSG:32643", transform=GRID, shape=(200, 250),
-                aoi_version_id="aoi-1")
+                aoi_version_id="aoi-1", acquired_at=f"2026-11-{ord(vid[0]) % 28 + 1:02d}", acquisition_key=f"key-{vid}")
     return c.ProductFacts(**{**base, **kw})  # type: ignore[arg-type]
 
 
@@ -43,3 +43,10 @@ def test_grid_area_method_and_kind_each_give_their_own_reason() -> None:
         "b (sentinel2_ndvi 1.0.0) is not a registered quantitative product"]
     preview = c.ProductFacts("p", "SOURCE_OBSERVATION")
     assert "not a computed quantity" in c.evaluate(ndvi("a"), preview)["quantitative"]["reasons"][0]
+
+
+def test_products_of_one_acquisition_or_unknown_time_are_not_a_difference() -> None:
+    same = c.evaluate(ndvi("a", acquired_at="t1", acquisition_key="k"), ndvi("b", acquired_at="t2", acquisition_key="k"))
+    assert same["quantitative"]["reasons"] == ["both products come from the same acquisition"]
+    unknown = c.evaluate(ndvi("a", acquired_at=None), ndvi("b", acquired_at="t2"))
+    assert "cannot be told" in unknown["quantitative"]["reasons"][0]

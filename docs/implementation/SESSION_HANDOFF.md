@@ -21,7 +21,10 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
   - processing panel mounted in the Map tab, with a real UI journey.
 - The M05 release condition (scientific reviewer) is open; it is a reviewer action, not engineering.
 
-## Active task: M06, Blind Spot Explorer (approval §8; DoD in BSO_Module_Definition_of_Done.md; tests T02, T06, T24, T27, T33)
+## Active task: M05-S5, Comparison Studio / Many Eyes Lens (approval §7 "User experience"), then M06
+Synchronized views, layer and observation selection, independent legends, comparison controls (start a difference or a replay from the compatibility verdict), opacity, pixel inspection, area summaries, method details, provenance, limitations. Decide on shed-tile retry vs concurrency first.
+
+## After that: M06, Blind Spot Explorer (approval §8; DoD in BSO_Module_Definition_of_Done.md; tests T02, T06, T24, T27, T33)
 Read the ROADMAP rows for T06, T24 and T27 first. Plan:
 1. **Spatial missingness** (worker, deterministic). Six exclusive classes: outside footprint › nodata › obscured (SCL 3, 8, 9, 10) › invalid-for-method (e.g. negative reflectance, zero denominator, SCL 1, 11 per profile) › valid › unknown.
    - Precedence is to be documented.

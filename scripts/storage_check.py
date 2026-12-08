@@ -290,7 +290,8 @@ def difference_chain(c: httpx.Client, owner: dict[str, str], inv_id: str, aoi_id
         "investigation_id": inv_id, "name": "Storage check NDVI difference", "operation_name": "ndvi_difference",
         "operation_version": "1.0.0", "aoi_version_id": aoi_id,
         "inputs": [{"evidence_version_id": v, "input_role": role, "input_order": n}
-                   for n, ((_, v), role) in enumerate(zip(by_date, ("earlier", "later"), strict=True))]})
+                   # deliberately newest first: the server must order by acquisition time, not by the client
+                   for n, ((_, v), role) in enumerate(zip(reversed(by_date), ("earlier", "later"), strict=True))]})
     check("create difference experiment", diff.status_code == 201, diff.text[:300])
     if diff.status_code != 201:
         return
@@ -303,6 +304,9 @@ def difference_chain(c: httpx.Client, owner: dict[str, str], inv_id: str, aoi_id
         return
     m = c.get(f"/api/v1/processing-experiments/{did}/manifest", headers=owner).json().get("manifest") or {}
     st = (m.get("method") or {}).get("statistics") or {}
+    times = [str(d.get("source_acquired_at")) for d in m.get("input_details", [])]
+    check("server ordered the difference by acquisition time (client sent newest first)",
+          len(times) == 2 and times[0] < times[1] and times[0][:10] == by_date[0][0][:10], str(times))
     check("difference manifest: inputs by checksum, common valid area, unvalidated",
           [d.get("role") for d in m.get("input_details", [])] == ["earlier", "later"]
           and all(d.get("sha256") for d in m["input_details"]) and st.get("common_valid_area_m2", 0) > 0

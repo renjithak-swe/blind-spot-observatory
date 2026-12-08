@@ -204,6 +204,10 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                (SELECT pm.manifest_content->'output' FROM bso.derived_product dp
                   JOIN bso.processing_manifest pm ON pm.id = dp.processing_manifest_id
                  WHERE dp.evidence_version_id = i.evidence_version_id) AS product,
+               (SELECT a.acquisition_start::text FROM bso.derived_from_link d
+                  JOIN bso.evidence_version sv ON sv.id = d.source_evidence_version_id
+                  JOIN bso.acquisition a ON a.id = sv.acquisition_id
+                 WHERE d.derived_evidence_version_id = i.evidence_version_id LIMIT 1) AS source_acquired_at,
                COALESCE((SELECT jsonb_object_agg(e.key, e.value->'raster:bands'->0)
                          FROM jsonb_each(COALESCE(s.metadata->'assets', '{}'::jsonb)) e
                          WHERE jsonb_typeof(e.value->'raster:bands') = 'array'),
@@ -227,7 +231,8 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                     "assets": json.loads(r["assets"]) if isinstance(r["assets"], str) else dict(r["assets"]),
                     "representation": json.loads(r["representation"]) if isinstance(r["representation"], str)
                     else dict(r["representation"]),
-                    "product": json.loads(r["product"]) if isinstance(r["product"], str) else r["product"]}
+                    "product": json.loads(r["product"]) if isinstance(r["product"], str) else r["product"],
+                    "source_acquired_at": r["source_acquired_at"]}
                    for r in rows],
         "aoi": aoi,
         "allowed_hosts": limits.allowed_hosts,
