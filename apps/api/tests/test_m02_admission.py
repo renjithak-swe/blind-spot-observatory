@@ -176,10 +176,11 @@ async def test_saturated_provider_path_sheds_load_at_once(monkeypatch: pytest.Mo
     async with client() as c:
         held = [asyncio.create_task(c.post("/api/v1/discovery/search", json=SEARCH))
                 for _ in range(settings.max_upstream_concurrency)]
-        for _ in range(50):
-            if admission._inflight == settings.max_upstream_concurrency:
-                break
-            await asyncio.sleep(0)
+        # Wait (bounded) until every held request owns a slot; a fixed number of loop turns was flaky.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 5
+        while admission._inflight < settings.max_upstream_concurrency and loop.time() < deadline:
+            await asyncio.sleep(0.01)
         assert admission._inflight == settings.max_upstream_concurrency
         r = await asyncio.wait_for(c.post("/api/v1/discovery/search", json=SEARCH), timeout=5)
         assert r.status_code == 503 and r.headers["Retry-After"]
