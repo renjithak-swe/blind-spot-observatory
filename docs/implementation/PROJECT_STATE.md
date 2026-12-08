@@ -93,6 +93,10 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / c95630a | S2A review (Opus, read-only) | — | 0 blocker, 0 major, 4 minor: style switch loses AOI overlay (confirmed by test: 718 → 88 outline pixels), dev TiTiler `:8080` not blocked in e2e, smoke steps that could not fail, reachability wording. All fixed in bf7c41d | — |
 | 2026-12-08 / bf7c41d | basemap-switch test against the old overlay code; `--repeat-each 8` | 1; 0 | old code fails (outline lost after switch); 24/24 stable | — |
 | 2026-12-08 / bf7c41d | `make ci-local` (clean clone, Node 24.23.0) | 0 | All steps 0: migrate-roundtrip, 144 API + 23 worker, ratchet ruff 133 / mypy 86 (unchanged), web-check, check-assets, web-security (24 guard cases, 54 files, 5 unit), web-e2e **18 passed** | — |
+| 2026-12-08 / edbf7cf | M01-S1: `make migrate-roundtrip` (with legacy seed at 0019 → verify at head) ; `make test` | 0 ; 0 | legacy: 6 tables, owners NULL, FKs resolve, no actor invented (mutation: auto-assigned owner → exit 1); 163 API + 23 worker | H1 closed |
+| 2026-12-08 / edbf7cf | S1 review (Opus, read-only) | — | 0 blocker, 3 major (BSO_ENV defaulted to development; unguarded destructive downgrade; revoked dev steward grant re-created), 5 minor. All fixed in f067706 except authorship of claims/limitations/disagreements (debt; they inherit investigation scope) | — |
+| 2026-12-08 / f067706 | downgrade 0020 without the override on a DB with actors | 1 (expected) | `refusing to downgrade 0020: 583 actors exist` | — |
+| 2026-12-08 / 516ff3e | M01-S2 policy matrix (`tests/test_m01_policy.py`) ; `make test` ; ratchet | 0 ; 0 ; 0 | 33 matrix tests; 198 API + 23 worker; ruff 124, mypy 85. Mutation: consent status/expiry removed from the predicate → 3 failed | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -133,6 +137,9 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | S1A-5 | `37b7db6` | S1A closure review fixes, memory |
 | S2A-1 | `c95630a` | MapLibre 5.24.1, vite 6.4.6, Node 24 build image, smoke e2e, React #185 fix, dependency report |
 | S2A-2 | `bf7c41d` | review fixes: AOI overlay survives basemap switch, stricter smoke tests, `:8080` blocked in e2e |
+| M01-0 | `bf654e1` | M01 plan (S1–S3) |
+| M01-S1 | `edbf7cf`, `f067706` | identity and ownership; review fixes |
+| M01-S2 | `516ff3e` | central policy + matrix tests |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
@@ -141,7 +148,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4; C5 fixed locally in M02-S1A, remote CI pending) |
 
 ## Slice plan (D-M00-13)
-1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. ~~M03-S0 honest area preview (H7)~~ **done inside M02-S1A** (owner batch 2026-12-08, `7a0bb5d`) → 3. **M02-S2A** critical/high deps (**done locally 2026-12-08**: `c95630a`, `bf7c41d`; [report](M02-S2A_DEPENDENCY_REPORT.md)) → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. ~~M03-S0 honest area preview (H7)~~ **done inside M02-S1A** (owner batch 2026-12-08, `7a0bb5d`) → 3. **M02-S2A** critical/high deps (**done locally 2026-12-08**: `c95630a`, `bf7c41d`; [report](M02-S2A_DEPENDENCY_REPORT.md)) → 4. **M01-S1** identity, ownership, legacy migration (**done locally**: `edbf7cf`, `f067706`) → 5. **M01-S2** central policy (**done locally**: `516ff3e`; review pending) → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
 
 ## Q-10 asset audit (apps/web/public/, 2026-12-08)
 | Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |
