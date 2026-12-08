@@ -79,7 +79,7 @@ export function WelcomePage() {
 
       {/* ── Hero — framed rounded rectangle, no gradient ── */}
       <div style={{ flex: "1 1 0", minHeight: 0, borderRadius: 16, overflow: "hidden", position: "relative", marginBottom: 14 }}>
-        <ImageUnavailable label="Imagery preview unavailable" style={{ width: "100%", height: "100%", fontSize: 13 }} />
+        <ImageUnavailable label="Imagery preview unavailable" style={{ width: "100%", height: "100%", fontSize: 13, background: "var(--color-forest-mid)", color: "var(--sidebar-muted)" }} />
       </div>
 
       {/* ── Headline + subtitle — full width ── */}
