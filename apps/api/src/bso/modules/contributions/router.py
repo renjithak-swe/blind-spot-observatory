@@ -418,7 +418,8 @@ async def link_evidence(
     db: DbDep,
     actor: ActorDep,
 ) -> dict[str, str]:
-    await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
+    inv = await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
+    await policy.require_evidence_version_in(db, body.evidence_version_id, inv)
 
     ev = (await db.execute(
         text("SELECT id FROM bso.evidence_version WHERE id = CAST(:id AS uuid)"),

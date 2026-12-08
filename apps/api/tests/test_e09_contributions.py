@@ -70,6 +70,11 @@ class TestContributionEndpoints:
                     {"id": str(ev_id)},
                 )
                 await s.execute(
+                    text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)"
+                         " VALUES (CAST(:inv AS uuid), CAST(:ev AS uuid))"),
+                    {"inv": str(inv_id), "ev": str(ev_id)},
+                )
+                await s.execute(
                     text("INSERT INTO bso.acquisition (id) VALUES (CAST(:id AS uuid))"),
                     {"id": str(acq_id)},
                 )
@@ -109,6 +114,10 @@ class TestContributionEndpoints:
                     await s.execute(
                         text("DELETE FROM bso.acquisition WHERE id = CAST(:acq AS uuid)"),
                         {"acq": str(acq_id)},
+                    )
+                    await s.execute(
+                        text("DELETE FROM bso.investigation_evidence WHERE investigation_id = CAST(:inv AS uuid)"),
+                        {"inv": str(inv_id)},
                     )
                     await s.execute(
                         text("DELETE FROM bso.evidence WHERE id = CAST(:ev AS uuid)"),

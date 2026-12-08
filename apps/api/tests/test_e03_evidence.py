@@ -254,7 +254,8 @@ class TestEvidenceEndpoints:
             self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
             yield
 
-    def test_register_unknown_provider_returns_422(self):
+    def test_register_into_unknown_investigation_is_404_before_provider_lookup(self):
+        # Authorization runs before any provider validation or upstream call (M01-S3).
         resp = self.client.post(
             f"/api/v1/investigations/{uuid4()}/evidence",
             json={
@@ -263,7 +264,7 @@ class TestEvidenceEndpoints:
                 "provider_item_id": "some-id",
             },
         )
-        assert resp.status_code == 422
+        assert resp.status_code == 404
 
     def test_register_investigation_not_found_returns_404(self):
         from unittest.mock import AsyncMock

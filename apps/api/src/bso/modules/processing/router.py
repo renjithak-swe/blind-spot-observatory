@@ -22,7 +22,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
 from bso import policy
-from bso.auth import ActorDep, ContributorDep
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
@@ -112,7 +112,9 @@ class JobDetail(BaseModel):
 async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
     await policy.require_investigation(db, actor, body.investigation_id, "write")
 
-    # Validate all evidence versions exist
+    # Inputs must be evidence registered in this investigation (no cross-investigation inputs).
+    for inp in body.inputs:
+        await policy.require_evidence_version_in(db, inp.evidence_version_id, body.investigation_id)
     for inp in body.inputs:
         ev_row = await db.execute(
             text("SELECT id FROM bso.evidence_version WHERE id = CAST(:id AS uuid)"),
@@ -188,9 +190,10 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
 async def queue_job(
     experiment_id: UUID,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> QueueJobResponse:
+    await policy.require_child(db, actor, "processing_experiment", experiment_id, "write")
     if not idempotency_key:
         raise HTTPException(status_code=422, detail="Idempotency-Key header is required")
 
@@ -247,7 +250,8 @@ async def queue_job(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/processing-jobs/{job_id}", response_model=JobDetail)
-async def get_job(job_id: UUID, db: DbDep) -> JobDetail:
+async def get_job(job_id: UUID, db: DbDep, actor: OptionalActorDep) -> JobDetail:
+    await policy.require_child(db, actor, "processing_job", job_id)
     job_row = await db.execute(
         text("""
             SELECT id, experiment_id, status::text, attempt_count,
@@ -305,7 +309,8 @@ async def get_job(job_id: UUID, db: DbDep) -> JobDetail:
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/investigations/{investigation_id}/processing-jobs")
-async def list_investigation_jobs(investigation_id: UUID, db: DbDep) -> list[dict]:
+async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: OptionalActorDep) -> list[dict]:
+    await policy.require_investigation(db, actor, investigation_id)
     rows = await db.execute(
         text("""
             SELECT pj.id, pj.status::text, pj.created_at::text,
@@ -342,7 +347,8 @@ async def list_investigation_jobs(investigation_id: UUID, db: DbDep) -> list[dic
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/processing-experiments/{experiment_id}/manifest")
-async def get_manifest(experiment_id: UUID, db: DbDep) -> dict[str, Any]:
+async def get_manifest(experiment_id: UUID, db: DbDep, actor: OptionalActorDep) -> dict[str, Any]:
+    await policy.require_child(db, actor, "processing_experiment", experiment_id)
     row = await db.execute(
         text("""
             SELECT pm.id, pm.manifest_content, pm.manifest_checksum,

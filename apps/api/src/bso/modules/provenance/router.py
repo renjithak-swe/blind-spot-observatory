@@ -19,7 +19,8 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -133,14 +134,17 @@ async def _fetch_acquisition_and_source(
     return acq_node, source_node
 
 
-async def _fetch_derived_from(db: AsyncSession, evidence_version_id: str) -> list[str]:
+async def _fetch_derived_from(db: AsyncSession, evidence_version_id: str, actor: policy.Principal) -> list[str]:
+    # Traversal shows only sources the actor may see: an id alone discloses existence.
     rows = (await db.execute(
-        text("""
-            SELECT source_evidence_version_id::text
-            FROM bso.derived_from_link
-            WHERE derived_evidence_version_id = CAST(:ev_id AS uuid)
+        text(f"""
+            SELECT d.source_evidence_version_id::text
+            FROM bso.derived_from_link d
+            JOIN bso.evidence_version v ON v.id = d.source_evidence_version_id
+            JOIN bso.evidence e ON e.id = v.evidence_id
+            WHERE d.derived_evidence_version_id = CAST(:ev_id AS uuid) AND {policy.evidence_visible("e")}
         """),
-        {"ev_id": evidence_version_id},
+        {"ev_id": evidence_version_id, **policy.params(actor)},
     )).fetchall()
     return [r.source_evidence_version_id for r in rows]
 
@@ -150,7 +154,8 @@ async def _fetch_derived_from(db: AsyncSession, evidence_version_id: str) -> lis
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/provenance/claim/{claim_id}", response_model=ClaimProvenanceTrace)
-async def trace_claim(claim_id: UUID, db: DbDep) -> ClaimProvenanceTrace:
+async def trace_claim(claim_id: UUID, db: DbDep, actor: OptionalActorDep) -> ClaimProvenanceTrace:
+    await policy.require_child(db, actor, "claim", claim_id)
     claim_row = (await db.execute(
         text("""
             SELECT id, statement, epistemic_class::text, review_state::text
@@ -164,16 +169,17 @@ async def trace_claim(claim_id: UUID, db: DbDep) -> ClaimProvenanceTrace:
 
     # Fetch evidence links with version detail
     link_rows = (await db.execute(
-        text("""
+        text(f"""
             SELECT cel.relationship_type, cel.rationale,
                    ev.id as ev_id, ev.evidence_id, ev.version_number,
                    ev.acquisition_id, ev.source_snapshot_id
             FROM bso.claim_evidence_link cel
             JOIN bso.evidence_version ev ON ev.id = cel.evidence_version_id
-            WHERE cel.claim_id = CAST(:claim_id AS uuid)
+            JOIN bso.evidence e ON e.id = ev.evidence_id
+            WHERE cel.claim_id = CAST(:claim_id AS uuid) AND {policy.evidence_visible("e")}
             ORDER BY cel.relationship_type
         """),
-        {"claim_id": str(claim_id)},
+        {"claim_id": str(claim_id), **policy.params(actor)},
     )).fetchall()
 
     evidence_links: list[dict] = []
@@ -183,7 +189,7 @@ async def trace_claim(claim_id: UUID, db: DbDep) -> ClaimProvenanceTrace:
             str(lr.acquisition_id) if lr.acquisition_id else None,
             str(lr.source_snapshot_id) if lr.source_snapshot_id else None,
         )
-        derived = await _fetch_derived_from(db, str(lr.ev_id))
+        derived = await _fetch_derived_from(db, str(lr.ev_id), actor)
         ev_node = EvidenceVersionNode(
             evidence_version_id=str(lr.ev_id),
             evidence_id=str(lr.evidence_id),
@@ -216,7 +222,8 @@ async def trace_claim(claim_id: UUID, db: DbDep) -> ClaimProvenanceTrace:
     "/api/v1/provenance/evidence-version/{version_id}",
     response_model=EvidenceVersionTrace,
 )
-async def trace_evidence_version(version_id: UUID, db: DbDep) -> EvidenceVersionTrace:
+async def trace_evidence_version(version_id: UUID, db: DbDep, actor: OptionalActorDep) -> EvidenceVersionTrace:
+    await policy.require_evidence_version(db, actor, version_id)
     ev_row = (await db.execute(
         text("""
             SELECT id, evidence_id, version_number, acquisition_id, source_snapshot_id
@@ -233,7 +240,7 @@ async def trace_evidence_version(version_id: UUID, db: DbDep) -> EvidenceVersion
         str(ev_row.acquisition_id) if ev_row.acquisition_id else None,
         str(ev_row.source_snapshot_id) if ev_row.source_snapshot_id else None,
     )
-    derived = await _fetch_derived_from(db, str(ev_row.id))
+    derived = await _fetch_derived_from(db, str(ev_row.id), actor)
 
     # Fetch processing manifests that consumed this evidence version as input
     manifest_rows = (await db.execute(
@@ -274,9 +281,10 @@ async def trace_evidence_version(version_id: UUID, db: DbDep) -> EvidenceVersion
 # ---------------------------------------------------------------------------
 
 @router.post("/api/v1/provenance/derived-from", status_code=201)
-async def record_derived_from(body: RecordDerivedFromRequest, db: DbDep, _: ContributorDep) -> dict[str, Any]:
+async def record_derived_from(body: RecordDerivedFromRequest, db: DbDep, actor: ActorDep) -> dict[str, Any]:
     if body.derived_evidence_version_id == body.source_evidence_version_id:
         raise HTTPException(status_code=422, detail="derived and source must differ")
+    await policy.require_evidence_pair_writable(db, actor, body.derived_evidence_version_id, body.source_evidence_version_id)
 
     for label, uid in [
         ("derived_evidence_version_id", body.derived_evidence_version_id),

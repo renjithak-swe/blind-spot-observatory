@@ -86,6 +86,9 @@ async def create_annotation(
     if t_start and t_end and t_end < t_start:
         raise HTTPException(status_code=422, detail="temporal_end must be >= temporal_start")
 
+    if body.evidence_version_id:
+        await policy.require_evidence_version_in(db, body.evidence_version_id, investigation_id)
+
     params: dict = {
         "inv_id": str(investigation_id),
         "atype": body.annotation_type,

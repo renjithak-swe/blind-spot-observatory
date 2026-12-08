@@ -93,6 +93,11 @@ class TestProcessingEndpoints:
                     {"id": str(ev_id)},
                 )
                 await session.execute(
+                    text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)"
+                         " VALUES (CAST(:inv AS uuid), CAST(:ev AS uuid))"),
+                    {"inv": str(inv_id), "ev": str(ev_id)},
+                )
+                await session.execute(
                     text("INSERT INTO bso.acquisition (id) VALUES (CAST(:id AS uuid))"),
                     {"id": str(acq_id)},
                 )

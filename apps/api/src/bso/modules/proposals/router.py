@@ -91,6 +91,15 @@ class UpdateProposalStatusRequest(BaseModel):
 async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: ActorDep) -> dict[str, Any]:
     await policy.require_investigation(db, actor, body.investigation_id, "write")
 
+    # Originating records must be visible and belong to the same investigation.
+    same = str(body.investigation_id)
+    if body.originating_limitation_id and str(await policy.require_child(db, actor, "limitation", body.originating_limitation_id)) != same:
+        raise HTTPException(status_code=422, detail="originating_limitation_id belongs to another investigation")
+    if body.originating_disagreement_id and str(await policy.require_child(db, actor, "disagreement", body.originating_disagreement_id)) != same:
+        raise HTTPException(status_code=422, detail="originating_disagreement_id belongs to another investigation")
+    if body.originating_contribution_id and str(await policy.require_contribution(db, actor, body.originating_contribution_id)) != same:
+        raise HTTPException(status_code=422, detail="originating_contribution_id belongs to another investigation")
+
     # Validate optional FK references
     if body.originating_limitation_id:
         lim = (await db.execute(
@@ -195,7 +204,8 @@ async def list_proposals(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/proposals/{proposal_id}", response_model=ProposalDetail)
-async def get_proposal(proposal_id: UUID, db: DbDep) -> ProposalDetail:
+async def get_proposal(proposal_id: UUID, db: DbDep, actor: OptionalActorDep) -> ProposalDetail:
+    await policy.require_child(db, actor, "observation_proposal", proposal_id)
     row = (await db.execute(
         text("""
             SELECT id, investigation_id, question, status,
@@ -241,10 +251,12 @@ async def update_proposal_status(
     proposal_id: UUID,
     body: UpdateProposalStatusRequest,
     db: DbDep,
-    _: StewardDep,
+    actor: StewardDep,
 ) -> dict[str, str]:
+    await policy.require_steward(db, actor)
+    await policy.require_child(db, actor, "observation_proposal", proposal_id, lock=False)
     row = (await db.execute(
-        text("SELECT id FROM bso.observation_proposal WHERE id = CAST(:id AS uuid)"),
+        text("SELECT id FROM bso.observation_proposal WHERE id = CAST(:id AS uuid) FOR UPDATE"),
         {"id": str(proposal_id)},
     )).fetchone()
     if row is None:

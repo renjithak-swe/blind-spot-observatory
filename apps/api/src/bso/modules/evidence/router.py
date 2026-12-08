@@ -19,7 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 from bso.modules.catalogue.providers import ProvidersConfig
 from bso.modules.catalogue.stac_adapter import (
@@ -120,8 +121,10 @@ async def register_evidence_endpoint(
     body: RegisterEvidenceRequest,
     db: DbDep,
     providers: ProvidersDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> RegisterEvidenceResponse:
+    # Authorize before any upstream provider call (M01-S3; admission order).
+    await policy.require_investigation(db, actor, investigation_id, "write")
     try:
         provider_cfg = providers.get(body.provider)
         provider_cfg.collection(body.collection)
@@ -171,7 +174,8 @@ async def register_evidence_endpoint(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/evidence/{evidence_id}", response_model=EvidenceDetail)
-async def get_evidence(evidence_id: UUID, db: DbDep) -> EvidenceDetail:
+async def get_evidence(evidence_id: UUID, db: DbDep, actor: OptionalActorDep) -> EvidenceDetail:
+    await policy.require_evidence(db, actor, evidence_id)
     row = await db.execute(
         text("""
             SELECT e.id, e.title, e.description, e.evidence_kind::text,
@@ -221,7 +225,8 @@ async def get_evidence(evidence_id: UUID, db: DbDep) -> EvidenceDetail:
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/evidence/{evidence_id}/versions", response_model=list[EvidenceVersionSummary])
-async def list_evidence_versions(evidence_id: UUID, db: DbDep) -> list[EvidenceVersionSummary]:
+async def list_evidence_versions(evidence_id: UUID, db: DbDep, actor: OptionalActorDep) -> list[EvidenceVersionSummary]:
+    await policy.require_evidence(db, actor, evidence_id)
     ev_check = await db.execute(
         text("SELECT id FROM bso.evidence WHERE id = CAST(:id AS uuid)"),
         {"id": str(evidence_id)},
@@ -254,7 +259,8 @@ async def list_evidence_versions(evidence_id: UUID, db: DbDep) -> list[EvidenceV
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/evidence-versions/{version_id}", response_model=EvidenceVersionDetail)
-async def get_evidence_version(version_id: UUID, db: DbDep) -> EvidenceVersionDetail:
+async def get_evidence_version(version_id: UUID, db: DbDep, actor: OptionalActorDep) -> EvidenceVersionDetail:
+    await policy.require_evidence_version(db, actor, version_id)
     ver = await db.execute(
         text("""
             SELECT ev.id, ev.evidence_id, ev.version_number,
@@ -305,7 +311,8 @@ async def get_evidence_version(version_id: UUID, db: DbDep) -> EvidenceVersionDe
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/evidence-versions/{version_id}/sensor-passport")
-async def get_sensor_passport(version_id: UUID, db: DbDep) -> dict[str, Any]:
+async def get_sensor_passport(version_id: UUID, db: DbDep, actor: OptionalActorDep) -> dict[str, Any]:
+    await policy.require_evidence_version(db, actor, version_id)
     row = await db.execute(
         text("""
             SELECT ev.id, ev.evidence_id, ev.version_number,

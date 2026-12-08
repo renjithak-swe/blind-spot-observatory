@@ -130,6 +130,29 @@ async def require_evidence_version_in(db: AsyncSession, version_id: UUID | str, 
         raise HTTPException(status_code=422, detail="evidence version is not part of this investigation")
 
 
+async def require_evidence_pair_writable(
+    db: AsyncSession, actor: Actor, first: UUID | str, second: UUID | str
+) -> None:
+    """Both evidence versions visible (404 otherwise) and registered together in one investigation
+    the actor may write (403 otherwise): provenance links between shared evidence need a context."""
+    await require_evidence_version(db, actor, first)
+    await require_evidence_version(db, actor, second)
+    ok = (await db.execute(
+        text("""SELECT 1 FROM bso.investigation i
+                JOIN bso.investigation_evidence a ON a.investigation_id = i.id
+                JOIN bso.evidence_version va ON va.evidence_id = a.evidence_id AND va.id = CAST(:v1 AS uuid)
+                JOIN bso.investigation_evidence b ON b.investigation_id = i.id
+                JOIN bso.evidence_version vb ON vb.evidence_id = b.evidence_id AND vb.id = CAST(:v2 AS uuid)
+                WHERE i.owner_actor_id = CAST(:p_actor AS uuid)
+                   OR EXISTS (SELECT 1 FROM bso.investigation_membership m WHERE m.investigation_id = i.id
+                              AND m.actor_id = CAST(:p_actor AS uuid) AND m.role = 'EDITOR' AND m.revoked_at IS NULL)
+                LIMIT 1"""),
+        {"v1": str(first), "v2": str(second), **params(actor)},
+    )).first()
+    if ok is None:
+        raise forbidden()
+
+
 Need = Literal["read", "write", "own"]
 
 
@@ -212,12 +235,15 @@ async def reviewer_role(db: AsyncSession, actor: Actor, investigation_id: UUID |
 # Tables whose rows belong to exactly one investigation via `investigation_id`.
 _CHILD_TABLES = frozenset({
     "annotation", "limitation", "claim", "comparison_assessment", "observation_proposal",
-    "processing_job", "processing_experiment", "investigation_question",
+    "processing_experiment", "investigation_question",
 })
 
 
 # Rows scoped through a parent row.
 _INDIRECT = {
+    "processing_job": """SELECT pe.investigation_id FROM bso.processing_job pj
+                         JOIN bso.processing_experiment pe ON pe.id = pj.experiment_id
+                         WHERE pj.id = CAST(:id AS uuid)""",
     "disagreement": """SELECT ca.investigation_id FROM bso.disagreement d
                        JOIN bso.comparison_assessment ca ON ca.id = d.comparison_assessment_id
                        WHERE d.id = CAST(:id AS uuid)""",

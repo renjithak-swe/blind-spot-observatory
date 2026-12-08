@@ -52,6 +52,11 @@ class TestProvenanceEndpoints:
                              " VALUES (CAST(:id AS uuid), :title, 'SOURCE_OBSERVATION', 'EMPIRICAL')"),
                         {"id": str(ev_id), "title": title},
                     )
+                    await s.execute(
+                        text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)"
+                             " VALUES (CAST(:inv AS uuid), CAST(:ev AS uuid))"),
+                        {"inv": str(inv_id), "ev": str(ev_id)},
+                    )
                 for acq_id in [acq1_id, acq2_id]:
                     await s.execute(
                         text("INSERT INTO bso.acquisition (id, source_properties)"
@@ -126,6 +131,10 @@ class TestProvenanceEndpoints:
                             text("DELETE FROM bso.acquisition WHERE id = CAST(:a AS uuid)"),
                             {"a": str(acq_id)},
                         )
+                    await s.execute(
+                        text("DELETE FROM bso.investigation_evidence WHERE investigation_id = CAST(:inv AS uuid)"),
+                        {"inv": str(inv_id)},
+                    )
                     for ev_id in [ev1_id, ev2_id]:
                         await s.execute(
                             text("DELETE FROM bso.evidence WHERE id = CAST(:e AS uuid)"),

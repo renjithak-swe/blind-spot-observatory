@@ -174,6 +174,8 @@ async def create_comparison_assessment(
 ) -> dict[str, Any]:
     await policy.require_investigation(db, actor, body.investigation_id, "write")
 
+    for inp in body.inputs:  # inputs must belong to this investigation
+        await policy.require_evidence_version_in(db, inp.evidence_version_id, body.investigation_id)
     for inp in body.inputs:
         ev = await db.execute(
             text("SELECT id FROM bso.evidence_version WHERE id = CAST(:id AS uuid)"),

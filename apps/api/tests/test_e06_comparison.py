@@ -67,6 +67,11 @@ class TestComparisonEndpoints:
                         {"id": str(ev_id)},
                     )
                     await s.execute(
+                        text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)"
+                             " VALUES (CAST(:inv AS uuid), CAST(:ev AS uuid))"),
+                        {"inv": str(inv_id), "ev": str(ev_id)},
+                    )
+                    await s.execute(
                         text("INSERT INTO bso.acquisition (id) VALUES (CAST(:id AS uuid))"),
                         {"id": str(acq_id)},
                     )
@@ -138,6 +143,10 @@ class TestComparisonEndpoints:
                             text("DELETE FROM bso.acquisition WHERE id = CAST(:id AS uuid)"),
                             {"id": str(acq_id)},
                         )
+                    await s.execute(
+                        text("DELETE FROM bso.investigation_evidence WHERE investigation_id = CAST(:inv AS uuid)"),
+                        {"inv": str(inv_id)},
+                    )
                     for ev_id in [ev_id_a, ev_id_b]:
                         await s.execute(
                             text("DELETE FROM bso.evidence WHERE id = CAST(:id AS uuid)"),
