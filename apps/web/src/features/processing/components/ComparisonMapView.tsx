@@ -6,6 +6,53 @@ import { annotationsApi } from "../../annotations/api";
 import { InvestigationMap, type RasterLayer, type AnnotationFeature, type MapView } from "../../../shared/map/InvestigationMap";
 import { experimentTileUrl } from "../../../shared/map/tileProtocol";
 import { Spinner } from "../../../shared/components/Spinner";
+import { apiFetch } from "../../../shared/api/client";
+import { limitationsApi } from "../../limitations/api";
+import { ManifestSummary } from "./ProcessingPanel";
+
+// Method, provenance and limitations of one layer, inside the comparison view (approval §7).
+function LayerDetails({ job }: { job: JobSummary }) {
+  const { data: manifest } = useQuery({
+    queryKey: ["manifest", job.experiment_id],
+    queryFn: () => processingApi.getManifest(job.experiment_id),
+  });
+  const version = job.product_version_id;
+  const { data: trace } = useQuery({
+    queryKey: ["provenance-version", version],
+    queryFn: () => apiFetch<{ derived_from: string[] }>(`/api/v1/provenance/evidence-version/${version}`),
+    enabled: !!version,
+  });
+  // Limitations recorded on the product itself and on the source scenes it was derived from.
+  const versions = [version, ...(trace?.derived_from ?? [])].filter((v): v is string => !!v);
+  const { data: limitations } = useQuery({
+    queryKey: ["layer-limitations", ...versions],
+    queryFn: async () => [...new Map((await Promise.all(versions.map((v) => limitationsApi.listForVersion(v))))
+      .flat().map((l) => [l.limitation_id, l])).values()],
+    enabled: versions.length > 0,
+  });
+  return (
+    <div style={{ margin: "4px 0 8px 24px", fontSize: 12, display: "grid", gap: 8 }}>
+      <section aria-label="Method details">
+        <div style={{ fontWeight: 600 }}>Method</div>
+        {manifest ? <ManifestSummary m={manifest.manifest} /> : <Spinner label="Loading method…" />}
+      </section>
+      <section aria-label="Provenance">
+        <div style={{ fontWeight: 600 }}>Provenance</div>
+        {!version ? <span>No evidence record: a {job.operation_name.replace(/_/g, " ")} is not evidence (inputs are in the method above).</span>
+          : !trace ? <Spinner label="Loading provenance…" />
+          : <span>Evidence version <code>{version.slice(0, 8)}</code>, derived from {trace.derived_from.length} version(s):{" "}
+              {trace.derived_from.map((d) => <code key={d} style={{ marginRight: 6 }}>{d.slice(0, 8)}</code>)}</span>}
+      </section>
+      <section aria-label="Limitations">
+        <div style={{ fontWeight: 600 }}>Limitations recorded</div>
+        {!version ? <span>None recorded for a view that is not evidence; see the Blind Spots tab.</span>
+          : !limitations ? <Spinner label="Loading limitations…" />
+          : limitations.length === 0 ? <span>None recorded on this product or its source scenes. That is not the same as none existing.</span>
+          : <ul style={{ margin: 0, paddingLeft: 18 }}>{limitations.map((l) => <li key={l.limitation_id}>{l.category}: {l.description}</li>)}</ul>}
+      </section>
+    </div>
+  );
+}
 
 // Tiles come only from the API (M02-S4): it checks access, picks the stored object and renders it
 // with fixed parameters. The browser never names a raster and never reaches the tiler.
@@ -27,6 +74,7 @@ function LayerRow({
   onLayer,
   side,
   onSide,
+  job,
 }: {
   experimentId: string;
   label: string;
@@ -37,7 +85,9 @@ function LayerRow({
   onLayer: (layer: RasterLayer | null) => void;
   side?: "left" | "right";
   onSide: (v: "left" | "right") => void;
+  job: JobSummary;
 }) {
+  const [open, setOpen] = useState(false);
   const { data: manifest, isLoading, error } = useQuery({
     queryKey: ["manifest", experimentId],
     queryFn: () => processingApi.getManifest(experimentId),
@@ -56,7 +106,8 @@ function LayerRow({
   }, [enabled, manifest, experimentId, label]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+    <div style={{ borderBottom: "1px solid var(--border)" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0" }}>
       <input type="checkbox" id={`layer-${experimentId}`} checked={enabled} onChange={onToggle} />
       <label htmlFor={`layer-${experimentId}`} style={{ fontSize: 13, flex: 1, cursor: "pointer" }}>
         {label}
@@ -86,11 +137,17 @@ function LayerRow({
           {Math.round(opacity * 100)}%
         </span>
       )}
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+              style={{ fontSize: 11, background: "none", border: "1px solid var(--border)", borderRadius: 4, padding: "2px 6px", cursor: "pointer" }}>
+        {open ? "Hide about" : "About"}
+      </button>
+    </div>
+    {open && <LayerDetails job={job} />}
     </div>
   );
 }
 
-export function ComparisonMapView({ investigationId }: { investigationId: string }) {
+export function ComparisonMapView({ investigationId, initialSplit = false }: { investigationId: string; initialSplit?: boolean }) {
   const { data: jobs, isLoading } = useQuery({
     queryKey: ["processing-jobs", investigationId],
     queryFn: () => processingApi.listJobs(investigationId),
@@ -135,7 +192,7 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
   }
 
   // Side by side: two synchronized maps, each layer assigned to one side (Many Eyes Lens).
-  const [split, setSplit] = useState(false);
+  const [split, setSplit] = useState(initialSplit);
   const [side, setSide] = useState<Record<string, "left" | "right">>({});
   const [view, setView] = useState<MapView | null>(null);
   const [inspected, setInspected] = useState<{ lng: number; lat: number; rows: Array<{ job: JobSummary; label: string; result: PointValue | null; error?: string }> } | null>(null);
@@ -193,6 +250,7 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
             onLayer={(layer) => updateLayer(job.job_id, layer)}
             side={split ? (side[job.job_id] ?? "left") : undefined}
             onSide={(v) => setSide((prev) => ({ ...prev, [job.job_id]: v }))}
+            job={job}
           />
         ))}
 

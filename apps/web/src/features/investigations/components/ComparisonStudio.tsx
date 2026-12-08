@@ -7,10 +7,10 @@
  * - Mixed Optical+Radar triggers an explicit measurement-type warning.
  * - Temporal gap flagged when 2+ sources are selected.
  * - Difference view requires a completed processing job via ComparisonMapView.
- * - Split-screen labels sources by name, never claims they are equivalent.
+ * - Split shows real processed layers side by side (ComparisonMapView); a base map is never labelled as an observation.
  */
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
@@ -110,121 +110,6 @@ function SourceBadge({ type }: { type: SourceType }) {
 }
 
 // ─── Single map ───────────────────────────────────────────────────────────────
-function SingleMap({
-  aoi,
-  label,
-  syncRef,
-  onMoveEnd,
-}: {
-  aoi: string | null;
-  label?: string;
-  syncRef?: React.MutableRefObject<maplibregl.Map | null>;
-  onMoveEnd?: (center: maplibregl.LngLat, zoom: number) => void;
-}) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: SATELLITE_STYLE,
-      center: [78.5, 22.0],
-      zoom: 4,
-    });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    map.on("load", () => {
-      if (aoi) applyAoi(map, aoi);
-    });
-    if (onMoveEnd) {
-      map.on("moveend", () => onMoveEnd(map.getCenter(), map.getZoom()));
-    }
-    if (syncRef) syncRef.current = map;
-    mapRef.current = map;
-    return () => { map.remove(); mapRef.current = null; if (syncRef) syncRef.current = null; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return (
-    <div style={{ position: "relative", flex: 1, overflow: "hidden" }}>
-      <div ref={containerRef} style={{ width: "100%", height: "100%" }} />
-      {label && (
-        <div style={{
-          position: "absolute", top: 12, left: 12, zIndex: 5,
-          background: "rgba(26,58,44,0.88)", color: "#F5F0E8",
-          padding: "5px 12px", borderRadius: 6, fontSize: 11, fontWeight: 600,
-          backdropFilter: "blur(4px)",
-        }}>
-          {label}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Split map (two synced MapLibre canvases) ─────────────────────────────────
-function SplitMapArea({
-  aoi,
-  sourceA,
-  sourceB,
-}: {
-  aoi: string | null;
-  sourceA: EvidenceSummary | undefined;
-  sourceB: EvidenceSummary | undefined;
-}) {
-  const mapARef = useRef<maplibregl.Map | null>(null);
-  const mapBRef = useRef<maplibregl.Map | null>(null);
-  const syncingRef = useRef(false);
-
-  const syncA = useCallback((center: maplibregl.LngLat, zoom: number) => {
-    if (syncingRef.current || !mapBRef.current) return;
-    syncingRef.current = true;
-    mapBRef.current.easeTo({ center, zoom, duration: 0 });
-    syncingRef.current = false;
-  }, []);
-
-  const syncB = useCallback((center: maplibregl.LngLat, zoom: number) => {
-    if (syncingRef.current || !mapARef.current) return;
-    syncingRef.current = true;
-    mapARef.current.easeTo({ center, zoom, duration: 0 });
-    syncingRef.current = false;
-  }, []);
-
-  const labelA = sourceA ? sourceA.title.split(/[—–]/)[0].trim().slice(0, 32) : "Source A";
-  const labelB = sourceB ? sourceB.title.split(/[—–]/)[0].trim().slice(0, 32) : "Source B";
-
-  const typeA = sourceA ? inferSourceType(sourceA.evidence_kind, sourceA.title) : null;
-  const typeB = sourceB ? inferSourceType(sourceB.evidence_kind, sourceB.title) : null;
-  const isMixed = typeA && typeB && typeA.label !== typeB.label;
-
-  return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      {isMixed && (
-        <div style={{ padding: "7px 16px", background: "#FEF3C7", borderBottom: "1px solid #FCD34D", fontSize: 11, color: "#92400E", display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-          <span>⚠</span>
-          <span><strong>{typeA.label}</strong> and <strong>{typeB.label}</strong> measure different physical properties — this is a visual juxtaposition, not a scientific equivalence. Acquisition dates may also differ.</span>
-        </div>
-      )}
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        <SingleMap aoi={aoi} label={labelA} syncRef={mapARef} onMoveEnd={syncA} />
-        {/* Divider */}
-        <div style={{ width: 3, background: "#1A3A2C", flexShrink: 0, position: "relative" }}>
-          <div style={{
-            position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)",
-            width: 24, height: 24, borderRadius: "50%", background: "#1A3A2C",
-            border: "2px solid #F5F0E8", display: "flex", alignItems: "center", justifyContent: "center",
-          }}>
-            <svg width={10} height={10} viewBox="0 0 10 10" fill="#F5F0E8">
-              <path d="M2 5h6M5 2v6" strokeWidth={1.5} stroke="#F5F0E8" strokeLinecap="round" />
-            </svg>
-          </div>
-        </div>
-        <SingleMap aoi={aoi} label={labelB} syncRef={mapBRef} onMoveEnd={syncB} />
-      </div>
-    </div>
-  );
-}
-
 // ─── Single satellite map (default view) ─────────────────────────────────────
 function SingleSatMap({ aoi }: { aoi: string | null }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -306,7 +191,6 @@ export function ComparisonStudio({
   const hasMixedTypes = sourceTypes.size > 1;
   const aoiGeojson = aoi?.geometry_geojson ?? null;
 
-  const [sourceA, sourceB] = selectedEvidence;
 
   return (
     // position:fixed; left:240px covers exactly the main-content area regardless of scroll
@@ -490,25 +374,11 @@ export function ComparisonStudio({
           )}
 
           {viewMode === "split" && (
-            <>
-              {selectedEvidence.length < 2 ? (
-                <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 12, background: "#0A1A10" }}>
-                  <svg width={48} height={48} viewBox="0 0 48 48" fill="none">
-                    <rect x={4} y={8} width={18} height={32} rx={2} stroke="#7A9E82" strokeWidth={1.5} />
-                    <rect x={26} y={8} width={18} height={32} rx={2} stroke="#4A6B55" strokeWidth={1.5} strokeDasharray="4 2" />
-                    <line x1={24} y1={8} x2={24} y2={40} stroke="#7A9E82" strokeWidth={1} strokeDasharray="3 2" />
-                  </svg>
-                  <p style={{ color: "#7A9E82", fontSize: 13, margin: 0, textAlign: "center", maxWidth: 240, lineHeight: 1.5 }}>
-                    Select two sources from the left panel to compare them side by side.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <SplitMapArea aoi={aoiGeojson} sourceA={sourceA} sourceB={sourceB} />
-                  {evidence && evidence.length > 0 && <ObservationTimeline evidence={evidence} />}
-                </>
-              )}
-            </>
+            // Real layers only: each pane shows processed results or the provider's own preview,
+            // never a base map labelled as an observation (batch §6 imagery rule).
+            <div style={{ flex: 1, overflow: "auto", padding: 12 }}>
+              <ComparisonMapView investigationId={investigationId} initialSplit />
+            </div>
           )}
 
           {viewMode === "ndvi" && (

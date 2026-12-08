@@ -19,6 +19,7 @@ AOI windows, a few MB, instead of ~480 MB of whole bands).
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import subprocess
 import sys
@@ -232,6 +233,7 @@ def real_chain() -> dict[str, str]:
     check("tile is private, no-store", t.headers.get("cache-control") == "private, no-store")
     check("guest tile -> 404", c.get(path).status_code == 404)
     check("other account tile -> 404", c.get(path, headers=other).status_code == 404)
+    point_inspection(c, owner, other, exp_id, uri)
     stale_sweep(uri, sha)
     panning_burst(c, owner, exp_id)
     source_preview(c, owner, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
@@ -337,6 +339,45 @@ def replay_check(c: httpx.Client, owner: dict[str, str], exp_id: str, label: str
     check(f"replay {label}: reproduced within tolerance", status == "SUCCEEDED" and rep.get("reproduced") is True,
           f"{status} in {took:.0f}s {body.get('error_code') or ''} max |diff| {rep.get('max_abs_difference')} over "
           f"{rep.get('compared_pixels')} px, stats equal {rep.get('statistics_equal')}, pinned {rep.get('inputs_pinned')}")
+
+
+_FIND_POINTS = """
+import json, sys, numpy as np, rasterio
+from rasterio.warp import transform
+with rasterio.open(sys.argv[1]) as d:
+    a, t = d.read(1), d.transform
+    inner = lambda m: [(r, c) for r, c in np.argwhere(m) if 2 < r < a.shape[0] - 3 and 2 < c < a.shape[1] - 3]
+    out = {}
+    for kind, m in (("valid", np.isfinite(a)), ("masked", np.isnan(a))):
+        cells = inner(m)
+        if cells:
+            r, c = cells[len(cells) // 2]
+            x, y = t * (c + 0.5, r + 0.5)
+            lon, lat = transform(d.crs, "EPSG:4326", [x], [y])
+            out[kind] = [lon[0], lat[0], float(a[r, c]) if kind == "valid" else None]
+    print(json.dumps(out))
+"""
+
+
+def point_inspection(c: httpx.Client, owner: dict[str, str], other: dict[str, str], exp_id: str, uri: str) -> None:
+    """M05-S5 pixel inspection against the real tiler: a valid pixel gives its stored value, a masked
+    pixel inside the raster gives null (never 0, invariant 1); hidden from other accounts."""
+    r = compose("exec", "-T", "tiler", "python", "-c", _FIND_POINTS, uri, check_rc=False)
+    pts = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+    check("point inspection: found a valid and a masked pixel inside the product", {"valid", "masked"} <= pts.keys(),
+          r.stderr[-200:] or str(pts))
+    for kind, (lon, lat, want) in pts.items():
+        a = c.get(f"/api/v1/processing-experiments/{exp_id}/point/{lon:.7f}/{lat:.7f}", headers=owner)
+        got = a.json() if a.status_code == 200 else {}
+        ok = got.get("inside_raster") is True and (
+            got.get("value") is None if kind == "masked"
+            else got.get("value") is not None and abs(got["value"] - want) < 1e-6)
+        check(f"point inspection: {kind} pixel -> {'null, not 0' if kind == 'masked' else 'the stored value'}", ok,
+              f"{a.status_code} {got} (raster {want})")
+    if pts:
+        lon, lat, _ = pts["valid"] if "valid" in pts else next(iter(pts.values()))
+        hidden = c.get(f"/api/v1/processing-experiments/{exp_id}/point/{lon:.7f}/{lat:.7f}", headers=other)
+        check("point inspection hidden from another account", hidden.status_code == 404, str(hidden.status_code))
 
 
 def stale_sweep(published_uri: str, published_sha: str) -> None:

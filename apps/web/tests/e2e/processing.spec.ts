@@ -78,3 +78,26 @@ for (const [allowed, reasons] of [[true, []], [false, ["computed on different gr
       inputs: [{ evidence_version_id: job(1).product_version_id }, { evidence_version_id: job(2).product_version_id }] });
   });
 }
+
+// Invariant 1 in the UI: a masked pixel reads "no valid value … not 0", never a number.
+test("Pixel inspection: a masked pixel is shown as no valid value, not 0", async ({ page }) => {
+  await mockApp(page, {
+    ...popupApi("x"),
+    [`GET /api/v1/investigations/${INV_ID}`]: { ...investigation, aoi: AOI },
+    [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [job(1)],
+    [`GET /api/v1/processing-experiments/${job(1).experiment_id}/manifest`]: { manifest_id: "m", checksum: "c", published_at: "2026-12-09",
+      manifest: { operation: { name: "sentinel2_ndvi", version: "2.0.0" }, inputs: [], produced_at: "2026-12-09",
+                  output: { s3_uri: "s3://bso-products/x", sha256: "ab", crs: "EPSG:32643", shape: [1, 1] } } },
+  });
+  await page.route("**/tiles/**", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/point/**", (route) => route.fulfill({ json: { lon: 77.66, lat: 12.93, inside_raster: true, value: null } }));
+  await page.goto(`/investigations/${INV_ID}`);
+  await page.getByRole("button", { name: /^Map/ }).click();
+  await page.getByLabel(/^NDVI · NDVI 1/).check();
+  await expect(page.getByText("Click the map to read")).toBeVisible();
+  const map = page.locator(".map-container").first();
+  await map.scrollIntoViewIfNeeded();
+  const box = (await map.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);  // over the fixture's annotation, too
+  await expect(page.locator("table").filter({ hasText: "Values at" })).toContainText("no valid value: excluded by the mask or outside the area, not 0");
+});

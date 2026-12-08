@@ -6,13 +6,13 @@ import { fetchTileWithRetry } from "../../src/shared/map/tileRetry.ts";
 const reply = (status: number, body = "png") =>
   new Response(status === 204 ? null : body, { status, headers: { "Retry-After": "0" } });
 
-test("a shed tile (503) is retried until it arrives", async () => {
-  const answers = [503, 503, 200];
+test("a shed (503) or rate-limited (429) tile is retried until it arrives", async () => {
+  const answers = [503, 429, 200];
   const seen: number[] = [];
   const fake = (async () => { const s = answers.shift()!; seen.push(s); return reply(s); }) as typeof fetch;
   const buf = await fetchTileWithRetry("u", new AbortController().signal, fake);
   assert.equal(new TextDecoder().decode(buf), "png");
-  assert.deepEqual(seen, [503, 503, 200]);
+  assert.deepEqual(seen, [503, 429, 200]);
 });
 
 test("gives up after four tries, and never retries other errors", async () => {

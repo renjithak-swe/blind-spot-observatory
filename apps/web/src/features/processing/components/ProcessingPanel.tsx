@@ -355,7 +355,7 @@ export function ProcessingPanel({ investigationId }: { investigationId: string }
 const km2 = (m2?: number) => (m2 === undefined ? "unknown" : m2 < 10_000 ? `${Math.round(m2)} m²` : `${(m2 / 1e6).toFixed(3)} km²`);
 const n3 = (v?: number | null) => (v === undefined || v === null ? "none" : v.toFixed(3));
 
-function ManifestSummary({ m }: { m: Manifest }) {
+export function ManifestSummary({ m }: { m: Manifest }) {
   const st = m.method?.statistics;
   const rp = m.method?.replay;
   return (

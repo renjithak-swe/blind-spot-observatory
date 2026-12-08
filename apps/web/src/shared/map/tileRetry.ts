@@ -15,8 +15,9 @@ export async function fetchTileWithRetry(url: string, signal: AbortSignal,
     const r = await fetcher(url, { signal, credentials: "same-origin" });
     if (r.status === 204) return EMPTY_PNG;
     if (r.ok) return r.arrayBuffer();
-    if (r.status !== 503 || attempt >= MAX_TRIES) throw new Error(`tile ${r.status}`);
-    const after = Number(r.headers.get("Retry-After")) || 1;
+    // 503: tiler busy (concurrency shed); 429: tile rate limit. Both carry Retry-After.
+    if ((r.status !== 503 && r.status !== 429) || attempt >= MAX_TRIES) throw new Error(`tile ${r.status}`);
+    const after = Math.min(Number(r.headers.get("Retry-After")) || 1, 15);
     await sleep(after * 1000 * attempt + Math.random() * 250, signal);  // spread the retries
   }
 }

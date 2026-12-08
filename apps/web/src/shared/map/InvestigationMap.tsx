@@ -28,7 +28,7 @@ interface Props {
   annotations?: AnnotationFeature[];
   interactive?: boolean;
   height?: number;
-  /** A click on the map that did not hit an annotation (pixel inspection). */
+  /** Any click on the map (pixel inspection); an annotation under it still opens its popup. */
   onMapClick?: (lngLat: { lng: number; lat: number }) => void;
   /** Synchronized views: the shared camera, and the callback when the user moves this map. */
   view?: MapView | null;
@@ -236,7 +236,8 @@ export function InvestigationMap({
       map.getLayer("annotations-fill") ? map.queryRenderedFeatures(point, { layers: ["annotations-fill"] })[0] : undefined;
     map.on("click", (e) => {
       const props = annotationAt(e.point)?.properties;
-      if (!props) { clickRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat }); return; }
+      clickRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });  // inspection also under an annotation
+      if (!props) return;
       new maplibregl.Popup()
         .setLngLat(e.lngLat)
         .setDOMContent(annotationPopupContent(props))
