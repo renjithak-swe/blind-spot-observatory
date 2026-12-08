@@ -124,6 +124,12 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
   const [ev2, setEv2] = useState("");
   const [ev2Version, setEv2Version] = useState("");
 
+  const { data: investigation } = useQuery({
+    queryKey: ["investigation", investigationId],
+    queryFn: () => investigationsApi.get(investigationId),
+  });
+  const aoi = investigation?.aoi ?? null;
+
   const { data: versions1 } = useQuery({
     queryKey: ["evidence-versions", ev1],
     queryFn: () => evidenceApi.versions(ev1),
@@ -143,6 +149,7 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
         operation_name: "sentinel2_ndvi",
         operation_version: "1.0.0",
         parameters: {},
+        aoi_version_id: aoi!.id,
         inputs: [
           { evidence_version_id: ev1Version, input_role: "NIR_RED", input_order: 0 },
           { evidence_version_id: ev2Version, input_role: "NIR_RED", input_order: 1 },
@@ -156,7 +163,7 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
     },
   });
 
-  const canSubmit = name.trim() && ev1Version && ev2Version && ev1Version !== ev2Version;
+  const canSubmit = name.trim() && ev1Version && ev2Version && ev1Version !== ev2Version && aoi;
 
   return (
     <form
@@ -201,6 +208,11 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
         <div style={{ marginBottom: 6, fontWeight: 600, color: "var(--text-primary)" }}>What will run</div>
         <div style={{ lineHeight: 1.6 }}>
           Operation: <code>sentinel2_ndvi v1.0.0</code><br />
+          Analysis area: {aoi ? (
+            <span style={{ color: "var(--text-primary)" }}>investigation area, version {aoi.version_number}</span>
+          ) : (
+            <span style={{ color: "#92400E" }}>none set. Set a small investigation area first; the server checks its size.</span>
+          )}<br />
           Algorithm: per-pixel NDVI = (B8 − B4) / (B8 + B4) for each input, then computes the signed difference.<br />
           Inputs: {ev1Version && ev2Version ? (
             <span style={{ color: "var(--text-primary)" }}>2 evidence versions selected</span>

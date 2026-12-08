@@ -132,6 +132,9 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / working tree = F-11 commit | `make test` ; `make ratchet` | 0 ; 0 | 381 API + 62 worker passed; ruff 45 / mypy 55 | — |
 | 2026-12-08 / M03-S1a commit | `make test` ; `make ratchet` ; `npm run typecheck` ; `npm run build` ; `npx playwright test` | 0 ; 0 ; 0 ; 0 ; 0 | 393 API (12 new broker tests) + 62 worker; ratchet ok; 22 e2e (new: broker on Enter only, attribution, `/map` URL without geometry, no external geocoder host); bundle has no nominatim URL | — |
 | 2026-12-08 / M03-S1a commit | real broker call on dev stack (`POST /api/v1/places/search` "Bellandur Lake", then repeat) | — | 1 whitelisted OSM result with attribution; repeat answered from the cache | — |
+| 2026-12-08 / M03-S1b commit | `make test` ; `make ratchet` ; `npm run typecheck` ; `npm run build` ; `npx playwright test` | 0 ; 0 ; 0 ; 0 ; 0 | 403 API (10 new AOI/T01 tests) + 62 worker; ratchet ok; 23 e2e (new: superseded discovery aborted, late answer not shown, server area check shown) | — |
+| 2026-12-08 / M03-S1b commit | mutation: Explore discovery without the abort signal | 1 (expected) | stale.spec: expected 1 aborted request, received 0 | — |
+| 2026-12-08 / M03-S1b commit | live `POST /api/v1/aoi/validate` on dev stack, clockwise city box | — | 750.2 km², returned counter-clockwise; discovery eligible, sentinel2_ndvi not (max 25) | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 

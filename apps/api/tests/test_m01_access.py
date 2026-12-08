@@ -25,6 +25,9 @@ from tests.auth_helpers import db
 
 pytestmark = pytest.mark.integration
 
+SMALL_AOI = {"type": "Polygon", "coordinates": [[[77.601, 12.901], [77.609, 12.901], [77.609, 12.909],
+                                                 [77.601, 12.909], [77.601, 12.901]]]}  # ~0.8 km², M03-S1 analysis area
+
 INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/health"): "public",
     ("POST", "/api/v1/auth/token"): "public",
@@ -36,7 +39,8 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/auth/dev-session"): "public",
     ("GET", "/api/v1/discovery/providers"): "public",
     ("POST", "/api/v1/discovery/search"): "public",
-    ("POST", "/api/v1/places/search"): "public",  # M03-S1 broker; peer rate limit + global pacing
+    ("POST", "/api/v1/places/search"): "public",
+    ("POST", "/api/v1/aoi/validate"): "public",  # M03-S1: stateless check, nothing stored  # M03-S1 broker; peer rate limit + global pacing
     ("GET", "/api/v1/investigations"): "visible",
     ("POST", "/api/v1/investigations"): "authenticated",
     ("GET", "/api/v1/investigations/{investigation_id}"): "visible",
@@ -176,9 +180,11 @@ async def scene() -> Any:
         r = await a.post(f"/api/v1/comparison-assessments/{ids['ca']}/disagreements", {"disagreement_type": "SENSOR_DISAGREEMENT"})
         assert r.status_code == 201, r.text
         ids["dis"] = r.json()["disagreement_id"]
+        r = await a.post(f"/api/v1/investigations/{inv}/aoi", {"name": "analysis", "geojson": SMALL_AOI})
+        assert r.status_code == 201, r.text
         r = await a.post("/api/v1/processing-experiments", {
             "investigation_id": inv, "name": "ndvi", "operation_name": "sentinel2_ndvi", "operation_version": "1.0.0",
-            "inputs": [{"evidence_version_id": str(ver), "input_role": "source"}]})
+            "aoi_version_id": r.json()["aoi_id"], "inputs": [{"evidence_version_id": str(ver), "input_role": "source"}]})
         assert r.status_code == 201, r.text
         ids["exp"] = r.json()["experiment_id"]
         r = await a.c.post(f"/api/v1/processing-experiments/{ids['exp']}/jobs", headers={**a.h, "Idempotency-Key": uuid4().hex})
@@ -396,9 +402,11 @@ async def test_shared_evidence_versions_are_scoped_per_investigation(monkeypatch
         # Bob cannot pull Alice's version into his own work.
         claim = (await b.post(f"/api/v1/investigations/{binv}/claims", {"statement": "x", "epistemic_class": "INFERRED"})).json()["claim_id"]
         assert (await b.post(f"/api/v1/claims/{claim}/evidence", {"evidence_version_id": av, "relationship_type": "SUPPORTS"})).status_code == 422
+        baoi = (await b.post(f"/api/v1/investigations/{binv}/aoi", {"name": "b", "geojson": SMALL_AOI})).json()["aoi_id"]
         r = await b.post("/api/v1/processing-experiments", {"investigation_id": binv, "name": "x", "operation_name": "sentinel2_ndvi",
-                                                            "operation_version": "1.0.0", "inputs": [{"evidence_version_id": av, "input_role": "source"}]})
-        assert r.status_code == 422
+                                                            "operation_version": "1.0.0", "aoi_version_id": baoi,
+                                                            "inputs": [{"evidence_version_id": av, "input_role": "source"}]})
+        assert r.status_code == 422 and "analysis area" not in r.text, r.text  # refused for the foreign version
         r = await b.post("/api/v1/provenance/derived-from", {"derived_evidence_version_id": bv, "source_evidence_version_id": av,
                                                              "derivation_method": "x"})
         assert r.status_code == 404

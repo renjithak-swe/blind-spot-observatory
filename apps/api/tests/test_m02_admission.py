@@ -71,7 +71,7 @@ def test_vertex_limit_is_checked_before_parsing(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_admissible_aoi_and_polygonal_rule() -> None:
-    assert admission.validate_aoi(SQUARE) is SQUARE  # ~120 km², geodesic
+    assert admission.validate_aoi(SQUARE) == SQUARE  # ~120 km², geodesic
     with pytest.raises(ValueError):
         admission.validate_aoi({"type": "Point", "coordinates": [77.6, 12.9]}, polygonal=True)
 
@@ -210,12 +210,21 @@ async def _investigation_with_version(api: Any, footprint_wkt: str | None) -> tu
                         {"i": inv, "e": ev})
         await s.execute(text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id) VALUES (CAST(:i AS uuid), :v)"),
                         {"i": inv, "v": ver})
+    r = await api.post(f"/api/v1/investigations/{inv}/aoi", {"name": "analysis", "geojson": SMALL_AOI})
+    assert r.status_code == 201, r.text
+    AOI_OF[inv] = r.json()["aoi_id"]
     return inv, str(ver)
 
 
-def _experiment(inv: str, ver: str, aoi: str | None = None) -> dict[str, Any]:
+# M03-S1: NDVI needs an analysis area; helper investigations get a small one (inside SMALL_FOOTPRINT).
+SMALL_AOI = {"type": "Polygon", "coordinates": [[[77.601, 12.901], [77.609, 12.901], [77.609, 12.909],
+                                                 [77.601, 12.909], [77.601, 12.901]]]}  # ~0.8 km²
+AOI_OF: dict[str, str] = {}
+
+
+def _experiment(inv: str, ver: str) -> dict[str, Any]:
     return {"investigation_id": inv, "name": "ndvi", "operation_name": "sentinel2_ndvi", "operation_version": "1.0.0",
-            "inputs": [{"evidence_version_id": ver, "input_role": "source"}], "aoi_version_id": aoi}
+            "inputs": [{"evidence_version_id": ver, "input_role": "source"}], "aoi_version_id": AOI_OF[inv]}
 
 
 SMALL_FOOTPRINT = "POLYGON((77.6 12.9, 77.61 12.9, 77.61 12.91, 77.6 12.91, 77.6 12.9))"  # ~1.2 km²
@@ -233,10 +242,11 @@ async def _experiment_count(inv: str) -> int:
 async def test_pixel_budget_unknown_footprint_is_a_full_scene(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_m01_access import _login
     monkeypatch.setattr(settings, "max_job_pixels", 100_000_000.0)  # below one full scene (121 M)
+    monkeypatch.setattr(settings, "analysis_max_km2", {})  # the infrastructure limit alone, no method limit
     async with client() as c:
         a = await _login(c, f"px-{id(c)}")
         inv, ver = await _investigation_with_version(a, None)
-        r = await a.post("/api/v1/processing-experiments", _experiment(inv, ver))
+        r = await a.post("/api/v1/processing-experiments", {**_experiment(inv, ver), "aoi_version_id": None})
         assert r.status_code == 422 and "pixel" in r.json()["detail"], r.text
         assert await _experiment_count(inv) == 0  # rejected before any insert
         inv2, ver2 = await _investigation_with_version(a, SMALL_FOOTPRINT)

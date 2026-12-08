@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import math
 import time
 from collections.abc import AsyncIterator, Callable
@@ -107,10 +108,20 @@ def _positions(node: Any, depth: int, budget: list[int]) -> None:
         _positions(child, depth - 1, budget)
 
 
-def validate_aoi(geojson: Any, *, polygonal: bool = False) -> dict[str, Any]:
-    """Return the GeoJSON geometry if it is admissible, else raise ValueError (a 422 in models).
+@dataclass(frozen=True)
+class AoiFacts:
+    canonical: dict[str, Any]  # the one stored and compared form (see aoi_facts)
+    area_km2: float  # geodesic, WGS84
+    bbox: tuple[float, float, float, float]  # west, south, east, north
+
+
+def aoi_facts(geojson: Any, *, polygonal: bool = False) -> AoiFacts:
+    """Validate an AOI and return its canonical form, geodesic area and bbox, else ValueError.
 
     Checks run cheapest first, so an oversized or malformed payload never reaches shapely.
+    Canonical form (M03-S1): consecutive repeated positions removed and polygon rings in RFC 7946
+    orientation (exterior counter-clockwise, holes clockwise), so a map drawing, typed
+    coordinates and a bbox describing the same area store the same geometry.
     Area is geodesic on WGS84 (never square degrees). A polygon crossing the antimeridian is
     read the long way round and overestimated, which errs towards refusing.
     """
@@ -124,23 +135,33 @@ def validate_aoi(geojson: Any, *, polygonal: bool = False) -> dict[str, Any]:
         raise ValueError(f"aoi type must be one of {sorted(allowed)}")
     _positions(geojson.get("coordinates"), _DEPTH[kind], [settings.max_aoi_vertices])
 
-    from shapely.geometry import shape  # parse only after the raw structure is bounded
+    import shapely  # parse only after the raw structure is bounded
+    from shapely.geometry import MultiPolygon, mapping, shape
+    from shapely.geometry.polygon import orient
 
     try:
-        geom = shape(geojson)
-    except (ValueError, TypeError, AttributeError, IndexError) as exc:
+        geom = shapely.remove_repeated_points(shape(geojson))
+    except (ValueError, TypeError, AttributeError, IndexError, shapely.errors.GEOSException) as exc:
         raise ValueError(f"aoi is not a valid GeoJSON geometry: {exc}") from exc
     if geom.is_empty or not geom.is_valid:
         raise ValueError("aoi geometry is empty or invalid (for example self-intersecting)")
-    # Per part, normalised orientation: a signed sum lets opposite windings cancel to 0 km².
-    from shapely.geometry.polygon import orient
-
+    if geom.geom_type == "Polygon":
+        geom = orient(geom, 1.0)
+    elif geom.geom_type == "MultiPolygon":
+        geom = MultiPolygon([orient(p, 1.0) for p in geom.geoms])
+    # Per part: a signed sum would let opposite windings cancel to 0 km².
     parts = getattr(geom, "geoms", [geom])
-    area_km2 = sum(abs(_GEOD.geometry_area_perimeter(orient(p) if p.geom_type == "Polygon" else p)[0])
-                   for p in parts) / 1e6
+    area_km2 = sum(abs(_GEOD.geometry_area_perimeter(p)[0]) for p in parts) / 1e6
     if not math.isfinite(area_km2) or area_km2 > settings.max_aoi_km2:
         raise ValueError(f"aoi area {area_km2:,.0f} km² exceeds the {settings.max_aoi_km2:,.0f} km² limit")
-    return geojson
+    canonical = json.loads(json.dumps(mapping(geom)))  # tuples -> lists, as GeoJSON
+    w, s_, e, n = geom.bounds
+    return AoiFacts(canonical, area_km2, (w, s_, e, n))
+
+
+def validate_aoi(geojson: Any, *, polygonal: bool = False) -> dict[str, Any]:
+    """The canonical AOI geometry if admissible, else ValueError (a 422 in models)."""
+    return aoi_facts(geojson, polygonal=polygonal).canonical
 
 
 # ---------------------------------------------------------------------------

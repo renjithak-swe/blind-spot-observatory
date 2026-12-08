@@ -78,6 +78,7 @@ class TestProcessingEndpoints:
         ev_id = uuid4()
         acq_id = uuid4()
         ver_id = uuid4()
+        aoi_id = uuid4()
 
         # Commit seed data so the TestClient's connection can see it
         async with factory() as session:
@@ -107,6 +108,12 @@ class TestProcessingEndpoints:
                             VALUES (CAST(:id AS uuid), CAST(:ev_id AS uuid), 1, CAST(:acq_id AS uuid))"""),
                     {"id": str(ver_id), "ev_id": str(ev_id), "acq_id": str(acq_id)},
                 )
+                await session.execute(  # M03-S1: NDVI needs an analysis area (~0.8 km²)
+                    text("""INSERT INTO bso.area_of_interest (id, investigation_id, version_number, name, geometry)
+                            VALUES (CAST(:id AS uuid), CAST(:inv AS uuid), 1, 'analysis', ST_Multi(ST_GeomFromText(
+                            'POLYGON((77.601 12.901, 77.609 12.901, 77.609 12.909, 77.601 12.909, 77.601 12.901))', 4326)))"""),
+                    {"id": str(aoi_id), "inv": str(inv_id)},
+                )
 
         async with factory() as _s:  # noqa: SIM117 (CLAUDE.md session pattern)
             async with _s.begin():
@@ -120,7 +127,7 @@ class TestProcessingEndpoints:
                 )
 
         try:
-            yield {"investigation_id": inv_id, "evidence_version_id": ver_id}
+            yield {"investigation_id": inv_id, "evidence_version_id": ver_id, "aoi_id": aoi_id}
         finally:
             # Clean up in FK-safe reverse order; handle any experiments/jobs created by the test
             async with factory() as session:
@@ -143,6 +150,10 @@ class TestProcessingEndpoints:
                     )
                     await session.execute(
                         text("DELETE FROM bso.processing_experiment WHERE investigation_id = CAST(:inv_id AS uuid)"),
+                        {"inv_id": str(inv_id)},
+                    )
+                    await session.execute(
+                        text("DELETE FROM bso.area_of_interest WHERE investigation_id = CAST(:inv_id AS uuid)"),
                         {"inv_id": str(inv_id)},
                     )
                     await session.execute(
@@ -198,12 +209,14 @@ class TestProcessingEndpoints:
     async def test_create_experiment_and_queue_job(self, seeded_ids):
         inv_id = seeded_ids["investigation_id"]
         ver_id = seeded_ids["evidence_version_id"]
+        aoi_id = seeded_ids["aoi_id"]
 
         # Create experiment
         resp = self.client.post(
             "/api/v1/processing-experiments",
             json={
                 "investigation_id": str(inv_id),
+                "aoi_version_id": str(aoi_id),
                 "name": "NDVI test",
                 "operation_name": "sentinel2_ndvi",
                 "operation_version": "1.0.0",
@@ -242,12 +255,14 @@ class TestProcessingEndpoints:
     async def test_queue_job_missing_idempotency_key_returns_422(self, seeded_ids):
         inv_id = seeded_ids["investigation_id"]
         ver_id = seeded_ids["evidence_version_id"]
+        aoi_id = seeded_ids["aoi_id"]
 
         # Create experiment first
         resp = self.client.post(
             "/api/v1/processing-experiments",
             json={
                 "investigation_id": str(inv_id),
+                "aoi_version_id": str(aoi_id),
                 "name": "test",
                 "operation_name": "sentinel2_ndvi",
                 "operation_version": "1.0.0",

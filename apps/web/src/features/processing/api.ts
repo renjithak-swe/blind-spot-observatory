@@ -33,6 +33,7 @@ export interface CreateExperimentRequest {
   operation_name: string;
   operation_version: string;
   parameters: Record<string, unknown>;
+  aoi_version_id: string;  // analysis area; NDVI accepts at most the server's method limit (M03-S1)
   inputs: Array<{ evidence_version_id: string; input_role: string; input_order: number }>;
 }
 

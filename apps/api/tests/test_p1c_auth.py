@@ -151,7 +151,8 @@ class TestAuthEndpoints:
         # Sign-in endpoints (no actor yet) and logout (acts on the caller's own cookie only).
         exempted = {"/api/v1/auth/token", "/api/v1/auth/dev-session", "/api/v1/auth/logout",
                     "/api/v1/discovery/search",
-                    "/api/v1/places/search"}  # M03-S1: read-only place lookup, rate limited
+                    "/api/v1/places/search",
+                    "/api/v1/aoi/validate"}  # M03-S1: read-only place lookup, rate limited
         failures: list[str] = []
         checked = 0
 

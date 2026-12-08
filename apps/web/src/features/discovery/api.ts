@@ -66,11 +66,12 @@ export function bboxToPolygon(w: number, s: number, e: number, n: number) {
 }
 
 export const discoveryApi = {
-  search(req: DiscoverySearchRequest): Promise<DiscoverySearchResponse> {
+  search(req: DiscoverySearchRequest, signal?: AbortSignal): Promise<DiscoverySearchResponse> {
     return apiFetch("/api/v1/discovery/search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),
+      signal,
     });
   },
   providers(): Promise<ProviderItem[]> {

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { getPlaceSelection, setPlaceSelection, type Bbox } from "../../../shared/map/placeSelection";
-import { useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { validateAoi } from "../../../shared/api/aoi";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { discoveryApi, type DiscoverySearchResponse } from "../../discovery/api";
@@ -198,14 +199,24 @@ export function MapExplorePage() {
   const windowEndIso = windowEnd.toISOString();
 
   // STAC discovery
-  const discovery = useMutation<DiscoverySearchResponse, Error, Bbox>({
-    mutationFn: (b: Bbox) => discoveryApi.search({
+  // Keyed by the selected area (T30): selecting another area cancels the in-flight request and an
+  // answer for an earlier area is never shown for the current one.
+  const discovery = useQuery<DiscoverySearchResponse, Error>({
+    queryKey: ["explore-discovery", bbox],
+    queryFn: ({ signal }) => discoveryApi.search({
       provider: "copernicus", collection: "sentinel2_l2a",
-      aoi: bboxToPolygon(b),
+      aoi: bboxToPolygon(bbox!),
       datetime: { start: windowStartIso, end: windowEndIso },
       maxItems: 50,
-    }),
+    }, signal),
+    enabled: bbox !== null,
   });
+  const aoiCheck = useQuery({
+    queryKey: ["aoi-validate", bbox],
+    queryFn: ({ signal }) => validateAoi(bboxToPolygon(bbox!) as GeoJSON.Polygon, signal),
+    enabled: bbox !== null,
+  });
+  const ndviCheck = aoiCheck.data?.analysis["sentinel2_ndvi"];
 
   // Selection overlay. The source and layers are added on every "style.load" (initial style and
   // each basemap switch); after that a selection only updates the data. Guarding on
@@ -225,7 +236,6 @@ export function MapExplorePage() {
     setPlaceRegion(region ?? "");
     setPanelMode("selected");
     setDrawCardDismissed(false);
-    discovery.mutate(b);
     const map = mapRef.current;
     if (!map) return;
     applyMapSelection(map, b);
@@ -590,9 +600,17 @@ export function MapExplorePage() {
                   ))}
                 </div>
                 <span style={{ fontSize: 11, color: "#4A6B55" }}>
-                  {totalMatched > 0 ? `${totalMatched}${isTruncated ? "+" : ""} scenes available` : discovery.isPending ? "Searching…" : "No scenes found"}
+                  {totalMatched > 0 ? `${totalMatched}${isTruncated ? "+" : ""} scenes available` : discovery.isFetching ? "Searching…" : discovery.isError ? "Discovery unavailable" : "No scenes found"}
                 </span>
               </div>
+              {aoiCheck.data && ndviCheck && (
+                <div data-testid="aoi-scale" style={{ marginTop: 6, fontSize: 11, color: "#4A6B55" }}>
+                  {aoiCheck.data.area_km2.toLocaleString(undefined, { maximumFractionDigits: 1 })} km² ·{" "}
+                  {ndviCheck.eligible
+                    ? "small enough for NDVI analysis"
+                    : `discovery only: NDVI analysis needs an area of at most ${ndviCheck.max_km2} km²`}
+                </div>
+              )}
             </div>
           )}
 

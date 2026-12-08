@@ -73,6 +73,11 @@ class Settings(BaseSettings):
     geocoder_max_queue: int = 5  # waiting upstream calls; more answer 503 at once
     geocoder_cache_seconds: float = 86_400.0
     places_per_minute: int = 20
+    aoi_validate_per_minute: int = 60
+    # M03-S1 method limit, separate from max_aoi_km2 (discovery) and max_job_pixels (infrastructure):
+    # an operation listed here needs an investigation AOI no larger than this. 25 km² is 250 000
+    # cells at the nominal 10 m grid (T01).
+    analysis_max_km2: dict[str, float] = {"sentinel2_ndvi": 25.0}
 
     @property
     def dev_steward_set(self) -> frozenset[str]:

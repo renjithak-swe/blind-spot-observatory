@@ -168,6 +168,21 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
     )).first() is None:
         raise HTTPException(status_code=422, detail="aoi_version_id is not part of this investigation")
 
+    # Method limit (M03-S1): an analysis needs a small, explicit area, not a city or a scene.
+    max_km2 = settings.analysis_max_km2.get(body.operation_name)
+    if max_km2 is not None:
+        area_km2 = None if not body.aoi_version_id else (await db.execute(text(
+            "SELECT ST_Area(geometry::geography) / 1e6 FROM bso.area_of_interest WHERE id = CAST(:a AS uuid)"
+        ), {"a": str(body.aoi_version_id)})).scalar_one_or_none()
+        if area_km2 is None:
+            raise HTTPException(status_code=422, detail=(
+                f"{body.operation_name} needs an analysis area (aoi_version_id) of at most {max_km2:g} km²; "
+                "set the investigation's area first"))
+        if area_km2 > max_km2:
+            raise HTTPException(status_code=422, detail=(
+                f"the analysis area is {area_km2:,.1f} km²; {body.operation_name} accepts at most {max_km2:g} km². "
+                "Discovery works on larger areas; refine the area for analysis"))
+
     # Compute budget before anything is written (M02-S3).
     admission.require_pixel_budget(await admission.estimate_job_pixels(
         db, [i.evidence_version_id for i in body.inputs], body.aoi_version_id))
