@@ -10,16 +10,13 @@ shortcut: no multipart chunked upload; fine for COGs up to a few GB in dev.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import os
 import tempfile
 from pathlib import Path
-from typing import AsyncIterator
 
 import httpx
-
-from bso_domain.ssrf import SsrfError, assert_safe_url
+from bso_domain.ssrf import MAX_REDIRECTS, SsrfError, assert_safe_url, next_hop, pinned_client
 
 
 class DownloadError(Exception):
@@ -32,12 +29,22 @@ class DownloadRetryableError(Exception):
     retryable: bool = True
 
 
+def _caused_by_ssrf(exc: BaseException) -> bool:
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, SsrfError):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
 async def download_cog(
     url: str,
     allowed_hosts: list[str],
     dest_dir: str | None = None,
     *,
     timeout_seconds: float = 300.0,
+    max_bytes: int = 400 * 1024 * 1024,
 ) -> tuple[Path, str]:
     """Download COG at *url* to a temp file in *dest_dir*.
 
@@ -63,27 +70,50 @@ async def download_cog(
     fd, tmp_path = tempfile.mkstemp(suffix=suffix, dir=dest)
 
     sha256 = hashlib.sha256()
+    written = 0
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=timeout_seconds) as client:
-            async with client.stream("GET", url) as resp:
-                if resp.status_code == 404:
-                    raise DownloadError(f"Asset not found (404): {url}")
-                if 400 <= resp.status_code < 500:
-                    raise DownloadError(f"Client error {resp.status_code}: {url}")
-                if resp.status_code >= 500:
-                    raise DownloadRetryableError(f"Server error {resp.status_code}: {url}")
-                resp.raise_for_status()
-                with os.fdopen(fd, "wb") as fh:
-                    async for chunk in resp.aiter_bytes(chunk_size=1 << 20):
-                        fh.write(chunk)
-                        sha256.update(chunk)
-                        fd = -1  # fd now owned by fh; prevent double-close
-    except (httpx.TimeoutException, httpx.NetworkError) as exc:
-        raise DownloadRetryableError(f"Network error: {exc}") from exc
-    except (DownloadError, DownloadRetryableError):
+        # Pinned client: the address is re-checked at connect time (no DNS rebinding). Redirects
+        # are followed by hand so every hop passes the same allowlist and IP checks.
+        async with pinned_client(timeout_seconds) as client:
+            for _hop in range(MAX_REDIRECTS + 1):
+                async with client.stream("GET", url) as resp:
+                    try:
+                        target = next_hop(url, resp, allowed_hosts)
+                    except SsrfError as exc:
+                        raise DownloadError(str(exc)) from exc
+                    if target is None:
+                        if resp.status_code == 404:
+                            raise DownloadError(f"Asset not found (404): {url}")
+                        if 400 <= resp.status_code < 500:
+                            raise DownloadError(f"Client error {resp.status_code}: {url}")
+                        if resp.status_code >= 500:
+                            raise DownloadRetryableError(f"Server error {resp.status_code}: {url}")
+                        resp.raise_for_status()
+                        with os.fdopen(fd, "wb") as fh:
+                            fd = -1  # fd now owned by fh; prevent double-close
+                            async for chunk in resp.aiter_bytes(chunk_size=1 << 20):
+                                written += len(chunk)
+                                if written > max_bytes:  # tmpfs counts against memory (S2B review)
+                                    raise DownloadError(f"Asset exceeds {max_bytes} bytes")
+                                fh.write(chunk)
+                                sha256.update(chunk)
+                        break
+                url = target
+            else:
+                raise DownloadError(f"More than {MAX_REDIRECTS} redirects")
+    except BaseException as exc:
+        if fd != -1:
+            os.close(fd)
+        Path(tmp_path).unlink(missing_ok=True)  # never leave a partial file behind
+        if isinstance(exc, (DownloadError, DownloadRetryableError)):
+            raise
+        if isinstance(exc, httpx.ConnectError) and _caused_by_ssrf(exc):
+            raise DownloadError(f"Blocked at connect: {exc}") from exc  # never retried
+        if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+            raise DownloadRetryableError(f"Network error: {exc}") from exc
+        if isinstance(exc, Exception):
+            raise DownloadRetryableError(f"Unexpected download error: {exc}") from exc
         raise
-    except Exception as exc:
-        raise DownloadRetryableError(f"Unexpected download error: {exc}") from exc
 
     return Path(tmp_path), sha256.hexdigest()
 

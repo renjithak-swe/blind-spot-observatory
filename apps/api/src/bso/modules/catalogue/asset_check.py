@@ -13,7 +13,7 @@ from urllib.parse import urljoin, urlparse, urlunparse
 import httpx
 
 from bso.modules.catalogue.domain import AssetAccessResult, AssetAvailability
-from bso.modules.catalogue.ssrf import SsrfError, assert_safe_url
+from bso.modules.catalogue.ssrf import SsrfError, assert_safe_url, pinned_client
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ async def check_asset_access(
             )
 
         try:
-            async with httpx.AsyncClient(follow_redirects=False, timeout=timeout) as client:
+            async with pinned_client(timeout) as client:  # connect-time IP check (rebinding)
                 resp = await client.head(current_url)
         except httpx.TimeoutException:
             return AssetAccessResult(

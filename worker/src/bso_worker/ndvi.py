@@ -14,7 +14,6 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 
-
 NODATA_OUT = np.float32(np.nan)
 # Sentinel-2 L2A uint16 nodata value
 _S2_NODATA_DN = np.uint16(0)

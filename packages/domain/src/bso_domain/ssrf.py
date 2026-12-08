@@ -1,71 +1,131 @@
-"""SSRF guard for outbound asset fetches.
+"""SSRF guard for outbound asset fetches (API asset checks, worker COG downloads). M02-S4.
 
-Shared between the API (asset-access verification) and the worker (COG download).
-
-shortcut: DNS-rebind TOCTOU not mitigated (IP could change between check and connect);
-          upgrade to pinned-IP approach (httpx transport with pre-resolved address) for production.
+Two layers, both required:
+  1. assert_safe_url: https only, no credentials, default port only, host on the provider's
+     allowlist, every resolved address global (not private, loopback, link-local, metadata,
+     shared, documentation, multicast or reserved, including IPv4 embedded in IPv6 forms).
+  2. pinned_client: an httpx client whose connections re-resolve and re-check the address at
+     connect time and then connect to that exact IP (TLS still verifies the hostname), so a DNS
+     answer that changes between check and connect (rebinding) cannot reach an internal address.
+     It never follows redirects: callers loop with fetch_checked, which re-checks every hop.
+GDAL virtual paths (/vsicurl/, /vsis3/) have no scheme and are refused by rule 1.
 """
 
 from __future__ import annotations
 
 import ipaddress
 import socket
-from urllib.parse import urlparse
+from collections.abc import Iterable
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+import httpcore
+import httpx
+
+MAX_REDIRECTS = 3
 
 
 class SsrfError(Exception):
     pass
 
 
-_BLOCKED_NETWORKS = [
-    ipaddress.ip_network("0.0.0.0/8"),
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("100.64.0.0/10"),
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("169.254.0.0/16"),    # link-local + EC2/GCP metadata
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.0.0.0/24"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("198.18.0.0/15"),
-    ipaddress.ip_network("198.51.100.0/24"),
-    ipaddress.ip_network("203.0.113.0/24"),
-    ipaddress.ip_network("240.0.0.0/4"),
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    ipaddress.ip_network("fe80::/10"),
-    ipaddress.ip_network("::ffff:0:0/96"),
-]
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
-def _is_private(addr: str) -> bool:
-    ip = ipaddress.ip_address(addr)
-    return any(ip in net for net in _BLOCKED_NETWORKS)
+def is_blocked_ip(addr: str) -> bool:
+    """True unless the address is globally routable unicast, for IPv4 and for every IPv6 form
+    that embeds an IPv4 address."""
+    ip = ipaddress.ip_address(addr.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address):
+        embedded = [ip.ipv4_mapped, ip.sixtofour, ip.teredo[1] if ip.teredo else None]
+        if ip in _NAT64:
+            embedded.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+        if any(e is not None and is_blocked_ip(str(e)) for e in embedded):
+            return True
+    return not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified
+
+
+def _check_addresses(hostname: str, addresses: Iterable[str]) -> list[str]:
+    found = list(addresses)
+    if not found:
+        raise SsrfError(f"DNS returned no addresses for {hostname!r}")
+    for ip in found:
+        if is_blocked_ip(ip):
+            raise SsrfError(f"Host {hostname!r} resolved to a blocked IP address: {ip}")
+    return found
 
 
 def assert_safe_url(url: str, allowed_hosts: list[str]) -> None:
-    """Raise SsrfError if the URL targets a private IP or an un-configured host.
-
-    allowed_hosts: provider.asset_hosts list from ProvidersConfig.
-    """
+    """Raise SsrfError unless `url` may be fetched. allowed_hosts: the provider's asset_hosts."""
     parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise SsrfError(f"Non-http(s) scheme rejected: {parsed.scheme!r}")
-
+    if parsed.scheme != "https":
+        raise SsrfError(f"Only https is fetched; scheme {parsed.scheme!r} rejected")
+    if parsed.username is not None or parsed.password is not None:
+        raise SsrfError("URLs with credentials are rejected")
     hostname = parsed.hostname
     if not hostname:
         raise SsrfError("URL has no hostname")
-
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise SsrfError(f"Invalid port: {exc}") from exc
+    if port not in (None, 443):
+        raise SsrfError(f"Port {port} rejected; only the default https port is fetched")
     if not allowed_hosts:
         raise SsrfError("No asset_hosts configured for this provider — all outbound fetches are blocked")
     if hostname not in allowed_hosts:
         raise SsrfError(f"Host {hostname!r} is not in the configured asset_hosts allowlist")
-
     try:
-        results = socket.getaddrinfo(hostname, None, proto=socket.IPPROTO_TCP)
+        results = socket.getaddrinfo(hostname, 443, proto=socket.IPPROTO_TCP)
     except socket.gaierror as exc:
         raise SsrfError(f"DNS resolution failed for {hostname!r}: {exc}") from exc
+    _check_addresses(hostname, (str(r[4][0]) for r in results))
 
-    for _fam, _type, _proto, _canon, sockaddr in results:
-        ip = sockaddr[0]
-        if _is_private(ip):
-            raise SsrfError(f"Host {hostname!r} resolved to a blocked IP address: {ip}")
+
+class PinnedBackend(httpcore.AsyncNetworkBackend):
+    """Resolve, check and connect to the checked IP in one step (no rebinding window)."""
+
+    def __init__(self) -> None:
+        self._inner = httpcore.AnyIOBackend()
+
+    async def connect_tcp(self, host: str, port: int, timeout: float | None = None,
+                          local_address: str | None = None, socket_options: Any = None) -> httpcore.AsyncNetworkStream:
+        import asyncio
+
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        except socket.gaierror as exc:
+            raise httpcore.ConnectError(f"DNS resolution failed for {host!r}: {exc}") from exc
+        try:
+            addresses = _check_addresses(host, (str(i[4][0]) for i in infos))
+        except SsrfError as exc:
+            raise httpcore.ConnectError(str(exc)) from exc
+        return await self._inner.connect_tcp(addresses[0], port, timeout=timeout,
+                                             local_address=local_address, socket_options=socket_options)
+
+    async def connect_unix_socket(self, *args: Any, **kwargs: Any) -> httpcore.AsyncNetworkStream:
+        raise httpcore.ConnectError("unix sockets are never used for outbound fetches")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def pinned_client(timeout: float) -> httpx.AsyncClient:
+    transport = httpx.AsyncHTTPTransport()
+    # httpx exposes no network_backend option; swap in a pool that uses the pinned backend.
+    # tests/test_ssrf_pinning proves this still takes effect if httpx internals change.
+    transport._pool = httpcore.AsyncConnectionPool(
+        ssl_context=httpx.create_ssl_context(), network_backend=PinnedBackend())
+    return httpx.AsyncClient(transport=transport, follow_redirects=False, timeout=timeout, trust_env=False)
+
+
+def next_hop(current_url: str, response: httpx.Response, allowed_hosts: list[str]) -> str | None:
+    """The redirect target if `response` is a redirect (checked like the first URL), else None."""
+    if not response.is_redirect:
+        return None
+    location = response.headers.get("location", "")
+    if not location:
+        raise SsrfError("Redirect without a Location header")
+    target: str = urljoin(current_url, str(location))
+    assert_safe_url(target, allowed_hosts)
+    return target

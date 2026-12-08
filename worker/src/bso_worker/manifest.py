@@ -15,7 +15,6 @@ from datetime import datetime, timezone
 
 import asyncpg
 
-
 MANIFEST_SCHEMA_VERSION = "1.0"
 
 
