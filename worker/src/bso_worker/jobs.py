@@ -57,7 +57,22 @@ RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a 
 # Production registry: only operations that really run. Tests pass their own registry.
 OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi",
                                               ("source_preview", "1.0.0"): "bso_worker.ops:source_preview",
-                                              ("sentinel2_ndvi", "2.0.0"): "bso_worker.ops:sentinel2_ndvi_v2"}
+                                              ("sentinel2_ndvi", "2.0.0"): "bso_worker.ops:sentinel2_ndvi_v2",
+                                              ("ndvi_difference", "1.0.0"): "bso_worker.ops:ndvi_difference"}
+# Operations over earlier published products: the parent (which holds storage credentials) copies
+# each input product into the attempt directory and checks its sha256; the child reads local files.
+STAGED_INPUT_OPERATIONS = frozenset({("ndvi_difference", "1.0.0")})
+
+
+async def _stage_products(spec: dict[str, Any], storage: Storage, workdir: Path, limits: Limits) -> None:
+    for n, inp in enumerate(spec["inputs"]):
+        product = inp.get("product")
+        if not product:
+            raise OperationError("INPUT_NOT_A_PRODUCT", f"input {inp['version_id']} has no published product",
+                                 retryable=False)
+        name = f"input_{n}.tif"
+        await storage.get(str(product["s3_uri"]), workdir / name, str(product["sha256"]), limits.max_download_bytes)
+        inp["staged"] = name
 
 
 @dataclass(frozen=True)
@@ -82,11 +97,44 @@ class StorageError(Exception):
 class Storage(Protocol):
     async def put(self, local: Path, key: str, sha256: str, size: int) -> str: ...
 
+    async def get(self, uri: str, dest: Path, sha256: str, max_bytes: int) -> None: ...
+
 
 class S3Storage:
     def __init__(self, *, endpoint_url: str, access_key: str, secret_key: str, bucket: str, region: str) -> None:
         self._cfg = dict(endpoint_url=endpoint_url, access_key=access_key, secret_key=secret_key, region=region)
         self.bucket = bucket
+
+    async def get(self, uri: str, dest: Path, sha256: str, max_bytes: int) -> None:
+        """Stage a published product for a later operation: only from this bucket, bounded, and
+        only if its bytes still hash to what its manifest recorded."""
+        import aioboto3
+
+        prefix = f"s3://{self.bucket}/"
+        if not uri.startswith(prefix):
+            raise OperationError("INPUT_NOT_FETCHABLE", "input product is not in the products bucket", retryable=False)
+        session = aioboto3.Session(aws_access_key_id=self._cfg["access_key"],
+                                   aws_secret_access_key=self._cfg["secret_key"], region_name=self._cfg["region"])
+        digest, size = hashlib.sha256(), 0
+        try:
+            async with session.client("s3", endpoint_url=self._cfg["endpoint_url"],
+                                      use_ssl=self._cfg["endpoint_url"].startswith("https")) as s3:
+                obj = await s3.get_object(Bucket=self.bucket, Key=uri.removeprefix(prefix))
+                with dest.open("wb") as fh:
+                    async for chunk in obj["Body"].iter_chunks(1 << 20):
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise OperationError("INPUT_TOO_LARGE", "input product exceeds the download budget",
+                                                 retryable=False)
+                        digest.update(chunk)
+                        fh.write(chunk)
+        except OperationError:
+            raise
+        except Exception as exc:  # botocore raises many types; all mean "not staged"
+            raise StorageError(f"staging {uri} failed: {type(exc).__name__}") from exc
+        if digest.hexdigest() != sha256:
+            raise OperationError("INPUT_CHECKSUM_MISMATCH", "stored product no longer matches its manifest",
+                                 retryable=False)
 
     async def put(self, local: Path, key: str, sha256: str, size: int) -> str:
         import aioboto3
@@ -134,6 +182,9 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                          WHERE a.evidence_version_id = i.evidence_version_id AND a.canonical_href IS NOT NULL),
                         '{}'::jsonb) AS assets,
                -- each asset's declared first raster band (scale, offset, nodata): calibration input (M05)
+               (SELECT pm.manifest_content->'output' FROM bso.derived_product dp
+                  JOIN bso.processing_manifest pm ON pm.id = dp.processing_manifest_id
+                 WHERE dp.evidence_version_id = i.evidence_version_id) AS product,
                COALESCE((SELECT jsonb_object_agg(e.key, e.value->'raster:bands'->0)
                          FROM jsonb_each(COALESCE(s.metadata->'assets', '{}'::jsonb)) e
                          WHERE jsonb_typeof(e.value->'raster:bands') = 'array'),
@@ -156,7 +207,8 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                     "processing_baseline": r["processing_baseline"],
                     "assets": json.loads(r["assets"]) if isinstance(r["assets"], str) else dict(r["assets"]),
                     "representation": json.loads(r["representation"]) if isinstance(r["representation"], str)
-                    else dict(r["representation"])}
+                    else dict(r["representation"]),
+                    "product": json.loads(r["product"]) if isinstance(r["product"], str) else r["product"]}
                    for r in rows],
         "aoi": aoi,
         "allowed_hosts": limits.allowed_hosts,
@@ -287,6 +339,8 @@ async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
                                  retryable=False)
         async with pool.acquire() as conn:
             spec = await _spec(conn, claim, limits)
+        if (claim.operation_name, claim.operation_version) in STAGED_INPUT_OPERATIONS:
+            await _stage_products(spec, storage, workdir, limits)
         work = asyncio.ensure_future(_run_child(target, spec, workdir, limits))
         stopped = asyncio.ensure_future(stop.wait())
         await asyncio.wait({work, stopped}, return_when=asyncio.FIRST_COMPLETED)

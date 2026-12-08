@@ -28,6 +28,7 @@ from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.config import settings
 from bso.db.session import DbDep, async_session_factory
+from bso.modules.processing import compatibility
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
 log = logging.getLogger(__name__)
@@ -57,6 +58,8 @@ _OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
     ("sentinel2_ndvi", "1.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
     # 2.0.0 (M05): declared calibration, AOI polygon, SCL mask, area statistics (worker ndvi_method).
     ("sentinel2_ndvi", "2.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
+    # ndvi_difference 1.0.0 (M05): later minus earlier of two compatible NDVI 2.0.0 products.
+    ("ndvi_difference", "1.0.0"): {},
     ("source_preview", "1.0.0"): {},
 }
 
@@ -186,6 +189,18 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
             raise HTTPException(status_code=422, detail=(
                 f"the analysis area is {area_km2:,.1f} km²; {body.operation_name} accepts at most {max_km2:g} km². "
                 "Discovery works on larger areas; refine the area for analysis"))
+
+    # A numeric comparison runs only between compatible quantities (T05): one rule, server side.
+    if body.operation_name == "ndvi_difference":
+        if len(body.inputs) != 2:
+            raise HTTPException(status_code=422, detail="ndvi_difference takes exactly two products")
+        a, b = [await compatibility.load_facts(db, str(i.evidence_version_id)) for i in body.inputs]
+        verdict = compatibility.evaluate(a, b)["quantitative"]
+        if not verdict["allowed"]:
+            raise HTTPException(status_code=422, detail={"code": "comparison_incompatible",
+                                                         "reasons": verdict["reasons"]})
+        if str(body.aoi_version_id) != a.aoi_version_id:
+            raise HTTPException(status_code=422, detail="aoi_version_id must be the area the products were computed over")
 
     # Compute budget before anything is written (M02-S3).
     admission.require_pixel_budget(await admission.estimate_job_pixels(
@@ -493,6 +508,7 @@ _OBJECT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,500}\.tif")
 # (M05 owns styling). Source preview: the provider's 8-bit RGB as stored, no stretch of ours.
 _RENDER: dict[str, dict[str, str]] = {
     "sentinel2_ndvi": {"rescale": "-1,1", "colormap_name": "rdylgn"},
+    "ndvi_difference": {"rescale": "-0.5,0.5", "colormap_name": "rdbu"},
     "source_preview": {},
 }
 
@@ -574,3 +590,14 @@ async def fetch_tile(url: str, params: dict[str, str]) -> httpx.Response:
     except httpx.HTTPError as exc:
         log.warning("tiler unreachable: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Raster unavailable") from exc
+
+
+@router.get("/api/v1/evidence-versions/{version_id}/compatibility/{other_version_id}")
+async def check_compatibility(version_id: UUID, other_version_id: UUID, db: DbDep,
+                              actor: OptionalActorDep) -> dict[str, Any]:
+    """Can these two evidence versions be compared numerically, and if not, why not (T05)."""
+    a, b = version_id, other_version_id
+    for v in (a, b):
+        await policy.require_evidence_version(db, actor, v)
+    fa, fb = [await compatibility.load_facts(db, str(v)) for v in (a, b)]
+    return compatibility.evaluate(fa, fb)

@@ -178,6 +178,23 @@ class TestProcessingEndpoints:
                     )
             await engine.dispose()
 
+    async def test_numeric_difference_of_source_observations_is_refused_with_reasons(self, seeded_ids):
+        """T05: the server decides compatibility; raw scenes are not quantities (M05-S2)."""
+        ver = seeded_ids["evidence_version_id"]
+        r = self.client.post("/api/v1/processing-experiments", json={
+            "investigation_id": str(seeded_ids["investigation_id"]), "name": "diff",
+            "operation_name": "ndvi_difference", "operation_version": "1.0.0", "aoi_version_id": str(seeded_ids["aoi_id"]),
+            "inputs": [{"evidence_version_id": str(ver), "input_role": "earlier", "input_order": 0},
+                       {"evidence_version_id": str(ver), "input_role": "later", "input_order": 1}]})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "comparison_incompatible"
+        reasons = r.json()["detail"]["reasons"]
+        assert "the same evidence version twice" in reasons
+        assert any("not a computed quantity" in x for x in reasons)
+        c = self.client.get(f"/api/v1/evidence-versions/{ver}/compatibility/{ver}")
+        assert c.status_code == 200 and c.json()["quantitative"]["allowed"] is False
+        assert c.json()["visual"]["allowed"] is True
+        assert self.client.get(f"/api/v1/evidence-versions/{uuid4()}/compatibility/{ver}").status_code == 404
+
     def test_create_experiment_unknown_investigation_returns_404(self):
         resp = self.client.post(
             "/api/v1/processing-experiments",

@@ -234,7 +234,81 @@ def real_chain() -> dict[str, str]:
     check("other account tile -> 404", c.get(path, headers=other).status_code == 404)
     panning_burst(c, owner, exp_id)
     source_preview(c, owner, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
+    difference_chain(c, owner, inv_id, aoi.json()["aoi_id"], items, item, reg.json()["evidence_version_id"])
     return {"investigation_id": inv_id, "experiment_id": exp_id, "tile_path": path, "object_uri": uri}
+
+
+def derived_version_of(c: httpx.Client, owner: dict[str, str], inv_id: str, source_version: str) -> str | None:
+    """The NDVI 2.0.0 product evidence version derived from one source version (provenance)."""
+    for ev in c.get(f"/api/v1/investigations/{inv_id}/evidence", headers=owner).json():
+        if ev["evidence_kind"] != "DERIVED_PRODUCT" or not ev["title"].startswith("sentinel2_ndvi v2.0.0"):
+            continue
+        for v in c.get(f"/api/v1/evidence/{ev['id']}/versions", headers=owner).json():
+            trace = c.get(f"/api/v1/provenance/evidence-version/{v['id']}", headers=owner).json()
+            if trace.get("derived_from") == [source_version]:
+                return str(v["id"])
+    return None
+
+
+def difference_chain(c: httpx.Client, owner: dict[str, str], inv_id: str, aoi_id: str,
+                     items: list[dict[str, Any]], first: dict[str, Any], first_version: str) -> None:
+    """M05-S2: a second date on the same MGRS tile -> NDVI 2.0.0 -> server compatibility ->
+    ndvi_difference over the common validity mask; and a refusal for raw scenes."""
+    grid = (first.get("acquisition_key") or "").split("|")[1:2]
+    later = [i for i in items if i is not first and (i.get("acquisition_key") or "").split("|")[1:2] == grid
+             and i["acquired_at"][:10] != first["acquired_at"][:10]]
+    check("a second acquisition on the same tile", bool(later), f"tile {grid}")
+    if not later:
+        return
+    second = min(later, key=lambda i: i["scene_cloud_cover"].get("value") or 100)
+    reg = c.post(f"/api/v1/investigations/{inv_id}/evidence", headers=owner, json={
+        "provider": "earth_search", "collection": "sentinel2_l2a_collection1", "provider_item_id": second["provider_item_id"]})
+    exp = c.post("/api/v1/processing-experiments", headers=owner, json={
+        "investigation_id": inv_id, "name": "Storage check NDVI (second date)", "operation_name": "sentinel2_ndvi",
+        "operation_version": "2.0.0", "parameters": {"cloud_mask_policy": "strict"}, "aoi_version_id": aoi_id,
+        "inputs": [{"evidence_version_id": reg.json()["evidence_version_id"], "input_role": "scene"}]})
+    job = c.post(f"/api/v1/processing-experiments/{exp.json()['experiment_id']}/jobs",
+                 headers={**owner, "Idempotency-Key": f"storagecheck-{exp.json()['experiment_id']}"})
+    status, body, took = wait_job(c, owner, job.json()["job_id"])
+    check(f"NDVI 2.0.0 on the second date ({second['provider_item_id']})", status == "SUCCEEDED",
+          f"{status} in {took:.0f}s {body.get('error_code') or ''}")
+    if status != "SUCCEEDED":
+        return
+    a = derived_version_of(c, owner, inv_id, first_version)
+    b = derived_version_of(c, owner, inv_id, reg.json()["evidence_version_id"])
+    check("both NDVI products are evidence versions", bool(a and b), f"{a} {b}")
+    if not (a and b):
+        return
+    verdict = c.get(f"/api/v1/evidence-versions/{a}/compatibility/{b}", headers=owner).json()
+    check("server: the two NDVI products may be subtracted", verdict["quantitative"]["allowed"], str(verdict))
+    raw = c.get(f"/api/v1/evidence-versions/{reg.json()['evidence_version_id']}/compatibility/{b}", headers=owner).json()
+    check("server: a raw scene and a product may not", not raw["quantitative"]["allowed"] and raw["visual"]["allowed"],
+          "; ".join(raw["quantitative"]["reasons"]))
+    by_date = sorted([(first["acquired_at"], a), (second["acquired_at"], b)])
+    diff = c.post("/api/v1/processing-experiments", headers=owner, json={
+        "investigation_id": inv_id, "name": "Storage check NDVI difference", "operation_name": "ndvi_difference",
+        "operation_version": "1.0.0", "aoi_version_id": aoi_id,
+        "inputs": [{"evidence_version_id": v, "input_role": role, "input_order": n}
+                   for n, ((_, v), role) in enumerate(zip(by_date, ("earlier", "later"), strict=True))]})
+    check("create difference experiment", diff.status_code == 201, diff.text[:300])
+    if diff.status_code != 201:
+        return
+    did = diff.json()["experiment_id"]
+    job = c.post(f"/api/v1/processing-experiments/{did}/jobs", headers={**owner, "Idempotency-Key": f"storagecheck-{did}"})
+    status, body, took = wait_job(c, owner, job.json()["job_id"])
+    check("real worker staged both products and computed the difference", status == "SUCCEEDED",
+          f"{status} in {took:.0f}s {body.get('error_code') or ''} {(body.get('error_detail') or '')[:160]}")
+    if status != "SUCCEEDED":
+        return
+    m = c.get(f"/api/v1/processing-experiments/{did}/manifest", headers=owner).json().get("manifest") or {}
+    st = (m.get("method") or {}).get("statistics") or {}
+    check("difference manifest: inputs by checksum, common valid area, unvalidated",
+          [d.get("role") for d in m.get("input_details", [])] == ["earlier", "later"]
+          and all(d.get("sha256") for d in m["input_details"]) and st.get("common_valid_area_m2", 0) > 0
+          and m["method"]["profile"]["validation"] == "NOT_VALIDATED",
+          f"{by_date[0][0][:10]} -> {by_date[1][0][:10]}: common {st.get('common_valid_area_m2', 0) / 1e6:.3f} km², "
+          f"missing {st.get('missing_area_m2')}, mean diff {(st.get('difference') or {}).get('mean_area_weighted')}")
+    stored_matches_manifest("NDVI difference", str(m["output"]["s3_uri"]), str(m["output"]["sha256"]))
 
 
 def stored_matches_manifest(what: str, uri: str, sha: str) -> None:

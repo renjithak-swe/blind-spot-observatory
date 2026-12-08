@@ -283,3 +283,41 @@ def sentinel2_ndvi_v2(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
             "software": _software(),
             "method": {"profile": profile, "grid": {"crs": info["crs"], "transform": info["grid"]},
                        "statistics": info["statistics"]}}
+
+
+def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """ndvi_difference 1.0.0 (M05): later minus earlier (input order 1 minus 0) of two NDVI 2.0.0
+    products the API found compatible. Both must be on one grid; nothing is resampled. Only
+    pixels valid in both count (common validity mask); a pixel missing in either is NaN, never 0."""
+    import numpy as np
+    import rasterio
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform_geom
+
+    from bso_worker.ndvi_method import difference_statistics
+
+    if len(spec["inputs"]) != 2 or not all(i.get("staged") for i in spec["inputs"]):
+        raise OperationError("INPUT_COUNT_UNSUPPORTED", "ndvi_difference takes two staged products", retryable=False)
+    earlier, later = sorted(spec["inputs"], key=lambda i: i["order"])
+    with rasterio.open(workdir / earlier["staged"], driver="GTiff") as a, \
+         rasterio.open(workdir / later["staged"], driver="GTiff") as b:
+        if (a.crs, a.transform, a.shape) != (b.crs, b.transform, b.shape):
+            raise OperationError("INPUT_GRID_MISMATCH", "the two products are not on one grid", retryable=False)
+        if spec.get("aoi") is None:
+            raise OperationError("AOI_REQUIRED", "the difference is computed over the products' area", retryable=False)
+        inside = geometry_mask([transform_geom("EPSG:4326", a.crs, spec["aoi"])], out_shape=a.shape,
+                               transform=a.transform, invert=True)
+        diff, stats = difference_statistics(a.read(1), b.read(1), inside, pixel_area_m2=abs(a.transform.a * a.transform.e))
+        profile = {"driver": "GTiff", "dtype": "float32", "count": 1, "nodata": float("nan"),
+                   "width": a.width, "height": a.height, "crs": a.crs, "transform": a.transform,
+                   "tiled": True, "blockxsize": 256, "blockysize": 256, "compress": "deflate"}
+        out = workdir / "output.tif"
+        with rasterio.open(out, "w", **profile) as dst:
+            dst.write(diff.astype(np.float32), 1)
+        return {"path": out.name, "crs": str(a.crs), "shape": [a.height, a.width], "software": _software(),
+                "input_details": [{"version_id": i["version_id"], "role": "earlier" if i is earlier else "later",
+                                   "sha256": i["product"]["sha256"], "s3_uri": i["product"]["s3_uri"]}
+                                  for i in (earlier, later)],
+                "method": {"profile": {"id": "ndvi-difference/1", "definition": "later − earlier, common valid pixels",
+                                       "validation": "NOT_VALIDATED"},
+                           "grid": {"crs": str(a.crs), "transform": list(a.transform)[:6]}, "statistics": stats}}

@@ -75,3 +75,18 @@ def test_nothing_valid_reports_no_ndvi_rather_than_zero() -> None:
     ndvi, m = run([5000], [2000], cal, scl=[9])
     s = statistics(ndvi, m, np.ones((1, 1), bool), np.array([[9]], np.uint8), 100.0, 100.0)
     assert s["ndvi"] is None and s["valid_area_m2"] == 0.0 and s["usable_coverage"] == 0.0
+
+
+def test_difference_uses_only_pixels_valid_in_both_and_counts_what_is_missing() -> None:
+    from bso_worker.ndvi_method import difference_statistics
+
+    nan = np.nan
+    earlier = np.array([[0.2, 0.5, nan, nan, nan]], np.float32)
+    later = np.array([[0.6, nan, 0.3, nan, nan]], np.float32)
+    inside = np.array([[True, True, True, True, False]])     # the last pixel is outside the AOI
+    diff, s = difference_statistics(earlier, later, inside, pixel_area_m2=100.0)
+    assert diff[0, 0] == pytest.approx(0.4, abs=1e-6)
+    assert np.isnan(diff[0, 1:]).all()                       # missing is not "unchanged" (0)
+    assert s["common_valid_area_m2"] == 100.0
+    assert s["missing_area_m2"] == {"in_earlier_only": 100.0, "in_later_only": 100.0, "in_both": 100.0}
+    assert s["difference"]["mean_area_weighted"] == pytest.approx(0.4, abs=1e-6)

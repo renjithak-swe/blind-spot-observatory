@@ -95,6 +95,7 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/processing-experiments"): "write",
     ("POST", "/api/v1/processing-experiments/{experiment_id}/jobs"): "write",
     ("GET", "/api/v1/processing-experiments/{experiment_id}/manifest"): "visible",
+    ("GET", "/api/v1/evidence-versions/{version_id}/compatibility/{other_version_id}"): "visible",
     ("GET", "/api/v1/processing-experiments/{experiment_id}/tiles/{z}/{x}/{y}.png"): "visible",
     ("GET", "/api/v1/processing-jobs/{job_id}"): "visible",
     ("POST", "/api/v1/processing-jobs/{job_id}/cancel"): "write",
@@ -230,6 +231,7 @@ async def scene() -> Any:
 
 _PARAM_IDS = {"investigation_id": "inv", "claim_id": "claim", "assessment_id": "ca", "disagreement_id": "dis",
               "contribution_id": "visible_contrib", "withdrawal_id": "wdr", "evidence_id": "ev", "version_id": "ver",
+              "other_version_id": "ver",
               "limitation_id": "lim", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
 
 

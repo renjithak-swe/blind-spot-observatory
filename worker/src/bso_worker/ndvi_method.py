@@ -125,3 +125,26 @@ def statistics(ndvi: NDArray[np.float32], masks: dict[str, NDArray[np.bool_]], i
                          "p10": float(np.percentile(values, 10)), "p50": float(np.percentile(values, 50)),
                          "p90": float(np.percentile(values, 90))}
     return stats
+
+
+def difference_statistics(earlier: NDArray[Any], later: NDArray[Any], inside: NDArray[np.bool_],
+                          pixel_area_m2: float) -> tuple[NDArray[np.float32], dict[str, Any]]:
+    """later − earlier over the common validity mask inside the AOI; pixels missing in either are
+    NaN and counted by which side lacked them (missing is not unchanged: invariant 1). Pixels
+    outside the AOI polygon are not "missing" and are not counted."""
+    ok_a, ok_b = np.isfinite(earlier) & inside, np.isfinite(later) & inside
+    both = ok_a & ok_b
+    diff = np.where(both, later.astype(np.float64) - earlier.astype(np.float64), np.nan).astype(np.float32)
+    values = diff[both].astype(np.float64)
+    stats: dict[str, Any] = {
+        "common_valid_area_m2": float(both.sum()) * pixel_area_m2,
+        "missing_area_m2": {"in_earlier_only": float((~ok_a & ok_b).sum()) * pixel_area_m2,
+                            "in_later_only": float((ok_a & ~ok_b).sum()) * pixel_area_m2,
+                            "in_both": float((inside & ~ok_a & ~ok_b).sum()) * pixel_area_m2},
+        "difference": None,
+    }
+    if values.size:
+        stats["difference"] = {"mean_area_weighted": float(np.average(values, weights=np.full(values.shape, pixel_area_m2))),
+                               "p10": float(np.percentile(values, 10)), "p50": float(np.percentile(values, 50)),
+                               "p90": float(np.percentile(values, 90))}
+    return diff, stats
