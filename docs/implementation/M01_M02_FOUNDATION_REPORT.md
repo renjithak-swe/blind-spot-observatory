@@ -68,14 +68,16 @@ Two commits went in with a failing check: `1359882` (ratchet) and `ee1fcde` (a f
 | Atomic reservation and idempotency | **Verified** | advisory lock + ON CONFLICT; idempotency scoped per experiment (0022); concurrent claim test |
 | Lost leases, worker crash, retry simulated | **Verified** | `worker/tests/test_m02_s5_reliability.py` (§12) |
 | Stale attempts cannot publish canonical objects | **Verified** | fenced publish raises StaleLease and rolls back; attempt-scoped object paths; tests for a late publish, failure report and heartbeat |
-| Restore a backup and verify the withdrawal ledger before serving | **Not implemented** | Backups and signing are an owner decision (D-S2B-1). No restore record |
+| Restore a backup and verify the withdrawal ledger before serving | **Verified (local)** | `scripts/backup.py` + fail-closed recovery gate (D-F-2, D-F-11, D-F-13). Drill run 4, 2026-12-08: 0 failed checks. The restored system answers 503 until reconciled with an export newer than the backup; a withdrawal made after the backup is honoured. Backup signing and off-site copies remain owner decisions (D-S2B-1) |
 | Evidence: CI run | **Blocked** (owner push) | local CI only |
 | Evidence: concurrency tests | **Verified** | |
 | Evidence: resource benchmark | **Not implemented** | limits are provisional (release condition) |
-| Evidence: timed restore record | **Not implemented** | |
+| Evidence: timed restore record | **Verified (local)** | backup 0.7 s (0.4 MB); restore to a closed gate 17.1 s; to serving 32.2 s ([BACKUP_RESTORE.md](BACKUP_RESTORE.md), PROJECT_STATE ledger) |
 | Release condition: no persistent guest jobs | **Verified** | job and experiment writes require an actor (inventory class `write`) |
+| Products never overwritten (owner item 3) | **Verified (real MinIO)** | worker uploads with `If-None-Match: *` (412 on an existing key) and the bucket is versioned; storage check and probe-only run, 2026-12-08 |
+| Request transaction committed before the response | **Verified** | `5cc40ad` + `test_m02_commit_before_response.py` (found by drill run 2) |
 
-**M02 verdict: not complete** (remote CI, backup/restore and withdrawal ledger, benchmark).
+**M02 verdict: not complete** (remote CI, which needs the owner's push; resource benchmark). Backup/restore with the withdrawal ledger is verified locally (2026-12-08).
 
 ## 5. Current identity and authorization architecture
 
