@@ -70,7 +70,6 @@
   "worker/tests/test_e04_ndvi.py|I001": 1
  },
  "mypy": {
-  "apps/api/src/bso/config.py|call-arg": 1,
   "apps/api/src/bso/modules/annotations/router.py|misc": 1,
   "apps/api/src/bso/modules/annotations/router.py|type-arg": 2,
   "apps/api/src/bso/modules/annotations/router.py|union-attr": 2,

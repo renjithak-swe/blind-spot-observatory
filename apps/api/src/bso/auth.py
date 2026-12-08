@@ -128,8 +128,11 @@ StewardDep = Annotated[Actor, Depends(require_steward)]
 async def provision_dev_actor(session: AsyncSession, username: str) -> None:
     """Create the dev actor and identity on first login; grant STEWARD to DEV_STEWARDS members.
 
-    Idempotent. Only reachable when dev_auth_allowed().
+    Idempotent. Only reachable when dev_auth_allowed(). A per-username advisory lock makes
+    concurrent first logins create one actor. A steward grant is created at most once per
+    actor: once revoked, it stays revoked (revocation is testable).
     """
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(CAST(:k AS text)))"), {"k": f"{DEV_ISSUER}:{username}"})
     actor_id = (
         await session.execute(
             text("SELECT actor_id FROM bso.actor_identity WHERE issuer = CAST(:iss AS text) AND subject = CAST(:sub AS text)"),
@@ -146,23 +149,15 @@ async def provision_dev_actor(session: AsyncSession, username: str) -> None:
         await session.execute(
             text("""INSERT INTO bso.actor_identity (actor_id, issuer, subject)
                     VALUES (CAST(:a AS uuid), CAST(:iss AS text), CAST(:sub AS text))
-                    ON CONFLICT (issuer, subject) DO NOTHING"""),
+                    """),
             {"a": actor_id, "iss": DEV_ISSUER, "sub": username},
         )
-        # A concurrent first login may have won the race; use its actor.
-        actor_id = (
-            await session.execute(
-                text("SELECT actor_id FROM bso.actor_identity WHERE issuer = CAST(:iss AS text) AND subject = CAST(:sub AS text)"),
-                {"iss": DEV_ISSUER, "sub": username},
-            )
-        ).scalar_one()
     if username in settings.dev_steward_set:
         await session.execute(
             text("""INSERT INTO bso.role_grant (actor_id, role)
                     SELECT CAST(:a AS uuid), 'STEWARD'
                     WHERE NOT EXISTS (SELECT 1 FROM bso.role_grant WHERE actor_id = CAST(:a AS uuid)
-                                      AND role = 'STEWARD' AND scope_investigation_id IS NULL
-                                      AND revoked_at IS NULL)"""),
+                                      AND role = 'STEWARD' AND scope_investigation_id IS NULL)"""),
             {"a": actor_id},
         )
 

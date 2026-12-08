@@ -351,7 +351,7 @@ async def record_withdrawal_decision(
     withdrawal_id: UUID,
     body: RecordWithdrawalDecisionRequest,
     db: DbDep,
-    _: StewardDep,
+    actor: StewardDep,
 ) -> dict[str, Any]:
     row = (await db.execute(
         text("SELECT id, contribution_id FROM bso.withdrawal_request WHERE id = CAST(:id AS uuid)"),
@@ -367,6 +367,7 @@ async def record_withdrawal_decision(
         text("""
             UPDATE bso.withdrawal_request
                SET stewardship_decision = :decision,
+                   decided_by_actor_id = CAST(:decider AS uuid),
                    containment_status   = :containment,
                    notes                = COALESCE(:notes, notes),
                    completed_at         = :completed_at
@@ -378,6 +379,7 @@ async def record_withdrawal_decision(
             "notes": body.notes,
             "completed_at": completed_at,
             "wid": str(withdrawal_id),
+            "decider": str(actor.id),
         },
     )
 

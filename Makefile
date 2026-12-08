@@ -20,7 +20,7 @@ export BSO_TEST_DATABASE_URL ?= postgresql+asyncpg://bso_test:$(BSO_TEST_DB_PASS
 CHECK_TEST_DB = uv run --frozen python -c "import sys; from sqlalchemy.engine import make_url; u = make_url(sys.argv[1]); ok = (u.database or '').endswith('_test') and not {'database', 'dbname'} & {k.lower() for k in u.query}; sys.exit(0 if ok else 'refusing: BSO_TEST_DATABASE_URL must name a *_test database')"
 
 # env.py imports bso.config, whose Settings requires JWT_SECRET; migrations never use it.
-ALEMBIC = cd apps/api && DATABASE_URL="$$BSO_TEST_DATABASE_URL" JWT_SECRET="$${JWT_SECRET:-test-only-secret-not-for-production}" PYTHONPATH=src uv run --frozen alembic
+ALEMBIC = cd apps/api && BSO_ENV=test BSO_ALLOW_DESTRUCTIVE_DOWNGRADE=1 DATABASE_URL="$$BSO_TEST_DATABASE_URL" JWT_SECRET="$${JWT_SECRET:-test-only-secret-not-for-production}" PYTHONPATH=src uv run --frozen alembic
 
 test-db-up:
 	@$(CHECK_TEST_DB) "$$BSO_TEST_DATABASE_URL"

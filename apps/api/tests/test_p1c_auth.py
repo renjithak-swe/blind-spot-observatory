@@ -247,3 +247,36 @@ async def test_created_investigation_records_its_owner():
             SELECT i.subject FROM bso.investigation v JOIN bso.actor_identity i ON i.actor_id = v.owner_actor_id
             WHERE v.id = CAST(:id AS uuid)"""), {"id": r.json()["investigation_id"]})).scalar_one()
     assert owner == "owner-a"
+
+
+def test_settings_require_explicit_environment(monkeypatch):
+    from bso.config import Settings
+    from pydantic import ValidationError
+    monkeypatch.delenv("BSO_ENV", raising=False)
+    with pytest.raises(ValidationError):
+        Settings(jwt_secret="x" * 40, _env_file=None)
+
+
+@pytest.mark.integration
+async def test_revoked_dev_steward_grant_is_not_recreated_on_login():
+    from uuid import uuid4
+
+    from bso.main import app
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import text
+
+    from tests.auth_helpers import db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        await c.post("/api/v1/auth/token", data={"username": "steward"})
+        async with db() as s:
+            await s.execute(text("""UPDATE bso.role_grant SET revoked_at = now() WHERE revoked_at IS NULL AND actor_id =
+                (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'steward')"""))
+        try:
+            token = (await c.post("/api/v1/auth/token", data={"username": "steward"})).json()["access_token"]
+            r = await c.patch(f"/api/v1/withdrawals/{uuid4()}", json={"decision": "APPROVED"},
+                              headers={"Authorization": f"Bearer {token}"})
+            assert r.status_code == 403
+        finally:
+            async with db() as s:  # restore for other tests: a fresh grant row
+                await s.execute(text("""INSERT INTO bso.role_grant (actor_id, role)
+                    SELECT actor_id, 'STEWARD' FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'steward'"""))

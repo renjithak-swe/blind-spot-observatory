@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_expire_minutes: int = 1440
     # Deployment environment. Production refuses dev identity and weak secrets (see below).
-    bso_env: Literal["development", "test", "production"] = "development"
+    # Required, no default: a deployment must say what it is (fail closed; S1 review).
+    bso_env: Literal["development", "test", "production"]
     # Dev/test identity (M01-S1): username-only tokens from issuer "bso-dev". Off unless set,
     # and refused in production. No passwords exist anywhere (A09; H1 removed).
     dev_auth_enabled: bool = False
@@ -44,4 +45,4 @@ class Settings(BaseSettings):
         return self
 
 
-settings = Settings()
+settings = Settings()  # type: ignore[call-arg]  # required fields come from the environment
