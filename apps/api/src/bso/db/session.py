@@ -17,4 +17,7 @@ async def get_db() -> AsyncIterator[AsyncSession]:
             yield session
 
 
-DbDep = Annotated[AsyncSession, Depends(get_db)]
+# scope="function": commit before the response is sent. With the default ("request") FastAPI runs
+# the exit after the response, so a client could get 201 for a transaction that then fails, or
+# read before its own write committed (seen in the backup drill, 2026-12-08).
+DbDep = Annotated[AsyncSession, Depends(get_db, scope="function")]
