@@ -1,4 +1,4 @@
-.PHONY: up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check web-security web-e2e ci-python ci-web ci-local
+.PHONY: compose-check up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check web-security web-e2e ci-python ci-web ci-local
 
 COMPOSE = docker compose -f infra/docker-compose.yml
 
@@ -73,6 +73,10 @@ web-e2e:
 ci-python: migrate-roundtrip test ratchet
 
 ci-web: web-check check-assets web-security web-e2e
+
+# M02-S2B: merged production compose config fails closed (renders only; nothing starts).
+compose-check:
+	uv run --frozen python scripts/check_compose_prod.py
 
 ci-local:
 	bash scripts/ci_local.sh

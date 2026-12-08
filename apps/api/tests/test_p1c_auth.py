@@ -237,6 +237,7 @@ _PROD_OK = {
 @pytest.mark.parametrize("override", [
     {"database_url": "postgresql+asyncpg://bso:bso_dev@db:5432/bso"},
     {"database_url": "postgresql+asyncpg://app@localhost:5432/bso"},
+    {"database_url": "postgresql+asyncpg://bso:<password>@db:5432/bso"},  # prod.env.example placeholder
     {"object_storage_access_key": "bso_dev"},
     {"object_storage_secret_key": "bso_dev_secret"},
     {"debug": True},

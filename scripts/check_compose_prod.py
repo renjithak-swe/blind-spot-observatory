@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""M02-S2B: render the merged production compose config and check that it fails closed.
+
+Uses generated throwaway values (never real secrets) and only runs `docker compose config`,
+so nothing starts. Exit 1 on any finding.
+"""
+import json
+import os
+import secrets
+import subprocess
+import sys
+
+FILES = ["-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.prod.yml"]
+DEV_VALUES = ("bso_dev", "change-me", "test-only", "localhost")
+REQUIRED = ["POSTGRES_PASSWORD", "JWT_SECRET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "MINIO_ROOT_USER",
+            "MINIO_ROOT_PASSWORD", "DATABASE_URL", "WORKER_DATABASE_URL"]
+
+
+def render(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    clean = {k: v for k, v in os.environ.items() if k not in REQUIRED}
+    return subprocess.run(["docker", "compose", *FILES, "--profile", "storage", "--profile", "tiler",
+                           "config", "--format", "json"], env={**clean, **env}, capture_output=True, text=True)
+
+
+def main() -> int:
+    errors: list[str] = []
+    if render({}).returncode == 0:
+        errors.append("prod config renders without secrets; every secret must be ${VAR:?}")
+    env = {k: secrets.token_urlsafe(24) for k in REQUIRED}
+    env["DATABASE_URL"] = f"postgresql+asyncpg://bso:{env['POSTGRES_PASSWORD']}@db:5432/bso"
+    env["WORKER_DATABASE_URL"] = f"postgresql://bso:{env['POSTGRES_PASSWORD']}@db:5432/bso"
+    r = render(env)
+    if r.returncode != 0:
+        print(r.stderr, file=sys.stderr)
+        return 1
+    cfg = json.loads(r.stdout)
+    if cfg.get("name") != "bso-prod":
+        errors.append(f"project name {cfg.get('name')!r}: production must not share the dev project")
+    for name, svc in cfg["services"].items():
+        for key, value in (svc.get("environment") or {}).items():
+            if any(d in str(value) for d in DEV_VALUES):
+                errors.append(f"{name}.{key} keeps a development value")
+        ports = svc.get("ports") or []
+        if name != "api" and ports:
+            errors.append(f"{name} publishes ports {ports}")
+        if name == "api" and any(p.get("host_ip") != "127.0.0.1" for p in ports):
+            errors.append("api is published beyond 127.0.0.1")
+        if name in ("api", "worker", "migrate"):
+            if (svc.get("environment") or {}).get("BSO_ENV") != "production":
+                errors.append(f"{name}: BSO_ENV is not production")
+            if not svc.get("read_only"):
+                errors.append(f"{name}: root filesystem is writable")
+            if "ALL" not in (svc.get("cap_drop") or []):
+                errors.append(f"{name}: capabilities not dropped")
+    if (cfg["services"]["api"].get("environment") or {}).get("DEV_AUTH_ENABLED") != "false":
+        errors.append("api: DEV_AUTH_ENABLED is not false")
+    for e in errors:
+        print(f"compose-prod: FAIL {e}")
+    if not errors:
+        print(f"compose-prod: ok ({len(cfg['services'])} services)")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

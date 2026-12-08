@@ -1,6 +1,7 @@
 # Development stack. Credentials below are dev-only, published on 127.0.0.1 only.
 # Production: add docker-compose.prod.yml, which requires real secrets and fails closed
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file prod.env up -d --quiet-pull
+#   (the override sets the project name bso-prod, so it never touches this dev project)
 # Images are pinned by digest (M02-S2B); refresh deliberately, never by tag drift.
 
 x-hardening: &hardening

@@ -14,6 +14,7 @@ def test_production_accepts_non_default_settings():
 
 @pytest.mark.parametrize("override", [
     {"database_url": "postgresql://bso:bso_dev@db:5432/bso"},
+    {"database_url": "postgresql://bso:<password>@db:5432/bso"},
     {"s3_access_key": "bso_dev"},
     {"s3_secret_key": "bso_dev_secret"},
     {"debug": True},

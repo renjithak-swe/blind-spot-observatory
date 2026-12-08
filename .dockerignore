@@ -8,6 +8,7 @@
 **/.mypy_cache
 **/.ruff_cache
 **/node_modules
+**/.playwright-cli
 apps/api/tests
 worker/tests
 apps/web

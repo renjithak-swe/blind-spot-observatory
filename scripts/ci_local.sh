@@ -37,6 +37,7 @@ step make test-db-up
 step make migrate-roundtrip
 step make test
 step make ratchet
+step make compose-check
 step make web-check
 step make check-assets
 step make web-security

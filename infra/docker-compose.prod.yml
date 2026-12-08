@@ -1,15 +1,27 @@
 # Production override (M02-S2B). Use with docker-compose.yml:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file prod.env config -q
+# The project name below keeps production off the dev project ("infra") and its volumes.
+# Storage: S3_ACCESS_KEY/S3_SECRET_KEY must be a scoped MinIO user (not the root user); create it
+# once with `mc admin user add` plus a policy limited to the bso-products bucket (see the S2B report).
 # Every secret is required (${VAR:?}): a missing one stops compose before anything starts, and the
 # API and worker refuse development defaults themselves (BSO_ENV=production). Copy prod.env.example.
 # Not verified against a provisioned production environment: none exists (see PROJECT_STATE).
 
+name: bso-prod
+
 x-readonly: &readonly
   read_only: true
-  tmpfs: ["/tmp"]
+  # Sized: tmpfs counts against the container memory limit.
+  tmpfs: ["/tmp:size=512m"]
+
+x-contained: &contained
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
 
 services:
   db:
+    <<: *contained
+    mem_limit: 2g
     ports: !reset []
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -45,12 +57,16 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
 
   storage:
+    <<: *contained
+    mem_limit: 1g
     ports: !reset []
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
 
   tiler:
+    <<: *contained
+    mem_limit: 2g
     ports: !reset []
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}

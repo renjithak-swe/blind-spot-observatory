@@ -43,7 +43,7 @@ class Settings(BaseSettings):
             if self.jwt_secret.startswith(("change-me", "test-only")):
                 raise ValueError("JWT_SECRET is a placeholder; refused in production")
             # M02-S2B: no development defaults may reach production.
-            if "bso_dev" in self.database_url or "localhost" in self.database_url:
+            if "bso_dev" in self.database_url or "localhost" in self.database_url or "<" in self.database_url:
                 raise ValueError("DATABASE_URL is the development default; refused in production")
             if self.object_storage_access_key == "bso_dev" or self.object_storage_secret_key == "bso_dev_secret":
                 raise ValueError("object storage credentials are the development defaults; refused in production")

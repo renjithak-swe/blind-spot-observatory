@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _fail_closed(self) -> "Settings":
         if self.bso_env == "production":
-            if "bso_dev" in self.database_url or "localhost" in self.database_url:
+            if "bso_dev" in self.database_url or "localhost" in self.database_url or "<" in self.database_url:
                 raise ValueError("DATABASE_URL is the development default; refused in production")
             if self.s3_access_key == "bso_dev" or self.s3_secret_key == "bso_dev_secret":
                 raise ValueError("S3 credentials are the development defaults; refused in production")
