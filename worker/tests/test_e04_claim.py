@@ -9,15 +9,11 @@ Requires live DB:  uv run pytest tests/test_e04_claim.py -v
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timedelta, timezone
 
 import asyncpg
 import pytest
-
 from bso_worker.claim import (
-    LEASE_SECONDS,
-    ClaimResult,
     mark_attempt_failed,
     renew_lease,
     try_claim,
@@ -102,7 +98,7 @@ async def test_renew_lease_valid_generation(conn, queued_job):
     assert claim is not None
 
     still_valid = await renew_lease(conn, job_id, claim.lease_generation, claim.attempt_id)
-    assert still_valid is True
+    assert still_valid == "RUNNING"
 
 
 async def test_fencing_stale_worker_publish_rejected(conn, queued_job):
@@ -134,7 +130,7 @@ async def test_fencing_stale_worker_publish_rejected(conn, queued_job):
     still_valid = await renew_lease(
         conn, job_id, claim_a.lease_generation, claim_a.attempt_id
     )
-    assert still_valid is False
+    assert still_valid is None  # evicted
 
     # A's attempt record should be ABANDONED
     state = await conn.fetchval(

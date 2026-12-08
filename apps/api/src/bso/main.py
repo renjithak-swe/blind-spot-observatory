@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -43,7 +44,17 @@ app = FastAPI(
     redoc_url="/redoc" if _docs else None,
     openapi_url="/openapi.json" if _docs else None,
 )
-app.add_middleware(BodyLimit, max_bytes=settings.max_body_bytes)  # M02-S3: 413 before any parsing
+app.add_middleware(BodyLimit, max_bytes=settings.max_body_bytes)
+
+
+@app.middleware("http")
+async def tiles_never_cached(request: Request, call_next: Any) -> Any:
+    """Every tile answer, errors included, is private and unstored (M02-S4 review)."""
+    response = await call_next(request)
+    if "/tiles/" in request.url.path:
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Vary"] = "Authorization"
+    return response  # M02-S3: 413 before any parsing
 
 
 @app.exception_handler(RequestValidationError)

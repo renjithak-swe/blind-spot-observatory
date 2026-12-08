@@ -6,7 +6,6 @@ Tests the SSRF guard and scheme rejection without live HTTP.
 from __future__ import annotations
 
 import pytest
-
 from bso_worker.assets import DownloadError, download_cog
 
 

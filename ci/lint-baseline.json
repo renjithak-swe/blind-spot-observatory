@@ -22,18 +22,9 @@
   "scripts/seed_bellandur.py|F401": 1,
   "scripts/seed_bellandur.py|F541": 5,
   "scripts/seed_bellandur.py|I001": 1,
-  "worker/src/bso_worker/claim.py|SIM105": 1,
-  "worker/src/bso_worker/claim.py|UP017": 3,
-  "worker/src/bso_worker/claim.py|UP041": 1,
-  "worker/src/bso_worker/manifest.py|UP017": 2,
   "worker/src/bso_worker/ndvi.py|SIM108": 1,
   "worker/tests/conftest.py|UP017": 1,
-  "worker/tests/test_e04_assets.py|I001": 1,
-  "worker/tests/test_e04_claim.py|F401": 3,
-  "worker/tests/test_e04_claim.py|I001": 1,
-  "worker/tests/test_e04_claim.py|UP017": 1,
-  "worker/tests/test_e04_ndvi.py|F401": 1,
-  "worker/tests/test_e04_ndvi.py|I001": 1
+  "worker/tests/test_e04_claim.py|UP017": 1
  },
  "mypy": {
   "apps/api/src/bso/modules/annotations/router.py|type-arg": 2,
@@ -53,9 +44,6 @@
   "apps/api/src/bso/modules/proposals/router.py|union-attr": 2,
   "apps/api/src/bso/modules/provenance/router.py|type-arg": 4,
   "apps/api/src/bso/modules/reviews/router.py|union-attr": 5,
-  "worker/src/bso_worker/assets.py|unused-ignore": 1,
-  "worker/src/bso_worker/claim.py|type-arg": 1,
-  "worker/src/bso_worker/manifest.py|no-any-return": 2,
-  "worker/src/bso_worker/manifest.py|type-arg": 1
+  "worker/src/bso_worker/assets.py|unused-ignore": 1
  }
 }

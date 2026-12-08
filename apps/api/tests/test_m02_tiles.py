@@ -122,3 +122,37 @@ async def test_tile_coordinates_and_tiler_answers(tiler: list, monkeypatch: pyte
         assert (await a.c.get(f"{base}/1/0/0.png", headers=a.h)).status_code == 502
         monkeypatch.setattr(settings, "tiler_url", "")
         assert (await a.c.get(f"{base}/1/0/0.png", headers=a.h)).status_code == 503
+
+
+async def test_tile_errors_are_not_cacheable_and_busy_tiler_sheds_load(tiler: list, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with client() as c:
+        a = await _login(c, f"tile-{uuid4().hex[:6]}")
+        exp = await _published(a)
+        r = await c.get(f"/api/v1/processing-experiments/{exp}/tiles/0/0/0.png")  # hidden from guests
+        assert r.status_code == 404 and r.headers["cache-control"] == "private, no-store"
+        monkeypatch.setattr(processing, "_tiles_inflight", settings.max_tiler_concurrency)
+        r = await a.c.get(f"/api/v1/processing-experiments/{exp}/tiles/0/0/0.png", headers=a.h)
+        assert (r.status_code, r.headers["retry-after"]) == (503, "1")
+        assert tiler == []
+
+
+async def test_cancel_job() -> None:
+    from sqlalchemy import text as sql
+    async with client() as c:
+        a = await _login(c, f"cancel-{uuid4().hex[:6]}")
+        outsider = await _login(c, f"out-{uuid4().hex[:6]}")
+        inv, ver = await _investigation_with_version(a, SMALL_FOOTPRINT)
+        exp = (await a.post("/api/v1/processing-experiments", _experiment(inv, ver))).json()["experiment_id"]
+        jobs = []
+        for key in ("c1", "c2"):
+            r = await a.c.post(f"/api/v1/processing-experiments/{exp}/jobs", headers={**a.h, "Idempotency-Key": key})
+            jobs.append(r.json()["job_id"])
+        assert (await outsider.post(f"/api/v1/processing-jobs/{jobs[0]}/cancel", {})).status_code == 404
+        r = await a.post(f"/api/v1/processing-jobs/{jobs[0]}/cancel", {})
+        assert (r.status_code, r.json()["status"]) == (200, "CANCELLED")
+        assert (await a.post(f"/api/v1/processing-jobs/{jobs[0]}/cancel", {})).status_code == 409
+        async with db() as s:
+            await s.execute(sql("UPDATE bso.processing_job SET status = 'RUNNING' WHERE id = CAST(:j AS uuid)"),
+                            {"j": jobs[1]})
+        r = await a.post(f"/api/v1/processing-jobs/{jobs[1]}/cancel", {})
+        assert r.json()["status"] == "CANCEL_REQUESTED"

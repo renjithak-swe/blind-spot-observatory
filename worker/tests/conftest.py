@@ -56,7 +56,7 @@ def cancel_stale_jobs() -> None:
                 "UPDATE bso.processing_job "
                 "SET status = 'FAILED', error_code = 'TEST_CLEANUP', "
                 "finished_at = $1, updated_at = $1 "
-                "WHERE status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT')",
+                "WHERE status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT', 'CANCEL_REQUESTED')",
                 now,
             )
         finally:

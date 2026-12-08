@@ -7,8 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-
-from bso_worker.ndvi import compute_ndvi, NODATA_OUT
+from bso_worker.ndvi import compute_ndvi
 
 
 def _dn(val: int) -> np.ndarray:

@@ -6,18 +6,20 @@ Credentials and signed URL query strings are stripped from logs.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
+from bso_domain.ssrf import MAX_REDIRECTS
 
 from bso.modules.catalogue.domain import AssetAccessResult, AssetAvailability
 from bso.modules.catalogue.ssrf import SsrfError, assert_safe_url, pinned_client
 
 log = logging.getLogger(__name__)
 
-_MAX_REDIRECTS = 5
+_MAX_REDIRECTS = MAX_REDIRECTS  # one cap for every outbound fetch
 
 
 def _safe_log_url(url: str) -> str:
@@ -58,7 +60,7 @@ async def check_asset_access(
     current_url = href
     for _hop in range(_MAX_REDIRECTS + 1):
         try:
-            assert_safe_url(current_url, allowed_hosts)
+            await asyncio.to_thread(assert_safe_url, current_url, allowed_hosts)  # DNS off the loop
         except SsrfError as exc:
             log.warning("SSRF check blocked asset fetch: %s", exc)
             return AssetAccessResult(

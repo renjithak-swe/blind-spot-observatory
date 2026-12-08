@@ -20,7 +20,8 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
 
     # COG download: comma-separated allowed hostnames for SSRF guard
-    allowed_asset_hosts: str = "cdn.dataspace.copernicus.eu,zipper.dataspace.copernicus.eu"
+    # Matches apps/api/providers.toml asset_hosts: the hosts whose band COGs may be fetched.
+    allowed_asset_hosts: str = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com,zipper.dataspace.copernicus.eu"
 
     # Required, no default: a deployment must name itself (M02-S2B, as in the API).
     bso_env: Literal["development", "test", "production"]

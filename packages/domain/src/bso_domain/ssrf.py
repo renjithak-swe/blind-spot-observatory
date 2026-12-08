@@ -57,6 +57,8 @@ def _check_addresses(hostname: str, addresses: Iterable[str]) -> list[str]:
 
 def assert_safe_url(url: str, allowed_hosts: list[str]) -> None:
     """Raise SsrfError unless `url` may be fetched. allowed_hosts: the provider's asset_hosts."""
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):  # urlparse silently strips some of these
+        raise SsrfError("URL contains whitespace or control characters")
     parsed = urlparse(url)
     if parsed.scheme != "https":
         raise SsrfError(f"Only https is fetched; scheme {parsed.scheme!r} rejected")
@@ -100,8 +102,14 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
             addresses = _check_addresses(host, (str(i[4][0]) for i in infos))
         except SsrfError as exc:
             raise httpcore.ConnectError(str(exc)) from exc
-        return await self._inner.connect_tcp(addresses[0], port, timeout=timeout,
-                                             local_address=local_address, socket_options=socket_options)
+        last: Exception | None = None
+        for address in dict.fromkeys(addresses):  # every address passed the check; try each in turn
+            try:
+                return await self._inner.connect_tcp(address, port, timeout=timeout,
+                                                     local_address=local_address, socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                last = exc
+        raise httpcore.ConnectError(f"could not connect to {host!r}: {last}")
 
     async def connect_unix_socket(self, *args: Any, **kwargs: Any) -> httpcore.AsyncNetworkStream:
         raise httpcore.ConnectError("unix sockets are never used for outbound fetches")
@@ -113,7 +121,7 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
 def pinned_client(timeout: float) -> httpx.AsyncClient:
     transport = httpx.AsyncHTTPTransport()
     # httpx exposes no network_backend option; swap in a pool that uses the pinned backend.
-    # tests/test_ssrf_pinning proves this still takes effect if httpx internals change.
+    # apps/api/tests/test_m02_ssrf.py (pinned client test) proves this still takes effect if httpx internals change.
     transport._pool = httpcore.AsyncConnectionPool(
         ssl_context=httpx.create_ssl_context(), network_backend=PinnedBackend())
     return httpx.AsyncClient(transport=transport, follow_redirects=False, timeout=timeout, trust_env=False)

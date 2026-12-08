@@ -127,6 +127,7 @@ services:
       AWS_SECRET_ACCESS_KEY: bso_dev_secret
       AWS_S3_ENDPOINT: http://storage:9000
       AWS_DEFAULT_REGION: us-east-1
+      AWS_VIRTUAL_HOSTING: "FALSE"  # path-style: bucket.storage does not resolve (S4 review M1)
       GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
       VSI_CACHE: "TRUE"
     profiles:

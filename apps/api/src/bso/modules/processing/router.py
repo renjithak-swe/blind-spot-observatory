@@ -27,7 +27,7 @@ from bso import admission, policy
 from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.config import settings
-from bso.db.session import DbDep
+from bso.db.session import DbDep, async_session_factory
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
 log = logging.getLogger(__name__)
@@ -367,6 +367,26 @@ async def get_job(job_id: UUID, db: DbDep, actor: OptionalActorDep) -> JobDetail
 # GET /api/v1/investigations/{investigation_id}/processing-jobs
 # ---------------------------------------------------------------------------
 
+@router.post("/api/v1/processing-jobs/{job_id}/cancel")
+async def cancel_job(job_id: UUID, db: DbDep, actor: ActorDep) -> dict[str, str]:
+    """A job that has not started is cancelled at once; a running one is asked to stop (its worker
+    sees the request at the next heartbeat, kills the run and records CANCELLED under the fence)."""
+    await policy.require_child(db, actor, "processing_job", job_id, "write")
+    status = await db.scalar(text("""
+        UPDATE bso.processing_job
+        SET status = CASE WHEN status = 'RUNNING' THEN 'CANCEL_REQUESTED'::bso.processing_job_state
+                          ELSE 'CANCELLED'::bso.processing_job_state END,
+            finished_at = CASE WHEN status = 'RUNNING' THEN finished_at ELSE now() END,
+            lease_owner = CASE WHEN status = 'RUNNING' THEN lease_owner END,
+            updated_at = now()
+        WHERE id = CAST(:id AS uuid) AND status IN ('QUEUED', 'RETRY_WAIT', 'RUNNING')
+        RETURNING status::text
+    """), {"id": str(job_id)})
+    if status is None:
+        raise HTTPException(status_code=409, detail="Job has already finished or is being cancelled")
+    return {"job_id": str(job_id), "status": str(status)}
+
+
 @router.get("/api/v1/investigations/{investigation_id}/processing-jobs")
 async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: OptionalActorDep, page: PageDep) -> list[dict]:
     await policy.require_investigation(db, actor, investigation_id)
@@ -475,17 +495,28 @@ async def get_tile(
     z: Annotated[int, Path(ge=0, le=22)],
     x: Annotated[int, Path(ge=0)],
     y: Annotated[int, Path(ge=0)],
-    db: DbDep,
     actor: OptionalActorDep,
 ) -> Response:
     if x >= 2**z or y >= 2**z:
         raise HTTPException(status_code=422, detail="tile outside the zoom level")
-    await policy.require_child(db, actor, "processing_experiment", experiment_id)
-    uri = _product_uri((await _latest_manifest(db, experiment_id)).manifest_content)
+    # Own short session, closed before the tiler call: a map pan fans out dozens of tiles, and
+    # holding a pooled connection per tile would starve every other endpoint (S4 review M2).
+    async with async_session_factory() as db:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with db.begin():
+            await policy.require_child(db, actor, "processing_experiment", experiment_id)
+            uri = _product_uri((await _latest_manifest(db, experiment_id)).manifest_content)
     if not settings.tiler_url:
         raise HTTPException(status_code=503, detail="Raster tiles are not configured")
-    resp = await fetch_tile(f"{settings.tiler_url.rstrip('/')}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
-                            {"url": uri, **_RENDER})
+    global _tiles_inflight
+    if _tiles_inflight >= settings.max_tiler_concurrency:
+        raise HTTPException(status_code=503, detail="Raster tiles are busy; retry shortly",
+                            headers={"Retry-After": "1", "Cache-Control": "no-store"})
+    _tiles_inflight += 1
+    try:
+        resp = await fetch_tile(f"{settings.tiler_url.rstrip('/')}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
+                                {"url": uri, **_RENDER})
+    finally:
+        _tiles_inflight -= 1
     # Restricted imagery must never sit in a shared cache: every tile is private and unstored.
     headers = {"Cache-Control": "private, no-store", "Vary": "Authorization"}
     if resp.status_code == 404:  # outside the raster's bounds
@@ -496,11 +527,17 @@ async def get_tile(
     return Response(content=resp.content, media_type="image/png", headers=headers)
 
 
+_tiles_inflight = 0
+_tiler_client: httpx.AsyncClient | None = None
+
+
 async def fetch_tile(url: str, params: dict[str, str]) -> httpx.Response:
-    """One request to the internal tiler (no redirects, no proxy environment)."""
+    """One request to the internal tiler over a shared client (no redirects, no proxy environment)."""
+    global _tiler_client
+    if _tiler_client is None:
+        _tiler_client = httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False)
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
-            return await client.get(url, params=params)
+        return await _tiler_client.get(url, params=params)
     except httpx.HTTPError as exc:
         log.warning("tiler unreachable: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Raster unavailable") from exc
