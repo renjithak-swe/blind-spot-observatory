@@ -13,7 +13,8 @@ import sys
 FILES = ["-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.prod.yml"]
 DEV_VALUES = ("bso_dev", "change-me", "test-only", "localhost")
 REQUIRED = ["POSTGRES_PASSWORD", "JWT_SECRET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "MINIO_ROOT_USER",
-            "MINIO_ROOT_PASSWORD", "DATABASE_URL", "WORKER_DATABASE_URL"]
+            "MINIO_ROOT_PASSWORD", "DATABASE_URL", "WORKER_DATABASE_URL",
+            "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "PUBLIC_BASE_URL"]
 
 
 def render(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -29,6 +30,7 @@ def main() -> int:
     env = {k: secrets.token_urlsafe(24) for k in REQUIRED}
     env["DATABASE_URL"] = f"postgresql+asyncpg://bso:{env['POSTGRES_PASSWORD']}@db:5432/bso"
     env["WORKER_DATABASE_URL"] = f"postgresql://bso:{env['POSTGRES_PASSWORD']}@db:5432/bso"
+    env["OIDC_ISSUER"], env["PUBLIC_BASE_URL"] = "https://tenant.example.auth0.com/", "https://bso.example"
     r = render(env)
     if r.returncode != 0:
         print(r.stderr, file=sys.stderr)
@@ -61,8 +63,12 @@ def main() -> int:
         errors.append("tiler: the api shares no network with it")
     if not str((cfg["services"]["api"].get("environment") or {}).get("TILER_URL", "")).startswith("http://tiler"):
         errors.append("api: TILER_URL does not name the internal tiler")
-    if (cfg["services"]["api"].get("environment") or {}).get("DEV_AUTH_ENABLED") != "false":
+    api_env = cfg["services"]["api"].get("environment") or {}
+    if api_env.get("DEV_AUTH_ENABLED") != "false":
         errors.append("api: DEV_AUTH_ENABLED is not false")
+    # M01-S4: session cookies only over https.
+    if api_env.get("SESSION_COOKIE_SECURE") != "true" or not str(api_env.get("PUBLIC_BASE_URL", "")).startswith("https://"):
+        errors.append("api: SESSION_COOKIE_SECURE/PUBLIC_BASE_URL allow cookies over plain http")
     for e in errors:
         print(f"compose-prod: FAIL {e}")
     if not errors:

@@ -602,8 +602,9 @@ p { margin: 0 0 var(--spacing-sm); }
 .auth-form input { background: rgba(245,240,232,0.08); border: 1px solid rgba(245,240,232,0.2); border-radius: 4px; padding: 5px 8px; font-size: 12px; color: var(--sidebar-text); }
 .auth-form input::placeholder { color: var(--sidebar-muted); }
 .auth-form input:focus { outline: none; border-color: var(--color-ochre); }
-.auth-form button[type="submit"] { background: var(--color-clay); color: var(--color-ivory); border: none; border-radius: 4px; padding: 5px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
-.auth-form button[type="submit"]:disabled { opacity: 0.6; cursor: not-allowed; }
+.auth-form form { display: flex; flex-direction: column; gap: 6px; }
+.auth-form button { background: var(--color-clay); color: var(--color-ivory); border: none; border-radius: 4px; padding: 5px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
+.auth-form button:disabled { opacity: 0.6; cursor: not-allowed; }
 .auth-error { font-size: 11px; color: #F87171; margin: 0; }
 
 /* ===== Responsive ===== */

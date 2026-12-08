@@ -148,7 +148,9 @@ class TestAuthEndpoints:
         from bso.main import app
 
         # discovery/search is intentionally open (read-only semantics, no data mutation)
-        exempted = {"/api/v1/auth/token", "/api/v1/discovery/search"}
+        # Sign-in endpoints (no actor yet) and logout (acts on the caller's own cookie only).
+        exempted = {"/api/v1/auth/token", "/api/v1/auth/dev-session", "/api/v1/auth/logout",
+                    "/api/v1/discovery/search"}
         failures: list[str] = []
         checked = 0
 
@@ -231,6 +233,7 @@ _PROD_OK = {
     "bso_env": "production", "jwt_secret": "p" * 48, "dev_auth_enabled": False, "dev_stewards": "",
     "database_url": "postgresql+asyncpg://app@db.internal:5432/bso", "debug": False,
     "object_storage_access_key": "prod-key", "object_storage_secret_key": "prod-secret-value",
+    "public_base_url": "https://bso.example", "session_cookie_secure": True,
 }
 
 
@@ -241,6 +244,8 @@ _PROD_OK = {
     {"object_storage_access_key": "bso_dev"},
     {"object_storage_secret_key": "bso_dev_secret"},
     {"debug": True},
+    {"session_cookie_secure": False},  # M01-S4: session cookies only over https in production
+    {"public_base_url": "http://bso.example"},
 ])
 def test_production_refuses_development_defaults(override):
     from bso.config import Settings

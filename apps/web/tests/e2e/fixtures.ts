@@ -56,6 +56,8 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
     rec.dialogs.push(`${d.type()}: ${d.message()}`);
     void d.dismiss();
   });
+  // Guest session by default (M01-S4 cookie session); a test may pass its own answer.
+  api = { "GET /api/v1/auth/session": { authenticated: false, methods: { oidc: false, dev: true } }, ...api };
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     // Only the app's own origin is local; other local ports (e.g. a dev TiTiler on :8080) are

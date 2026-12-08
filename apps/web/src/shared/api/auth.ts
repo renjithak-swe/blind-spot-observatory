@@ -1,42 +1,67 @@
-const TOKEN_KEY = "bso_token";
-const USER_KEY = "bso_user";
+// Browser session (M01-S4 BFF). The session lives in an HttpOnly cookie the page cannot read;
+// no token is ever stored in localStorage or sessionStorage. The page keeps only the CSRF token
+// (in memory) that the API hands out with GET /api/v1/auth/session.
 
-export function getToken(): string | null {
-  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+export interface SessionInfo {
+  authenticated: boolean;
+  methods: { oidc: boolean; dev: boolean };
+  csrf_token?: string;
+  actor?: { id: string; display_name: string };
 }
 
-export function getStoredUser(): string | null {
-  try { return localStorage.getItem(USER_KEY); } catch { return null; }
+let csrf: string | null = null;
+
+export function csrfToken(): string | null {
+  return csrf;
 }
 
-export function setToken(token: string, username: string): void {
-  try {
-    localStorage.setItem(TOKEN_KEY, token);
-    localStorage.setItem(USER_KEY, username);
-  } catch { /* private window or storage blocked */ }
-}
-
-export function clearToken(): void {
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-  } catch { /* ignore */ }
+function changed(): void {
   window.dispatchEvent(new Event("bso-auth"));
 }
 
-// Dev identity only (M01-S1): username, no password. The OIDC session (M01-S4) replaces this,
-// and the token leaves localStorage then (recorded gap).
-export async function login(username: string): Promise<void> {
-  const res = await fetch("/api/v1/auth/token", {
+export async function fetchSession(): Promise<SessionInfo> {
+  const res = await fetch("/api/v1/auth/session", { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`Session check failed (${res.status})`);
+  const info = await res.json() as SessionInfo;
+  csrf = info.authenticated ? info.csrf_token ?? null : null;
+  return info;
+}
+
+/** The API answered 401: the session ended (expiry, logout elsewhere, account disabled). */
+export function sessionEnded(): void {
+  csrf = null;
+  changed();
+}
+
+/** Full-page navigation to the provider; the API validates `returnTo` (local paths only). */
+export function signInWithProvider(returnTo: string = window.location.pathname + window.location.search): void {
+  window.location.assign(`/api/v1/auth/login?${new URLSearchParams({ return_to: returnTo })}`);
+}
+
+// Dev identity only (development/test): username, no password, same cookie session as OIDC.
+export async function devSignIn(username: string): Promise<void> {
+  const res = await fetch("/api/v1/auth/dev-session", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ username }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as { detail?: string };
-    throw new Error(body?.detail ?? `Login failed (${res.status})`);
+    throw new Error(typeof body?.detail === "string" ? body.detail : `Sign-in failed (${res.status})`);
   }
-  const data = await res.json() as { access_token: string };
-  setToken(data.access_token, username);
-  window.dispatchEvent(new Event("bso-auth"));
+  changed();
+}
+
+export async function signOut(): Promise<void> {
+  const res = await fetch("/api/v1/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: csrf ? { "X-CSRF-Token": csrf } : {},
+  });
+  csrf = null;
+  const body = res.ok ? await res.json().catch(() => ({})) as { logout_url?: string | null } : {};
+  // The provider's own session ends too, if it offers RP-initiated logout (URL built by the API).
+  if (body.logout_url) window.location.assign(body.logout_url);
+  else changed();
 }

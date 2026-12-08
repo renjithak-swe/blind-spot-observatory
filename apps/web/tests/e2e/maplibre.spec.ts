@@ -4,7 +4,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { INV_ID, investigation, ivoryPixelCount, mockApp, PNG_1PX } from "./fixtures";
 
-const TOKEN_KEY_E2E = "bso_token"; // shared/api/auth.ts TOKEN_KEY
 
 /** Collects page errors and console errors, ignoring the blocked-network noise we cause on purpose. */
 function watchErrors(page: Page): string[] {
@@ -103,16 +102,18 @@ test("investigation map: AOI boundary, raster tile layer from a processing manif
       produced_at: "2026-12-01T00:00:00Z",
     },
   });
-  // M02-S4: tiles come only from our API, by experiment id, with the caller's token. Registered
-  // after mockApp, so this route answers tile requests first.
-  const tileRequests: { url: string; auth: string | undefined }[] = [];
-  await page.route("**/api/v1/processing-experiments/*/tiles/**", (route) => {
-    tileRequests.push({ url: route.request().url(), auth: route.request().headers()["authorization"] });
+  // M02-S4 + M01-S4: tiles come only from our API, by experiment id, with the HttpOnly session
+  // cookie and no Authorization header. Registered after mockApp, so this route answers tiles first.
+  const tileRequests: { url: string; auth: string | undefined; cookie: string | undefined }[] = [];
+  await page.route("**/api/v1/processing-experiments/*/tiles/**", async (route) => {
+    const h = await route.request().allHeaders();
+    tileRequests.push({ url: route.request().url(), auth: h["authorization"], cookie: h["cookie"] });
     return route.fulfill({ contentType: "image/png", body: PNG_1PX, headers: { "Cache-Control": "private, no-store" } });
   });
   const allRequests: string[] = [];
   page.on("request", (r) => allRequests.push(r.url()));
-  await page.addInitScript((key) => localStorage.setItem(key, "e2e-token"), TOKEN_KEY_E2E);
+  const appOrigin = new URL(test.info().project.use.baseURL ?? "").origin;
+  await page.context().addCookies([{ name: "bso_session", value: "e2e-session", url: appOrigin, httpOnly: true, sameSite: "Lax" }]);
   await page.goto(`/investigations/${INV_ID}`);
   await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
@@ -125,7 +126,8 @@ test("investigation map: AOI boundary, raster tile layer from a processing manif
   const origin = new URL(page.url()).origin;
   for (const t of tileRequests) {
     expect(t.url.startsWith(`${origin}/api/v1/processing-experiments/${expId}/tiles/`)).toBe(true);
-    expect(t.auth).toBe("Bearer e2e-token");
+    expect(t.auth).toBeUndefined();
+    expect(t.cookie).toContain("bso_session=e2e-session");
   }
   expect(allRequests.filter((u) => /:8080|s3%3A|s3:\/\/|\/cog\//.test(u))).toEqual([]); // never the tiler or a raw object
   expect(errors).toEqual([]);

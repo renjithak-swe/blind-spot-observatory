@@ -22,6 +22,20 @@ class Settings(BaseSettings):
     dev_auth_enabled: bool = False
     # Comma-separated dev usernames that receive a global STEWARD grant on first login.
     dev_stewards: str = ""
+    # M01-S4 OIDC backend-for-frontend (A19; Auth0 is the initial provider, D-F-1). All empty =
+    # OIDC off. The client is confidential: the secret stays on the server, never in the web app.
+    oidc_issuer: str = ""  # exact `iss`, e.g. https://<tenant>.<region>.auth0.com/ (trailing slash)
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    # Optional: accept Bearer access tokens issued for this API audience (never ID tokens).
+    oidc_api_audience: str = ""
+    # The browser origin of the app. redirect_uri and the logout return URL are built from it,
+    # never from the request's Host header.
+    public_base_url: str = "http://localhost:5173"
+    session_cookie_secure: bool = True  # false only for plain-http test clients; refused in production
+    session_absolute_hours: int = 12
+    session_idle_minutes: int = 120
+    login_per_minute: int = 20
     object_storage_url: str = "http://localhost:9000"
     object_storage_access_key: str = "bso_dev"
     object_storage_secret_key: str = "bso_dev_secret"
@@ -56,10 +70,23 @@ class Settings(BaseSettings):
     def dev_steward_set(self) -> frozenset[str]:
         return frozenset(u.strip() for u in self.dev_stewards.split(",") if u.strip())
 
+    @property
+    def oidc_enabled(self) -> bool:
+        return bool(self.oidc_issuer)
+
     @model_validator(mode="after")
     def _fail_closed(self) -> "Settings":
         if len(self.jwt_secret.encode()) < 32:
             raise ValueError("JWT_SECRET must be at least 32 bytes")
+        oidc = (self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)
+        if any(oidc) and not all(oidc):
+            raise ValueError("OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET are set together or not at all")
+        if self.oidc_issuer and not self.oidc_issuer.startswith("https://"):
+            raise ValueError("OIDC_ISSUER must be an https URL")
+        if self.oidc_api_audience and self.oidc_api_audience == self.oidc_client_id:
+            raise ValueError("OIDC_API_AUDIENCE must differ from OIDC_CLIENT_ID (ID tokens are not access tokens)")
+        if not self.public_base_url.startswith(("https://", "http://")) or self.public_base_url.endswith("/"):
+            raise ValueError("PUBLIC_BASE_URL must be an origin like https://bso.example (no trailing slash)")
         if self.bso_env == "production":
             if self.dev_auth_enabled or self.dev_stewards:
                 raise ValueError("dev identity (DEV_AUTH_ENABLED / DEV_STEWARDS) is refused in production")
@@ -70,6 +97,8 @@ class Settings(BaseSettings):
                 raise ValueError("DATABASE_URL is the development default; refused in production")
             if self.object_storage_access_key == "bso_dev" or self.object_storage_secret_key == "bso_dev_secret":
                 raise ValueError("object storage credentials are the development defaults; refused in production")
+            if not self.session_cookie_secure or not self.public_base_url.startswith("https://"):
+                raise ValueError("production sessions need SESSION_COOKIE_SECURE and an https PUBLIC_BASE_URL")
             if self.debug:
                 raise ValueError("DEBUG echoes SQL and parameters to logs; refused in production")
         return self

@@ -1,4 +1,4 @@
-import { getToken, clearToken } from "./auth";
+import { csrfToken, fetchSession, sessionEnded } from "./auth";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -6,13 +6,20 @@ export class ApiError extends Error {
   }
 }
 
+const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// Same-origin requests carry the HttpOnly session cookie by themselves; state changes also carry
+// the CSRF token (M01-S4).
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getToken();
   const headers = new Headers(init?.headers);
-  if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(path, { ...init, headers });
+  if (!SAFE.has((init?.method ?? "GET").toUpperCase())) {
+    if (!csrfToken()) await fetchSession().catch(() => undefined);
+    const token = csrfToken();
+    if (token) headers.set("X-CSRF-Token", token);
+  }
+  const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
   if (!res.ok) {
-    if (res.status === 401) clearToken(); // stale token — clears storage and fires bso-auth event
+    if (res.status === 401) sessionEnded();
     let detail = `${res.status} ${res.statusText}`;
     try {
       const body = await res.json();

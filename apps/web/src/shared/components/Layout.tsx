@@ -1,43 +1,47 @@
 import { NavLink } from "react-router-dom";
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import type { ReactNode, FormEvent } from "react";
-import { getStoredUser, clearToken, login } from "../api/auth";
+import { useQueryClient } from "@tanstack/react-query";
+import { devSignIn, signInWithProvider, signOut } from "../api/auth";
+import { useSession } from "../api/useSession";
+
+// Fixed reasons from the API's ?auth_error= redirect; the provider's own text is never shown.
+const AUTH_ERRORS: Record<string, string> = {
+  login_cancelled: "Sign-in was cancelled.",
+  login_expired: "The sign-in link expired. Please try again.",
+  account_disabled: "This account is disabled.",
+};
 
 function AuthSection() {
-  const [user, setUser] = useState<string | null>(getStoredUser);
+  const session = useSession();
+  const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const code = new URLSearchParams(window.location.search).get("auth_error");
+    return code ? AUTH_ERRORS[code] ?? "Sign-in failed. Please try again." : null;
+  });
   const [username, setUsername] = useState("");
 
-  const refresh = useCallback(() => setUser(getStoredUser()), []);
-
-  useEffect(() => {
-    window.addEventListener("bso-auth", refresh);
-    return () => window.removeEventListener("bso-auth", refresh);
-  }, [refresh]);
-
-  async function handleLogin(e: FormEvent) {
-    e.preventDefault();
+  async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
-      await login(username);
-      setUsername("");
+      await action();
+      await qc.invalidateQueries();  // what is visible depends on who is signed in
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(err instanceof Error ? err.message : "Sign-in failed");
     } finally {
       setBusy(false);
     }
   }
 
-  if (user) {
+  if (!session) return <div className="auth-section" aria-busy="true" />;
+
+  if (session.authenticated) {
     return (
       <div className="auth-section">
-        <span className="auth-user">{user}</span>
-        <button
-          className="auth-signout"
-          onClick={() => { clearToken(); }}
-        >
+        <span className="auth-user">{session.actor?.display_name}</span>
+        <button className="auth-signout" disabled={busy} onClick={() => run(signOut)}>
           Sign out
         </button>
       </div>
@@ -45,21 +49,30 @@ function AuthSection() {
   }
 
   return (
-    <form className="auth-form" onSubmit={handleLogin}>
-      <input
-        type="text"
-        placeholder="Dev username"
-        aria-label="Dev username (development sign-in, no password)"
-        value={username}
-        onChange={e => setUsername(e.target.value)}
-        autoComplete="username"
-        required
-      />
-      {error && <p className="auth-error">{error}</p>}
-      <button type="submit" disabled={busy}>
-        {busy ? "Signing in…" : "Sign in"}
-      </button>
-    </form>
+    <div className="auth-form">
+      {session.methods.oidc && (
+        <button type="button" onClick={() => signInWithProvider()}>
+          Sign in
+        </button>
+      )}
+      {session.methods.dev && (
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); void run(() => devSignIn(username)).then(() => setUsername("")); }}>
+          <input
+            type="text"
+            placeholder="Dev username"
+            aria-label="Dev username (development sign-in, no password)"
+            value={username}
+            onChange={e => setUsername(e.target.value)}
+            autoComplete="username"
+            required
+          />
+          <button type="submit" disabled={busy}>
+            {busy ? "Signing in…" : "Dev sign in"}
+          </button>
+        </form>
+      )}
+      {error && <p className="auth-error" role="alert">{error}</p>}
+    </div>
   );
 }
 

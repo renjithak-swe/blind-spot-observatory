@@ -53,7 +53,7 @@ async def tiles_never_cached(request: Request, call_next: Any) -> Any:
     response = await call_next(request)
     if "/tiles/" in request.url.path:
         response.headers["Cache-Control"] = "private, no-store"
-        response.headers["Vary"] = "Authorization"
+        response.headers["Vary"] = "Authorization, Cookie"
     return response
 
 

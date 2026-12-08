@@ -3,9 +3,11 @@
 The principal is a verified (issuer, subject). Authority never comes from the token: the
 actor, its status and its grants are read from BSO's database on every request.
 
-Today the only issuer is the dev/test issuer (username-only, DEV_AUTH_ENABLED, never in
-production). The OIDC backend-for-frontend (M01-S4, blocked on IdP selection) replaces
-`_verify_token` and `dev_login`; nothing below `authenticate()` changes.
+Two credentials reach `authenticate()`:
+- the BFF session cookie (M01-S4; bso/sessions.py), set after an OIDC login (bso/oidc.py) or a
+  dev login. State-changing requests on a cookie also need the X-CSRF-Token header.
+- a Bearer token: the dev/test issuer's HS256 token (DEV_AUTH_ENABLED, never in production), or an
+  OIDC access token for OIDC_API_AUDIENCE. An ID token is never accepted as a Bearer credential.
 """
 
 from __future__ import annotations
@@ -17,11 +19,12 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bso import oidc, sessions
 from bso.config import settings
 from bso.db.session import async_session_factory
 
@@ -62,8 +65,18 @@ def issue_token(issuer: str, subject: str) -> str:
     )
 
 
-def _verify_token(token: str) -> tuple[str, str]:
-    """Return (issuer, subject) of a valid token from an accepted issuer."""
+async def _verify_token(token: str) -> tuple[str, str]:
+    """Return (issuer, subject) of a valid Bearer token: dev HS256 or an OIDC API access token."""
+    try:
+        alg = jwt.get_unverified_header(token).get("alg")
+    except jwt.PyJWTError:
+        raise _unauthorized() from None
+    if alg in oidc.ALGORITHMS:
+        try:
+            ident = await oidc.verify_access_token(token)
+        except oidc.OidcError:
+            raise _unauthorized() from None
+        return ident.issuer, ident.subject
     try:
         claims = jwt.decode(
             token,
@@ -99,12 +112,35 @@ async def load_actor(session: AsyncSession, issuer: str, subject: str) -> Actor 
     return Actor(id=row.id, display_name=row.display_name, is_global_steward=row.steward) if row else None
 
 
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+async def _from_session(request: Request, value: str) -> Actor:
+    if request.method not in _SAFE_METHODS:
+        # CSRF: a cookie arrives on its own, so a state change must also prove it came from our
+        # page (the header) and, when the browser says, from our origin.
+        origin = request.headers.get("origin")
+        if (origin is not None and origin != settings.public_base_url) or not sessions.csrf_ok(
+                value, request.headers.get(sessions.CSRF_HEADER)):
+            raise HTTPException(status_code=403, detail="CSRF check failed")
+    async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with s.begin():
+            found = await sessions.lookup(s, value)
+    if found is None:
+        raise _unauthorized()
+    return Actor(id=found[0], display_name=found[1], is_global_steward=found[2])
+
+
 async def authenticate(
+    request: Request,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Actor:
     if creds is None:
+        cookie = request.cookies.get(sessions.cookie_name())
+        if cookie:
+            return await _from_session(request, cookie)
         raise _unauthorized()
-    issuer, subject = _verify_token(creds.credentials)
+    issuer, subject = await _verify_token(creds.credentials)
     async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
         async with s.begin():
             actor = await load_actor(s, issuer, subject)
@@ -120,10 +156,13 @@ async def require_steward(actor: Annotated[Actor, Depends(authenticate)]) -> Act
 
 
 async def optional_actor(
+    request: Request,
     creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Actor | None:
     """For routes open to guests: None without credentials; invalid credentials still get 401."""
-    return None if creds is None else await authenticate(creds)
+    if creds is None and not request.cookies.get(sessions.cookie_name()):
+        return None
+    return await authenticate(request, creds)
 
 
 ActorDep = Annotated[Actor, Depends(authenticate)]
@@ -170,13 +209,55 @@ async def provision_dev_actor(session: AsyncSession, username: str) -> None:
         )
 
 
-async def dev_login(username: str) -> dict[str, str]:
-    """Dev/test only: a token for `username` from the dev issuer. 404 when dev auth is off."""
+def _check_dev(username: str) -> None:
     if not dev_auth_allowed():
         raise HTTPException(status_code=404, detail="Not Found")
     if not _DEV_USERNAME.match(username):
         raise HTTPException(status_code=422, detail="username: 1-64 chars, lowercase letters, digits, _ . -")
+
+
+async def dev_login(username: str) -> dict[str, str]:
+    """Dev/test only: a token for `username` from the dev issuer. 404 when dev auth is off."""
+    _check_dev(username)
     async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
         async with s.begin():
             await provision_dev_actor(s, username)
     return {"access_token": issue_token(DEV_ISSUER, username), "token_type": "bearer"}
+
+
+async def dev_session(username: str, previous: str | None) -> str:
+    """Dev/test only: a BFF session for `username` (the web app's dev sign-in). Rotates any
+    previous session. 404 when dev auth is off."""
+    _check_dev(username)
+    async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with s.begin():
+            await provision_dev_actor(s, username)
+            actor = await load_actor(s, DEV_ISSUER, username)
+            if actor is None:
+                raise _unauthorized()
+            if previous:
+                await sessions.revoke(s, previous, "ROTATED")
+            return await sessions.create(s, actor.id, DEV_ISSUER)
+
+
+async def oidc_actor(session: AsyncSession, identity: oidc.Identity) -> UUID | None:
+    """The actor for a verified (issuer, subject), created on first login; None if not ACTIVE.
+
+    Identity is the (issuer, subject) pair only: no e-mail, name or profile claim is read, so
+    accounts are never linked by e-mail and no role comes from the provider. The display name is
+    neutral; public attribution is separate from authentication (owner decision D-F-1)."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(CAST(:k AS text)))"),
+                          {"k": f"{identity.issuer}:{identity.subject}"})
+    row = (await session.execute(
+        text("""SELECT a.id, a.status FROM bso.actor_identity i JOIN bso.actor a ON a.id = i.actor_id
+                WHERE i.issuer = CAST(:iss AS text) AND i.subject = CAST(:sub AS text)"""),
+        {"iss": identity.issuer, "sub": identity.subject})).one_or_none()
+    if row is not None:
+        return row.id if row.status == "ACTIVE" else None
+    actor_id: UUID = (await session.execute(
+        text("INSERT INTO bso.actor (display_name) VALUES ('Participant') RETURNING id"))).scalar_one()
+    await session.execute(
+        text("""INSERT INTO bso.actor_identity (actor_id, issuer, subject)
+                VALUES (CAST(:a AS uuid), CAST(:iss AS text), CAST(:sub AS text))"""),
+        {"a": str(actor_id), "iss": identity.issuer, "sub": identity.subject})
+    return actor_id

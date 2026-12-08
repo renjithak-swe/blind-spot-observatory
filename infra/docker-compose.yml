@@ -63,6 +63,12 @@ services:
       DEV_AUTH_ENABLED: "true"
       DEV_STEWARDS: steward
       TILER_URL: http://tiler:80  # internal network only (M02-S4)
+      # M01-S4 OIDC (Auth0). Off unless set in the shell or a gitignored infra/.env; see
+      # docs/implementation/AUTH0_SETUP.md. The browser origin is the Vite dev server.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:5173}
     networks: [default, tiles]
     depends_on:
       migrate:

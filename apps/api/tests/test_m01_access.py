@@ -28,6 +28,12 @@ pytestmark = pytest.mark.integration
 INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/health"): "public",
     ("POST", "/api/v1/auth/token"): "public",
+    # M01-S4 BFF: sign-in endpoints are public by nature; session/logout act on the caller's own cookie.
+    ("GET", "/api/v1/auth/login"): "public",
+    ("GET", "/api/v1/auth/callback"): "public",
+    ("GET", "/api/v1/auth/session"): "public",
+    ("POST", "/api/v1/auth/logout"): "public",
+    ("POST", "/api/v1/auth/dev-session"): "public",
     ("GET", "/api/v1/discovery/providers"): "public",
     ("POST", "/api/v1/discovery/search"): "public",
     ("GET", "/api/v1/investigations"): "visible",

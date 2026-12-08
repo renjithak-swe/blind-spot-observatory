@@ -5,7 +5,7 @@ import { investigationsApi, type InvestigationSummary } from "../api";
 import { CreateInvestigationForm } from "../components/CreateInvestigationForm";
 import { Spinner } from "../../../shared/components/Spinner";
 import { ErrorMessage } from "../../../shared/components/ErrorMessage";
-import { getStoredUser } from "../../../shared/api/auth";
+import { useSession } from "../../../shared/api/useSession";
 
 function statusClass(s: string) {
   return `badge badge-status-${s.toLowerCase()}`;
@@ -14,7 +14,7 @@ function statusClass(s: string) {
 function InvCard({ inv }: { inv: InvestigationSummary }) {
   const qc = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const isLoggedIn = !!getStoredUser();
+  const isLoggedIn = !!useSession()?.authenticated;
 
   const deleteMutation = useMutation({
     mutationFn: () => investigationsApi.delete(inv.id),

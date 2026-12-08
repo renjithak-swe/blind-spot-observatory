@@ -12,7 +12,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { discoveryApi, bboxToPolygon, type CandidateItem } from "../../discovery/api";
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { investigationsApi } from "../../investigations/api";
-import { getStoredUser } from "../../../shared/api/auth";
+import { useSession } from "../../../shared/api/useSession";
 import { Spinner } from "../../../shared/components/Spinner";
 
 // ─── types / helpers ──────────────────────────────────────────────────────────
@@ -316,7 +316,7 @@ export function ComparisonStudioPage() {
   const region = decodeURIComponent(searchParams.get("region") ?? "");
 
   const bbox: Bbox = { w, s, e, n };
-  const isLoggedIn = !!getStoredUser();
+  const isLoggedIn = !!useSession()?.authenticated;
 
   // Rolling 12-month discovery window
   const windowEnd = new Date();
