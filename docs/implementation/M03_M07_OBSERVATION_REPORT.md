@@ -63,4 +63,22 @@ Commits: `42a5b56` (S1), `f01741e` (S2), `a37573b` + `bc10837` (S3), `b0a5b29` (
 - No automated live-provider smoke in CI (network, by design).
 - The ETag is not a content digest; recorded as a limitation in every manifest input.
 
-**M04 verdict:** DoD criteria verified locally on the real stack and live catalogues. No owner decision is required.
+**Evidence to retain (DoD):**
+- Real catalogue trace: fixtures `live_20261209_*`.
+- Passport: contract fixture `apps/api/tests/fixtures/passport_contract.json`, asserted equal to `build_passport` and rendered by `passport.spec.ts`; screenshot.
+- Asset checksum: `storage-check` hashes the stored NDVI and preview objects against their manifests (220 386 and 167 104 bytes, match). Source inputs are pinned by ETag, which is not a content digest.
+- Tile/egress tests: `test_m02_tiles.py` and `storage-check` (T22).
+
+**Release condition ("only for source representations whose access and calibration are understood"):**
+- Access is understood for Earth Search `sentinel-2-c1-l2a` https COGs.
+- CDSE s3:// assets are refused and not released.
+- Calibration for analysis (scale and offset against the baseline rule) is M05 work, so the analytical release condition is **not yet met**.
+- Previews involve no calibration.
+- No release or deployment is authorized in this batch.
+
+**Checks after the review (D-M04-7):**
+- Previews cannot become evidence or comparison inputs: `derived_from` and comparisons take evidence versions only.
+- Version listings do not leak across accounts (checked live: B saw only its own version; a guest got 404). Version numbers still reveal how many other registrations of a public item exist.
+- The preview button follows the job to its final state.
+
+**M04 verdict:** "what must work" and "evidence to retain" are verified locally on the real stack and live catalogues. The release condition is met for access, and calibration is pending in M05.

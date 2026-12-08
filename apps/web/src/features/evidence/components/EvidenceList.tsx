@@ -24,13 +24,27 @@ function SourcePreviewButton({ investigationId, versionId, label }: { investigat
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["processing-jobs", investigationId] }),
   });
+  // Follow the job to its end: a preview that cannot be made (e.g. a provider whose true-colour
+  // asset is not fetchable) must say so, not stay "queued" forever.
+  const jobId = preview.data?.job_id;
+  const { data: job } = useQuery({
+    queryKey: ["processing-job", jobId],
+    queryFn: () => processingApi.getJob(jobId!),
+    enabled: !!jobId,
+    refetchInterval: (q) => (["SUCCEEDED", "FAILED", "CANCELLED"].includes(q.state.data?.status ?? "") ? false : 3000),
+  });
   if (!inv?.aoi) return <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Set an area to preview</span>;
+  const state = job?.status === "SUCCEEDED" ? "Preview ready (Map tab)"
+    : job?.status === "FAILED" ? `Preview not possible: ${job.error_code ?? "failed"}`
+    : job?.status === "CANCELLED" ? "Preview cancelled"
+    : preview.isSuccess ? "Preview running…" : preview.isPending ? "Queuing…" : "Source preview";
   return (
     <>
       <button onClick={() => preview.mutate()} disabled={preview.isPending || preview.isSuccess}
         style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: 12, padding: "2px 6px" }}>
-        {preview.isSuccess ? "Preview queued (Map tab)" : preview.isPending ? "Queuing…" : "Source preview"}
+        {state}
       </button>
+      {job?.status === "FAILED" && <span role="status" style={{ fontSize: 12, color: "var(--text-secondary)" }}>{job.error_detail ?? ""}</span>}
       {preview.isError && <span role="alert" style={{ fontSize: 12, color: "var(--color-error, #b91c1c)" }}>{String(preview.error)}</span>}
     </>
   );

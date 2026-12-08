@@ -208,14 +208,7 @@ def real_chain() -> dict[str, str]:
     out = manifest.get("output") or {}
     uri, sha = str(out.get("s3_uri", "")), str(out.get("sha256", ""))
     check("manifest names a products-bucket object under jobs/", uri.startswith("s3://bso-products/jobs/"), uri)
-    key = uri.removeprefix("s3://")
-    obj = subprocess.run([*COMPOSE, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "storage-init", "-c",
-                          'mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && '
-                          f"mc cat root/{key}"],
-                         capture_output=True)
-    actual = hashlib.sha256(obj.stdout).hexdigest()
-    check("stored object bytes match the manifest sha256", obj.returncode == 0 and actual == sha,
-          f"{len(obj.stdout)} bytes")
+    stored_matches_manifest("NDVI", uri, sha)
     x, y = tile_xy(77.6675, 12.935, 13)
     path = f"/api/v1/processing-experiments/{exp_id}/tiles/13/{x}/{y}.png"
     t = c.get(path, headers=owner)
@@ -228,6 +221,17 @@ def real_chain() -> dict[str, str]:
     panning_burst(c, owner, exp_id)
     source_preview(c, owner, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
     return {"investigation_id": inv_id, "experiment_id": exp_id, "tile_path": path, "object_uri": uri}
+
+
+def stored_matches_manifest(what: str, uri: str, sha: str) -> None:
+    """The asset checksum: the object's bytes in MinIO hash to what the manifest recorded."""
+    obj = subprocess.run([*COMPOSE, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "storage-init", "-c",
+                          'mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && '
+                          f"mc cat root/{uri.removeprefix('s3://')}"],
+                         capture_output=True)
+    actual = hashlib.sha256(obj.stdout).hexdigest()
+    check(f"{what}: stored object bytes match the manifest sha256", obj.returncode == 0 and actual == sha,
+          f"{len(obj.stdout)} bytes")
 
 
 def wait_job(c: httpx.Client, owner: dict[str, str], job_id: str) -> tuple[str, dict[str, Any], float]:
@@ -261,6 +265,8 @@ def source_preview(c: httpx.Client, owner: dict[str, str], inv_id: str, version_
     check("source preview: manifest names the visual asset and its ETag", read.get("band") == "visual"
           and bool(read.get("etag")) and m.get("operation", {}).get("name") == "source_preview",
           f"{read.get('href', '')[-60:]} etag {read.get('etag')} read {read.get('bytes_read')} B")
+    out = m.get("output") or {}
+    stored_matches_manifest("source preview", str(out.get("s3_uri", "")), str(out.get("sha256", "")))
     x, y = tile_xy(77.6675, 12.935, 14)
     path = f"/api/v1/processing-experiments/{exp_id}/tiles/14/{x}/{y}.png"
     t = c.get(path, headers=owner)

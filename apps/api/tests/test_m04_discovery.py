@@ -231,3 +231,20 @@ async def test_collection_licence_is_reported_or_unknown_with_a_reason(provider:
                     if "collections" in href else orig(io, href, *a))(fake.request)
     lic = await StacCatalogueProvider("earth_search", cfg).collection_licence("sentinel2_l2a_collection1")
     assert lic["status"] == "UNKNOWN" and lic["reason"] and "identifier" not in lic
+
+
+def test_passport_contract_fixture_is_what_the_api_builds() -> None:
+    """The web passport e2e renders tests/fixtures/passport_contract.json. If build_passport's shape
+    changes, this fails and the fixture (and so the UI test) must change with it: the UI and API
+    drifted apart once (D-M04-5)."""
+    from bso.modules.evidence.passport import build_passport
+
+    want = json.loads((Path(__file__).parent / "fixtures/passport_contract.json").read_text())
+    got = build_passport(version_id=want["evidenceVersionId"], evidence_id=want["evidenceId"], version_number=1,
+                         platform="sentinel-2c", instrument=None, acquisition_start=want["acquisition"]["acquisitionDatetime"]["value"],
+                         footprint=None, source_properties={}, snapshot_id=want["provenance"]["snapshotId"],
+                         snapshot_checksum=want["provenance"]["snapshotChecksum"], retrieved_at=want["provenance"]["retrievedAt"],
+                         item_dict=LIVE["features"][2], acquisition_key=want["acquisitionKey"]["value"],
+                         licence={"status": "REPORTED", "identifier": want["licence"]["identifier"]["value"],
+                                  "url": want["licence"]["url"]["value"], "retrieved_at": want["licence"]["retrievedAt"]})
+    assert json.loads(json.dumps(got)) == want
