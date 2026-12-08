@@ -110,6 +110,10 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / 86fa2f1 | S2B review (Opus, read-only) | — | 0 blocker, 2 major (prod command reused the dev project and DB volume; storage credentials uncovered), 7 minor. Fixed or documented in b14a031 ([report](M02-S2B_INFRA_REPORT.md)) | — |
 | 2026-12-08 / b14a031 | `make compose-check` ; mutation (name + dev-auth override removed) ; prod stack with storage + tiler profiles ; web image `/assets/nope.js` | 0 ; 2 (expected) ; 0 ; 404 | merged prod config clean; all six services up, only the API published; missing assets 404 with headers | — |
 | 2026-12-08 / b14a031 | `make ci-local` (working tree, Node 24.23.0) | 0 | 12 steps 0: roundtrip, 231 API + 30 worker, ratchet ruff 66 / mypy 63, compose-check, web-check, assets, html-sinks, e2e 18 | — |
+| 2026-12-08 / 5cca754 | S3 review (Opus, read-only) | — | 0 blocker, 4 major (opposite windings cancel the area cap; no overall provider deadline, 5 retries; no operation allowlist; never-run jobs lock quotas for good), 8 minor. Fixed in fdedb70 except unthrottled write routes (D-S3-1) | — |
+| 2026-12-08 / b1b9450 | `test_m02_ssrf.py` ; mutation (pinned pool removed) | 0 ; 1 (expected) | 38 passed; the connect-time test fails without the pinned backend | — |
+| 2026-12-08 / fdedb70 | mutation (signed area sum restored) | 1 (expected) | winding test fails | — |
+| 2026-12-08 / fdedb70 | `make ci-local` (working tree, Node 24.23.0) | 0 | 0 failed steps: roundtrip, 307 API + 30 worker, ratchet ruff 59 / mypy 59, compose-check, web-check, assets, html-sinks, e2e 18 | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -155,6 +159,8 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M01-S2 | `516ff3e`, `a9aadeb` | central policy + matrix tests; review fixes |
 | M01-S3 | `9fa1304`, `ee8da9e`, `000cd5b` | policy enforced on every route; access inventory; version-scoped evidence (0021); review fixes |
 | M02-S2B | `1359882`, `3ed8737`, `8dd8339`, `86fa2f1`, `ff20c16`, `b14a031` | fail-closed prod config and compose override, digest-pinned non-root images, no secrets in images, compose-check ([report](M02-S2B_INFRA_REPORT.md)) |
+| M02-S3 | `ee1fcde`, `563f4ce`, `05e70eb`, `5cca754`, `fdedb70` | admission: body cap, AOI/date validation, rate limits, upstream slots, provider deadline, pixel budget, job quotas, per-experiment idempotency (0022), operation allowlist, paged lists; review fixes |
+| M02-S4 (part) | `b1b9450` | SSRF guard: global-only IPs incl. embedded IPv4, pinned connections, checked redirects, download cap |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
