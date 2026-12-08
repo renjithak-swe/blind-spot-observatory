@@ -1,0 +1,84 @@
+{
+  "title": "Contribution \u2192 consent \u2192 review \u2192 publication",
+  "actors": [
+    "Contributor",
+    "API / draft",
+    "Policy / DB",
+    "Assigned reviewer",
+    "Public projection"
+  ],
+  "messages": [
+    [
+      0,
+      1,
+      "Save typed draft",
+      false
+    ],
+    [
+      1,
+      2,
+      "Revision CAS",
+      false
+    ],
+    [
+      0,
+      1,
+      "Request visibility preview",
+      false
+    ],
+    [
+      1,
+      2,
+      "Evaluate current consent",
+      false
+    ],
+    [
+      1,
+      0,
+      "Exact preview + digest",
+      true
+    ],
+    [
+      0,
+      1,
+      "Confirm submit",
+      false
+    ],
+    [
+      1,
+      2,
+      "Immutable revision",
+      false
+    ],
+    [
+      2,
+      3,
+      "Scoped assignment",
+      false
+    ],
+    [
+      3,
+      1,
+      "Decision / rationale",
+      false
+    ],
+    [
+      1,
+      2,
+      "Check assignment + revision",
+      false
+    ],
+    [
+      2,
+      4,
+      "Publish eligible projection",
+      false
+    ],
+    [
+      1,
+      0,
+      "Status / clarification",
+      true
+    ]
+  ]
+}

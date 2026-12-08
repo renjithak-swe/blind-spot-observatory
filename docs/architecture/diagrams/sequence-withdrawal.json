@@ -1,0 +1,78 @@
+{
+  "title": "Withdrawal \u2014 deny first, contain second",
+  "actors": [
+    "Author",
+    "API / policy",
+    "DB / disclosure",
+    "Outbox worker",
+    "Public reads"
+  ],
+  "messages": [
+    [
+      0,
+      1,
+      "Withdraw consent",
+      false
+    ],
+    [
+      1,
+      2,
+      "Lock + block + epoch + outbox",
+      false
+    ],
+    [
+      2,
+      1,
+      "Commit deny",
+      true
+    ],
+    [
+      1,
+      0,
+      "Blocked; cleanup pending",
+      true
+    ],
+    [
+      4,
+      2,
+      "Read story / graph / asset",
+      false
+    ],
+    [
+      2,
+      4,
+      "Denied or suppressed",
+      true
+    ],
+    [
+      2,
+      3,
+      "Durable containment event",
+      false
+    ],
+    [
+      3,
+      2,
+      "Re-evaluate dependencies",
+      false
+    ],
+    [
+      3,
+      2,
+      "Purge / redact / verify",
+      false
+    ],
+    [
+      0,
+      1,
+      "Check containment",
+      false
+    ],
+    [
+      1,
+      0,
+      "Verified state or pending",
+      true
+    ]
+  ]
+}

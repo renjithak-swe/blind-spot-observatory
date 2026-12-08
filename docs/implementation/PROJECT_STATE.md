@@ -1,0 +1,123 @@
+# BSO project state — M00 ledger
+
+**Status:** M00 engineering baseline **accepted by owner** (D-M00-10). The full DoD is not satisfied and M00 is **not** marked complete. Active: M00 transition → M02-S1 plan awaiting approval. Update in place; never delete ledger rows. Last updated: 2026-12-08.
+Capability matrix and defects: [M00_CAPABILITY_INVENTORY.md](M00_CAPABILITY_INVENTORY.md).
+
+## Repository baseline (to populate in M00)
+
+| Field | Value |
+|---|---|
+| Repository | renjithak-swe/blind-spot-observatory |
+| Previously inspected commit | `88389aaa215ba658687bdde780659bd586a39aa4` (historical reference only) |
+| Current branch / HEAD | `100x/bso-product-design` @ `88389aaa215b` (same as pinned commit); up to date with origin (verified 2026-12-08) |
+| Working-tree status | Tracked modifications (2026-12-08, uncommitted): CLAUDE.md, Makefile, ci.yml, API/worker test conftests + 13 test files (DSN → settings). New: `infra/docker-compose.test.yml`. Untracked: `docs/`, `.claude/`, `.agents/`, `.impeccable/`, `challenge/`, `infra/.claude/`, `apps/web/public/`, `skills-lock.json`, ~40 screenshots. `docs/.env` ignored by `.gitignore`. See DECISION_LOG Q-05 |
+| Current migration head / applied revision | Latest file `20261201_0019_limitation_origin.py`; DB `infra-db-1` `alembic_version` = `0019` (read 2026-12-08). `alembic heads` = `0019 (head)`. Empty `bso_test` → head: 19 migrations, exit 0; downgrade base exit 0; re-upgrade exit 0; 35 tables in `bso`; PostGIS 3.4.3 |
+| API / worker / web test results | API 144 passed, worker 23 passed, web typecheck + build exit 0; ruff/mypy fail on pre-existing source (see ledger) |
+| Active module | M00 → awaiting approval of M01/M02 plan |
+
+## Implementation ledger
+
+All statuses below mean **not assessed in this ledger**, not that the existing implementation is absent. Map actual code to the latest requirements during M00.
+
+| Module | Dependencies | Engineering status | Evidence / blockers |
+|---|---|---|---|
+| M00 P0 | none | Engineering baseline accepted (D-M00-10); DoD partial; not complete | Inventory + ledger done. Open: Q-01, Q-05 commit, Q-06 (research blocker) |
+| M01 P0 | M00 | Unsafe baseline (C1, H1, H2) | See inventory |
+| M02 P0 | M00 | Partial (H3, H6, C4) | See inventory |
+| M03 P0 | M01,M02 | Partial | See inventory |
+| M04 P0 | M03,M02 | Partial (C3) | See inventory |
+| M05 P0 | M04,M02 | Partial (H5) | See inventory |
+| M06 P0 | M05 | Missing | See inventory |
+| M07 P0 | M06 | Partial | See inventory |
+| M08 P0 | M01,M07 | Partial | See inventory |
+| M09 P0 | M08,M01 | Unsafe (C1, C2) | See inventory |
+| M10 P1 | M08,M09 | Missing | See inventory |
+| M11 P0 basic/P1 | M07,M09 | Partial | See inventory |
+| M12 P1 | M09,M10,M11 | Partial | See inventory |
+| M13 P1 | M12,M09 | Missing | See inventory |
+| M14 P1 | M13,M01 | Missing | See inventory |
+| M15 optional P1 | M08,M07,M01 | Missing (optional) | See inventory |
+| M16 P1 | M09 + enabled modules | Missing | See inventory |
+| M17 P2 | evidence of need + relevant gates | Missing | See inventory |
+
+## Test execution ledger
+
+| Date / commit | Command | Exit code | Result / evidence | Blocker |
+|---|---|---|---|---|
+| 2026-12-08 / 88389aa | `uv run pytest worker/tests/ -q` | 120 | No output. `uv --version` exits 0 with no output, and `snap list uv` says no snap installed. A partial `.venv/` (activate only) was created | Q-07 |
+| 2026-12-08 / 88389aa | `uv run pytest apps/api/tests/ -q` | 120 | Same as above, not executed | Q-07 |
+| 2026-12-08 / 88389aa | `npm run typecheck` (apps/web) | 126 | `tsc: Permission denied`: node_modules bins lack exec bit (Windows copy) | Q-08 |
+| 2026-12-08 / 88389aa | `node node_modules/typescript/bin/tsc --noEmit` (apps/web) | 0 | Clean typecheck | — |
+| 2026-12-08 / 88389aa | `vite build --outDir <scratchpad>` (apps/web, via node) | 1 | `Cannot find module @rollup/rollup-linux-x64-gnu`: Windows-installed node_modules | Q-08 |
+| 2026-12-08 | `psql … select version_num from alembic_version` (infra-db-1, started then stopped) | 0 | `0019` | — |
+| 2026-12-08 / 88389aa+wt | env repair: `uv` 0.13.13 user install (`~/.local/bin`, official installer, sha256-verified, `UV_NO_MODIFY_PATH=1`); `uv python install 3.12` → 3.12.13; `uv sync --frozen --all-packages --all-extras` | 0 | `uv.lock` md5 unchanged | — |
+| 2026-12-08 | `npm ci` (apps/web, Node v25.6.0 / npm 11.8.0; CI pins Node 20) | 0 | `package-lock.json` unchanged; Linux rollup native present; audit: 1 critical (maplibre-gl), 1 high (vite), 1 moderate (esbuild) | C4, M2 |
+| 2026-12-08 | guard: `pytest` with `BSO_TEST_DATABASE_URL` unset / = dev `bso` | 4 / 4 | Refused before collecting tests | — |
+| 2026-12-08 | `make test-db-up` (fresh tmpfs DB, `alembic upgrade head`) | 0 | 0001→0019 | — |
+| 2026-12-08 | `make test` → `cd apps/api && uv run --frozen pytest tests -q` | 0 | **144 passed**, 1 warning (8.0 s); dev DB container stopped throughout | — |
+| 2026-12-08 | `make test` → `cd worker && PYTHONPATH=src uv run --frozen pytest tests -q` | 0 | **23 passed** | — |
+| 2026-12-08 | `npm run typecheck` / `npm run build` (apps/web) | 0 / 0 | build ok, chunk-size warning | — |
+| 2026-12-08 | `uv run ruff check apps/api/src worker/src packages/domain/src` | 1 | 36 errors (31 fixable), pre-existing | H3 |
+| 2026-12-08 | `uv run ruff check apps/api/tests worker/tests` | 1 | 91 errors, the same set as HEAD (0 introduced) | H3 |
+| 2026-12-08 | `PYTHONPATH=apps/api/src:worker/src uv run mypy apps/api/src worker/src packages/domain/src` | 1 | 86 errors in 16 files (type-arg 30, union-attr 29, unused-ignore 11), pre-existing | H3 |
+| 2026-12-08 | `python3 .claude/hooks/guard_git.py --self-test` + bash simulation of settings.json commands | 0 | push / -C push / remote add / init / bad JSON / no python → exit 2 (blocked); status → 0 | — |
+| 2026-12-08 | Judge round (independent subagent, read-only) on guard/hooks/CI/inventory | — | 2 major + 7 minor, all fixed or recorded: guard bypasses (quotes, `$IFS`, aliases, `git-push`, `gh api`) now blocked; trim_docker comment/heredoc wrapping fixed; `?database=` override refused (exit 4); Makefile refuses non-`_test` URL; compose `-p bso-test`; C2/C3 downgraded to high; M5/M6 recorded | — |
+| 2026-12-08 | after fixes: guard self-test (27 block / 9 allow cases); `make test-db-down && make test-db-up && make test` | 0 | 144 + 23 passed; ruff on tests still 91 (= HEAD) | — |
+| 2026-12-08 | Judge round 2 (Opus, independent, read-only) on the post-fix diff | — | 2 major + 4 minor, all fixed: `%64atabase` / userinfo URL tricks (API now parses with SQLAlchemy `make_url`; worker decodes the query and refuses `@`, `/`); guard word-joining (`pu""sh`, `p\ush`, `$'\x70ush'`), `$var push`, `send-pack`, `gh api` implicit POST / graphql, case-insensitive config keys; `.git/` writes via Edit/Write now guarded; non-string input fails closed; `logs -tf`; Makefile uses the same SQLAlchemy check. False positives cut (per-command segments; `stash push`, `--get` allowed) | — |
+| 2026-12-08 | after round-2 fixes: guard self-test (37 block / 16 allow); 4 bypass URLs × api/worker/make; `make test-db-up && make test` | 0 | all bypass URLs refused (exit 4/2); 144 + 23 passed; ruff tests 90 (HEAD 91) | — |
+| 2026-12-08 | live hook check: `git push --dry-run no-such-remote-hooktest` | 128 | NOT blocked: this session was launched from the parent folder, so project hooks were never loaded. Re-verify after restarting in the repo root | Q-03 |
+| 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
+
+## Capability inventory
+
+During M00, record existing implementation path, actual API/schema, tests, component IDs, target module and status (verified / unverified / partial / inconsistent / missing / blocked). Preserve existing work and reconcile conflicts.
+
+## Scientific, security and governance release gates
+
+- Scientific method profiles, calibration, mask rules and reproducibility: validation pending.
+- Identity, scoped access, consent and withdrawal enforcement: current implementation must be audited.
+- Pilot site/question, ethics, recruitment, reviewer authority, privacy, hosting and sustainability: confirm collaboratively; no approvals implied.
+- Participant-facing release: not assessed; default to blocked until applicable release gates pass.
+
+## Decision log and next steps
+
+1. Verify local repository, branch, commit, uncommitted changes and current migrations.
+2. Read existing CLAUDE.md and installed /100x instructions.
+3. Reconcile the existing code and docs with the approved target design; record actual test results.
+4. Plan dependency-ready M01 and M02 slices after M00 audit. Do not change code before the required approval.
+
+After each module, record changes, actual test evidence, unresolved risks, separate engineering/science/security/participant/governance completion, and next dependency-ready slice. Use the module Definition of Done, not this starter alone, as the completion contract.
+
+## Local commits (not pushed)
+| Commit | Hash | Contents |
+|---|---|---|
+| A | `9f80269` | test isolation, Makefile, CI DB env, portable hooks (21 files) |
+| B | see next row once created | docs + project memory |
+
+## Completion dimensions (MP§12)
+| Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
+|---|---|---|---|---|---|---|
+| M00 | baseline accepted; screen mapping partial, T25 partial, T36 not run | n/a for baseline | test-DB isolation + git guard judged (2 rounds); hooks live check pending | blocked (Q-06) | blocked (Q-06) | **blocked** |
+| M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4/C5) |
+
+## Slice plan (D-M00-13)
+1. M00 transition (this session) → 2. **M02-S1 CI** → 3. M02-S2A critical/high deps (+C5 proposed) → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+
+## Q-10 asset audit (apps/web/public/, 2026-12-08)
+| Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |
+|---|---|---|---|---|---|---|
+| `assets/fonts/playfair-display-{latin,latin-ext,italic-latin,italic-latin-ext}.woff2` | 21–39 KB each | `src/index.css:7-31` | runtime dependency (design system) | SIL OFL 1.1, © 2017 The Playfair Display Project Authors (font `name` table); `OFL.txt` fetched from google/fonts | no | **commit** with `OFL.txt` (in M02-S1) |
+| `assets/fonts/OFL.txt` | 4 KB | — | licence | required by OFL to accompany the fonts | no | **commit** |
+| `city-thumbnail.jpg` | 782 KB, 1358×784, no metadata | `WelcomePage.tsx:82`, `MapExplorePage.tsx:488,576` | product design asset, used as a fake per-place preview (H7) | **unknown** (Q-14) | unknown | **do not commit** until provenance is known; replace the map usages honestly (M03) |
+No build dependency (Vite builds without `public/`), no test fixtures, no generated output. Clean-clone gap: `npm run build` succeeds, but the app 404s at runtime. M02-S1 adds a CI check that every absolute asset path referenced in `src/` exists in `public/`.
+
+## Environment (verified 2026-12-08)
+- Run tests: `make test-db-up && make test` (disposable `bso-test` compose project, port 55432, tmpfs). `make test-db-down` removes it. The dev DB is never used: the conftest guard requires a `*_test` DB.
+- Python imports rely on `PYTHONPATH` (no build-system, M3). Alembic: `cd apps/api && DATABASE_URL=… PYTHONPATH=src uv run --frozen alembic …`.
+
+## M00 progress log (2026-12-08)
+- Persistent memory set up: CLAUDE.md session-start/end-of-slice rules, MASTER_IMPLEMENTATION_GUIDE, SESSION_HANDOFF, DECISION_LOG, and architecture_index mapped to source files.
+- Steps 1 (verify repo/branch/commit/migrations) and 2 (read CLAUDE.md and /100x) are done. Step 3 is partly done: API/worker tests are blocked by the environment.
+- API tests (`conftest.py`) have no DB isolation. They use `settings.database_url` (default: the dev DB `bso` on localhost:5432) and write rows into it. Do not run them against a DB holding data you want to keep. Docker images are built `--no-dev`, so they contain no pytest and cannot provide a baseline.
+- Session 2: environment repaired, isolated test DB + guard, hooks ported, CI DB env updated, Makefile test targets, full verification, capability inventory written.
+- Not done: docs commit (awaiting approval), master prompt merge (Q-01), live hook verification after restart, pilot question/ethics (Q-06; research/release blocker only).

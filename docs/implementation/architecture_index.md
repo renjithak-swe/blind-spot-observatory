@@ -1,0 +1,69 @@
+# BSO architecture index
+
+Read this at session start. Open only the rows for the current task. For Markdown sections, use `graphify section "<heading>"` instead of opening the whole file. A listed requirement is not an implemented one. Check status in PROJECT_STATE.md.
+
+## Reference documents
+
+| Reference | Purpose |
+|---|---|
+| [Architecture dossier](../architecture/BSO_Fellowship_Architecture_Updated.html) | Latest interactive architecture and decisions (HTML; open only if Markdown lacks it) |
+| [Architecture specification](../architecture/ARCHITECTURE.md) | HLD, LLD, security, science and data design |
+| [API contracts](../architecture/API_CONTRACTS.md) | Target operation contracts |
+| [ADRs](../architecture/adr/README.md) | A01–A18 decisions |
+| [Product components](../product/PRODUCT_COMPONENTS.md) | Screen requirements |
+| [Component traceability](../product/COMPONENT_TRACEABILITY.csv) | UI/API/module mappings |
+| [Original feature traceability](../product/ORIGINAL_FEATURE_TRACEABILITY.csv) | Features preserved from original designs |
+| [Interactive product](../product/BSO_Fellowship_Interactive.html) | Illustrative interaction reference |
+| [Roadmap](ROADMAP.md) | Dependency order, acceptance tests T01–T36 |
+| [Definition of Done](BSO_Module_Definition_of_Done.md) | Module completion contract |
+| [Master guide](MASTER_IMPLEMENTATION_GUIDE.md) | Requirements digest G1–G16 (see map below) |
+| [Master prompt (verbatim)](MASTER_PROMPT_ORIGINAL.md) · [Reconciliation](MASTER_PROMPT_RECONCILIATION.md) | Source of G1–G16; conflicts R1–R12 |
+| [Project state](PROJECT_STATE.md) · [Handoff](SESSION_HANDOFF.md) · [Decisions](DECISION_LOG.md) | Live memory |
+| [M00 report](M00_REPORT.md) | Environment, baseline, DoD assessment, M01/M02 slice plan, commit lists |
+| [M00 capability inventory](M00_CAPABILITY_INVENTORY.md) | Per-module status, gaps, defects C1, C4 (critical), C2, C3, H1–H6 (high), M1–M6 |
+
+## Task → master guide section
+| Task | Guide |
+|---|---|
+| Any slice: plan/review/document | G11, G12 |
+| Science: calibration, comparison, blind spots, products | G7 |
+| AuthN/Z, consent, withdrawal, spatial privacy, raster/tiles | G9 (+ A09, A10, A18, A19, A06) |
+| AI features | G8 |
+| UI work | G10 (+ PRODUCT_COMPONENTS, traceability CSVs) |
+| Architecture change / new dependency or infra | G5, G13 |
+| Capability inventory / status wording | G4 |
+| Test and verification commands | G16 |
+
+## Module → docs → code
+
+Source anchors come from ARCHITECTURE §3 ("Modules and code anchors") and were checked to exist on 2026-12-08. API source root: `apps/api/src/bso/`. Web: `apps/web/src/`. Worker: `worker/src/bso_worker/`.
+
+| Module | ARCHITECTURE § | ADRs | API_CONTRACTS | Existing source | Existing tests | Acceptance |
+|---|---|---|---|---|---|---|
+| M00 baseline | §1, §3, §8, §10 | README | — | whole repo; `alembic/versions/` (head 0019) | all | T25, T27, T36 |
+| M01 identity/disclosure | §6.1–6.3 | A09, A10, A18, A19 | §1 (auth ops), §2 Graph/story/withdrawal | `auth.py`, `modules/auth/router.py` | `test_p1c_auth.py` | T09, T25, T31, T32 |
+| M02 compute/ops | §4.1–4.2 | A07, A15 | §2 AO1/JB0 | `worker/.../{claim,queue}.py`, `.github/workflows/`, `infra/` | `worker/tests/test_e04_claim.py` | T07, T08, T26 |
+| M03 place/AOI | §4, §6.1 | A04, A08, A01 | §2 AO1 | `modules/catalogue/`; web `shared/map/`, `features/explore`, `features/discovery` | `test_e02_catalogue.py` | T01, T30, T31 |
+| M04 sources/passport | §4.3, §5.1 | A05, A06 | §2 OB1 | `modules/catalogue/{providers,stac_adapter,asset_check,ssrf}.py`, `modules/evidence/` | `test_e02`, `test_e03_evidence.py`, `worker/tests/test_e04_assets.py` | T02, T03, T22 |
+| M05 calibration/compat | §5.2–5.3, §5.6 | A06, A17 | §2 CP0, Manifest | `worker/.../{ndvi,manifest,assets}.py`, `modules/processing/` | `test_e04_processing_api.py`, `worker/tests/test_e04_ndvi.py` | T04, T05, T33, T34 |
+| M06 blind spots | §5.4–5.5 | A16 | §2 BL1/2 | `modules/limitations/`, `modules/comparison/` | `test_e05_limitations.py`, `test_e06_comparison.py` | T06, T33 |
+| M07 question pathways | §5.5 | A16, A17 | §2 CT1 | `modules/investigations/` | `test_e13_questions.py` | T15 |
+| M08 contributions/uploads | §6.5 | A11, A10 | §2 DR3/CN1 | `modules/contributions/`, `modules/annotations/` | `test_e09_contributions.py` | T11, T21, T35 |
+| M09 governance/withdrawal | §6.3–6.4 | A18, A10 | §2 Graph/story/withdrawal | `modules/reviews/` | `test_e10_reviews.py`, `test_p1b_governance.py` | T10, T17, T18 |
+| M10 role extensions | §11 | A11 | v2.1 supplementary | web `features/*` | — | T12–T14 |
+| M11 proposals | §11 | A18 | §1 | `modules/proposals/` | `test_e11_proposals.py` | T16, T28 |
+| M12 relationships | §7.2 | A17 | §2 Graph | `modules/provenance/` (migration 0010) | `test_e12_provenance.py` | T19 |
+| M13 publication | §7.2 | A13 | §2 SB1 | — | — | T29 |
+| M14 atlas | §11 | A13, A10 | v2.1 | — | — | T23 |
+| M15 optional AI | §7.1 | A12 | §2 AI1/AI2 | — | — | T20 |
+| M16 pilot/ops | §9, §10 | A15, A14 | — | `infra/` | — | T26 |
+| M17 extensions | — | A05 | — | — | — | — |
+
+Test infra: `infra/docker-compose.test.yml`, `Makefile` (`test-db-up`, `test`, `test-db-down`), guards in `apps/api/tests/conftest.py` and `worker/tests/conftest.py`. Hooks: `.claude/settings.json`, `.claude/hooks/{guard_git,trim_docker}.py`. Auth aliases `ContributorDep`/`StewardDep` live in `auth.py`.
+Cross-cutting: lifecycle tests `test_e08_lifecycle.py`; schema `test_e01_schema.py`; health `test_health.py`. Web API client: `shared/api/client.ts`.
+
+## Gotchas
+- Test files are named after old epics (E01–E13, P1-B/C), not M-modules (DECISION_LOG Q-02).
+- Project hooks load only when Claude Code is started in the repo root (Q-03).
+- Packages have no build-system: run alembic with `PYTHONPATH=src` from `apps/api`, and worker tests with `PYTHONPATH=src` from `worker/`.
+- Tests need `BSO_TEST_DATABASE_URL` (a `*_test` DB). Otherwise they exit 4 by design.

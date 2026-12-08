@@ -1,0 +1,65 @@
+{
+  "title": "Guest login handoff \u2014 no geometry in redirect",
+  "actors": [
+    "Guest browser",
+    "BSO BFF",
+    "Temporary state DB",
+    "OIDC provider"
+  ],
+  "messages": [
+    [
+      0,
+      1,
+      "Explicit context transfer",
+      false
+    ],
+    [
+      1,
+      2,
+      "Save encrypted 15m nonce",
+      false
+    ],
+    [
+      1,
+      0,
+      "Opaque authorization state",
+      true
+    ],
+    [
+      0,
+      3,
+      "OIDC code / PKCE",
+      false
+    ],
+    [
+      3,
+      1,
+      "Callback code + state",
+      false
+    ],
+    [
+      1,
+      3,
+      "Verify / exchange code",
+      false
+    ],
+    [
+      1,
+      2,
+      "Claim once; expire row",
+      false
+    ],
+    [
+      1,
+      0,
+      "Rotate session + restore",
+      true
+    ],
+    [
+      0,
+      1,
+      "Explicit save or request",
+      false
+    ]
+  ]
+}

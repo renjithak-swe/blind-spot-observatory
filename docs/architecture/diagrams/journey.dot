@@ -1,0 +1,7 @@
+digraph G { graph [bgcolor="#f7f4eb",pad="0.35",ranksep="0.55",nodesep="0.32",fontname="Arial"]; node [shape=box,style="rounded,filled",fillcolor="#e7eadf",color="#879581",fontname="Arial",fontsize=11,margin="0.16,0.10"]; edge [color="#52715d",fontname="Arial",fontsize=9]; rankdir=LR; A[label="01 Welcome"]; B[label="02 Place / AOI"]; C[label="03 Observatory"]; D[label="03A Compare"]; E[label="04 Blind spot audit"]; F[label="05 Many ways"]; G[label="06 Perspectives",fillcolor="#c8d8bf"]; H[label="07 Citizen
+08 Scientist
+09 Artist
+10 Ecologist
+11 Explorer"]; P[label="P Disclosure preview"]; L[label="L Auth handoff",fillcolor="#e9d5b4"]; J[label="12 Browse / help / create
+12A Draft · 12B Offer · 12C Browse"]; K[label="13 Collective"]; R[label="14 Stewardship
+14M Mine · 14R Review · 14W Withdraw"]; I[label="15 Living investigation"]; T[label="16 Unanswered atlas"]; A->B->C->D->E->F->G->H->P; F->J; H->J; P->L[label="if guest",style=dashed]; L->P[label="restore",style=dashed]; P->R; J->K; R->K; K->I->T; T->I; T->B[label="new inquiry",constraint=false]; I->G[constraint=false]; }

@@ -3,14 +3,27 @@
 ## Identity
 Research observatory: connects satellite evidence, sensing limitations, processing decisions, interpretations and governance in one traceable investigation environment. Not a GIS tool, dashboard, AI chatbot or data catalogue.
 
-## Session start
-**Always read first:** `docs/implementation/architecture_index.md`
-Module map, key type shapes, gotchas, open decisions, test commands — do not re-read individual source files when this index covers the question.
-Current epic status and test counts: `docs/implementation/PROJECT_STATE.md`.
+## Session start (every session, before any change)
+Authoritative project memory lives in the repo. Read these three files first; they are short:
+1. `docs/implementation/PROJECT_STATE.md` — module status, verified test ledger, blockers.
+2. `docs/implementation/SESSION_HANDOFF.md` — active task, exact next action.
+3. `docs/implementation/architecture_index.md` — task → doc section / ADR / API op / source file map.
+
+Then open **only** the sections that the index maps to the current task (`graphify section "<heading>"` for Markdown headings). Do not bulk-read the architecture, ADR or research folders. Never load the base64-heavy `*.html` dossiers when Markdown/CSV covers the need.
+Detailed requirements: `docs/implementation/MASTER_IMPLEMENTATION_GUIDE.md` sections G1–G16 (read only the sections the index maps; the verbatim prompt is `MASTER_PROMPT_ORIGINAL.md`). Decisions: `docs/implementation/DECISION_LOG.md`.
+
+**Authority order:** repo docs + approved ADRs + executed test results > `.100x/` run files > conversation history and auto memory. On conflict, the repo wins; record the conflict in DECISION_LOG.md.
+
+## End of every implementation slice
+Update `PROJECT_STATE.md` (status, commands + real exit codes), `SESSION_HANDOFF.md` (overwrite: active task, affected files, unfinished work, exact next action), and `DECISION_LOG.md` (append only) before reporting done. Update `architecture_index.md` when modules, endpoints or key files change. Never delete history rows.
+
+## /100x integration
+The `/100x` skill reads this file as owner rules. `.100x/` is run-scoped and gitignored — not project memory. At each 100x stage end, also apply the end-of-slice update above. Do not edit the global skill under `~/.claude/skills/100x`.
 
 ## Role
 Principal engineer. Sequence: inspect → plan → approve → implement → verify → update docs.
 Never start coding from a prompt. Never mark a module complete without tests executed and PROJECT_STATE.md updated.
+Module completion contract: `docs/implementation/BSO_Module_Definition_of_Done.md`. Order: `docs/implementation/ROADMAP.md` (M00 → M17).
 
 ## Conventions
 
@@ -29,6 +42,8 @@ Never start coding from a prompt. Never mark a module complete without tests exe
 6. Claims retain links to supporting and challenging evidence.
 7. Uncertainty stays visible — no single confidence score.
 8. Alternative explanations are hypotheses until adequately supported.
+9. Nominal grid spacing ≠ effective resolution. Scene cloud cover ≠ AOI usable coverage. Correlation ≠ causation. Data ≠ interpretation.
+Detail: MASTER_IMPLEMENTATION_GUIDE G7 (science), G8 (AI), G9 (security/privacy), G10 (UI).
 
 **Epistemic classes:** EMPIRICAL · INFERRED · SITUATED · SPECULATIVE  
 **Review states:** NOT_REVIEWED · UNDER_REVIEW · REVIEWED · DISPUTED · WITHDRAWN  
@@ -36,22 +51,23 @@ Never start coding from a prompt. Never mark a module complete without tests exe
 
 ## Hard blockers
 - **D-06** — do not `git init` or create/push a remote without explicit owner approval.
-- **D-04** — resolved 2026-12-01 (ADR-004). JWT is active: all write endpoints require a Bearer token. Two roles: STEWARD (can review, approve, make withdrawal decisions) and CONTRIBUTOR (can create, submit, request withdrawal). GET endpoints and POST /auth/token are open. Owner-or-steward enforcement is deferred to P1-J.
+- **D-04** (interim; superseded by M01-S2 central policy, see DECISION_LOG R2): resolved 2026-12-01 (ADR-004). JWT is active: all write endpoints require a Bearer token. Two roles: STEWARD (can review, approve, make withdrawal decisions) and CONTRIBUTOR (can create, submit, request withdrawal). GET endpoints and POST /auth/token are open. Owner-or-steward enforcement is deferred to P1-J.
 - No hardcoded secrets. No arbitrary user-controlled paths or shell execution. No SSRF without allowlist.
 - AI must never become an alternative authorisation mechanism.
 - Never claim a test passed unless it was actually executed and exited 0.
+- Never push, publish the app or change repo visibility without explicit owner authorization. No public deployment while critical authz defects, unrestricted TiTiler or applicable critical dependency vulnerabilities remain.
 - Do not send user email to any external service.
 
 ## Code quality (non-negotiable)
 - No fake implementations. No swallowed exceptions. No unvalidated external input.
 - No duplicated business rules. Explicit error handling. Strong types throughout.
 - Modular monolith — no microservices without documented justification.
-- Do not collapse domain entities; see architecture_index §Domain for the full list.
+- Do not collapse domain entities (evidence, versions, limitations, claims, contributions, reviews, proposals, provenance links — see ARCHITECTURE.md §8).
 
 ## Docker / infra
 Always: `docker compose up -d --quiet-pull`. Never `docker logs` without `--tail 50`.
-Worker tests: `uv run pytest worker/tests/ -q`. API tests: `uv run pytest apps/api/tests/ -q`.
-Frontend typecheck: `npx tsc --noEmit` (run from `apps/web/`).
+Tests (API + worker): `make test-db-up && make test`. They run only against the disposable `*_test` DB; the conftest guard exits 4 otherwise. Never run them against the dev DB.
+Frontend: `npm run typecheck` and `npm run build` (from `apps/web/`).
 
 ## Skills — invoke before acting
 | When | Skill |
@@ -59,22 +75,21 @@ Frontend typecheck: `npx tsc --noEmit` (run from `apps/web/`).
 | Any browser interaction or UI verification | `playwright-cli` |
 | Starting / running the app | `run` |
 | Any chart, graph, dashboard or visualisation | `dataviz` |
-| Any artifact or publishable page | `artifact-design` |
+| Any artifact or publishable page | `artifact-design` (not installed — DECISION_LOG Q-04) |
 | Security audit | `security-review` |
 | Knowledge graph input | `graphify` |
 | Ponytail active (default) | apply lazy-code rules — smallest complete change |
 
-## Hooks active (`.claude/settings.json`)
+## Hooks (`.claude/settings.json`): POSIX shell; Linux-verified by simulation, Windows untested; they load only when Claude Code starts in this repo root (DECISION_LOG D-M00-5)
 | Hook | Trigger | Effect |
 |---|---|---|
 | `trim_docker.py` | PreToolUse · Bash · `docker …` | Caps output to 50 lines via tail pipe |
-| `guard_git.py` | PreToolUse · Bash · `git init\|push` | Blocks unless command is explicitly approved in the prompt |
+| `guard_git.py` | PreToolUse · Bash · `git init\|push\|remote add` · `gh repo create` | Blocks git push/init/remote changes and repo creation (exit 2, fails closed on bad input). A denylist, not a sandbox: never try to evade it. The owner runs approved pushes with `! git push`. Covers the Bash tool only |
 
 ## Docs to maintain (update on change, not on request)
-- `docs/implementation/architecture_index.md` — module map; update when adding modules, endpoints or changing key types
-- `docs/implementation/PROJECT_STATE.md` — epic status, test counts, service states; update after every deliverable
+- `docs/implementation/{PROJECT_STATE,SESSION_HANDOFF,DECISION_LOG,architecture_index}.md` — see "End of every implementation slice"
 - `docs/architecture/adr/` — one file per architectural decision
-- Do not rewrite fellowship research documents (Folder A).
+- Do not rewrite fellowship research documents (`docs/fellowship-research/`).
 
 ## graphify
 

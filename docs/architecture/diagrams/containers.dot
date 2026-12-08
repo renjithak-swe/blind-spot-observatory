@@ -1,0 +1,12 @@
+digraph G { graph [bgcolor="#f7f4eb",pad="0.35",ranksep="0.55",nodesep="0.32",fontname="Arial"]; node [shape=box,style="rounded,filled",fillcolor="#e7eadf",color="#879581",fontname="Arial",fontsize=11,margin="0.16,0.10"]; edge [color="#52715d",fontname="Arial",fontsize=9]; rankdir=TB; browser[label="Browser
+React / MapLibre / accessible DOM",fillcolor="#d3e0ce"]; edgegw[label="TLS reverse proxy
+rate / size limits"]; api[label="FastAPI modular monolith
+identity · policy · catalogue · evidence · science
+contributions · governance · publication",fillcolor="#c5d7c0"]; db[label="PostgreSQL/PostGIS
+metadata · ACL/projections · queue · outbox",shape=cylinder]; storage[label="Private object store
+verified COGs · sanitized images · manifests",shape=cylinder]; tile[label="Internal TiTiler
+2 render slots · no external Internet"]; worker[label="Bounded analysis worker
+1 slot · staged assets · lease fencing"]; fetch[label="Isolated fetcher
+allowlist · pin DNS/IP · range byte caps"]; media[label="Image sanitizer
+no network · resource limits"]; auth[label="OIDC provider",fillcolor="#f0dfc5"]; catalog[label="Approved STAC / geocoder",fillcolor="#f0dfc5"]; ai[label="Optional AI provider
+consented redacted context",fillcolor="#f0dfc5"]; browser->edgegw->api; api->db; api->tile[label="authorized render handle"]; api->fetch[label="approved request"]; api->auth[label="OIDC code flow"]; api->ai[style=dashed,label="optional"]; db->worker[label="lease claim"]; worker->db[label="fenced commit"]; worker->storage; tile->storage; fetch->catalog; fetch->storage[label="stage verified bytes"]; api->media; media->storage; api->storage[label="authorized stream"]; }
