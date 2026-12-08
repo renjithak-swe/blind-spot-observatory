@@ -11,6 +11,9 @@ export interface SessionInfo {
 
 let csrf: string | null = null;
 
+// Builds before M01-S4 kept a Bearer token here; remove it once (nothing reads it any more).
+try { localStorage.removeItem("bso_token"); localStorage.removeItem("bso_user"); } catch { /* storage blocked */ }
+
 export function csrfToken(): string | null {
   return csrf;
 }
@@ -54,6 +57,7 @@ export async function devSignIn(username: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  if (!csrf) await fetchSession().catch(() => undefined);
   const res = await fetch("/api/v1/auth/logout", {
     method: "POST",
     credentials: "same-origin",

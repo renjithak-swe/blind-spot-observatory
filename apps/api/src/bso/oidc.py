@@ -11,6 +11,7 @@ is verified once at the callback and the BFF issues its own session (bso/session
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import secrets
@@ -29,6 +30,7 @@ SCOPES = "openid"  # minimum: authentication only, no profile, email or provider
 LEEWAY_SECONDS = 60
 _META_TTL = 3600.0
 _JWKS_MIN_REFETCH = 60.0  # an unknown kid refetches at most once a minute
+_FAILURE_TTL = 30.0  # a failed fetch is not retried for this long (outage, hostile load)
 
 # Replaced in tests by an httpx.MockTransport serving a synthetic issuer.
 transport: httpx.AsyncBaseTransport | None = None
@@ -54,6 +56,8 @@ class _Cache:
     meta_at: float = 0.0
     keys: dict[str, jwt.PyJWK] | None = None
     keys_at: float = 0.0
+    failed_at: float = -1e9
+    lock: asyncio.Lock | None = None
 
 
 _cache = _Cache()
@@ -78,9 +82,32 @@ def _same_issuer_host(url: object) -> str:
     return url
 
 
+def _lock() -> asyncio.Lock:
+    if _cache.lock is None:
+        _cache.lock = asyncio.Lock()
+    return _cache.lock
+
+
+def _recently_failed() -> bool:
+    return time.monotonic() - _cache.failed_at < _FAILURE_TTL
+
+
 async def _metadata() -> dict[str, Any]:
     if _cache.meta is not None and time.monotonic() - _cache.meta_at < _META_TTL:
         return _cache.meta
+    async with _lock():  # one fetch at a time; waiters reuse its result
+        if _cache.meta is not None and time.monotonic() - _cache.meta_at < _META_TTL:
+            return _cache.meta
+        if _recently_failed():
+            raise OidcError("provider_unavailable")
+        try:
+            return await _fetch_metadata()
+        except OidcError:
+            _cache.failed_at = time.monotonic()
+            raise
+
+
+async def _fetch_metadata() -> dict[str, Any]:
     url = settings.oidc_issuer.rstrip("/") + "/.well-known/openid-configuration"
     try:
         async with _client() as c:
@@ -99,8 +126,7 @@ async def _metadata() -> dict[str, Any]:
     return meta
 
 
-async def _fetch_keys() -> dict[str, jwt.PyJWK]:
-    meta = await _metadata()
+async def _fetch_keys(meta: dict[str, Any]) -> dict[str, jwt.PyJWK]:
     try:
         async with _client() as c:
             r = await c.get(meta["jwks_uri"])
@@ -122,11 +148,21 @@ async def _signing_key(token: str) -> jwt.PyJWK:
     if header.get("alg") not in ALGORITHMS or not isinstance(kid, str):
         raise OidcError("invalid_token")
     keys = _cache.keys
-    if keys is None or time.monotonic() - _cache.keys_at > _META_TTL:
-        keys = await _fetch_keys()
-    if kid not in keys and time.monotonic() - _cache.keys_at >= _JWKS_MIN_REFETCH:
-        keys = await _fetch_keys()  # rotation: the issuer published a new key
-    if kid not in keys:
+    stale = keys is None or time.monotonic() - _cache.keys_at > _META_TTL
+    rotate = keys is not None and kid not in keys and time.monotonic() - _cache.keys_at >= _JWKS_MIN_REFETCH
+    if stale or rotate:  # rotation: the issuer may have published a new key
+        meta = await _metadata()
+        async with _lock():
+            if _cache.keys is keys:  # nobody refreshed while we waited
+                if _recently_failed():
+                    raise OidcError("provider_unavailable")
+                try:
+                    await _fetch_keys(meta)
+                except OidcError:
+                    _cache.failed_at = time.monotonic()
+                    raise
+            keys = _cache.keys
+    if keys is None or kid not in keys:
         raise OidcError("invalid_token")
     return keys[kid]
 
@@ -201,7 +237,8 @@ async def finish_login(code: str, nonce: str, code_verifier: str) -> Identity:
     if not secrets.compare_digest(str(claims["nonce"]), nonce):
         raise OidcError("invalid_token")
     aud = claims["aud"]
-    if isinstance(aud, list) and len(aud) > 1 and claims.get("azp") != settings.oidc_client_id:
+    multi = isinstance(aud, list) and len(aud) > 1
+    if (multi or "azp" in claims) and claims.get("azp") != settings.oidc_client_id:
         raise OidcError("invalid_token")
     return Identity(settings.oidc_issuer, claims["sub"])
 

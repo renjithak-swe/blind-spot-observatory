@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Literal
 
 from pydantic import model_validator
@@ -85,8 +86,11 @@ class Settings(BaseSettings):
             raise ValueError("OIDC_ISSUER must be an https URL")
         if self.oidc_api_audience and self.oidc_api_audience == self.oidc_client_id:
             raise ValueError("OIDC_API_AUDIENCE must differ from OIDC_CLIENT_ID (ID tokens are not access tokens)")
-        if not self.public_base_url.startswith(("https://", "http://")) or self.public_base_url.endswith("/"):
-            raise ValueError("PUBLIC_BASE_URL must be an origin like https://bso.example (no trailing slash)")
+        u = urlsplit(self.public_base_url)
+        default_port = {"https": 443, "http": 80}.get(u.scheme)
+        if (default_port is None or not u.hostname or u.path or u.query or u.fragment or u.username
+                or u.port == default_port or f"{u.scheme}://{u.netloc}" != self.public_base_url):
+            raise ValueError("PUBLIC_BASE_URL must be a bare origin like https://bso.example (what browsers send as Origin)")
         if self.bso_env == "production":
             if self.dev_auth_enabled or self.dev_stewards:
                 raise ValueError("dev identity (DEV_AUTH_ENABLED / DEV_STEWARDS) is refused in production")

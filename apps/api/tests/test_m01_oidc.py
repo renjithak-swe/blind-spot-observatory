@@ -59,10 +59,15 @@ class Issuer:
     authorize: dict[str, str] = field(default_factory=dict)
     exchanges: list[dict[str, str]] = field(default_factory=list)
     jwks_fetches: int = 0
+    discovery_fetches: int = 0
+    down: bool = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if url == ISSUER + ".well-known/openid-configuration":
+            self.discovery_fetches += 1
+            if self.down:
+                return httpx.Response(503)
             return httpx.Response(200, json={
                 "issuer": ISSUER, "authorization_endpoint": ISSUER + "authorize",
                 "token_endpoint": self.token_endpoint, "jwks_uri": ISSUER + ".well-known/jwks.json",
@@ -204,6 +209,7 @@ async def test_a_state_from_another_browser_is_refused(issuer: Issuer, browser: 
     {"iss": "https://evil.test/"},
     {"aud": "another-client"},
     {"aud": [CLIENT_ID, "x"], "azp": "x"},
+    {"azp": "another-client"},
     {"exp": int(time.time()) - 3600},
     {"iat": None},
     {"nonce": None},
@@ -262,7 +268,7 @@ async def test_identity_is_issuer_and_subject_never_email_or_claimed_roles(issue
         assert info["actor"]["display_name"] == "Participant"  # no name or e-mail copied
         r = await browser.patch(f"/api/v1/withdrawals/{uuid4()}", json={"decision": "APPROVED"},
                                 headers={"X-CSRF-Token": info["csrf_token"]})
-        assert r.status_code == 403  # no steward from provider claims
+        assert r.status_code == 403 and r.json()["detail"] == "Steward role required"  # not from claims
     assert ids[0] != ids[1] and ids[0] == ids[2]  # same e-mail, separate accounts; same sub, same actor
 
 
@@ -281,7 +287,8 @@ async def test_session_rotation_logout_and_provider_logout(issuer: Issuer, brows
     assert "post_logout_redirect_uri=https%3A%2F%2Fapp.test%2F" in r.json()["logout_url"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url=APP) as other:
         other.cookies.set(sessions.cookie_name(), second, domain="app.test")
-        assert (await other.get("/api/v1/investigations")).status_code == 401  # revoked server-side
+        assert (await other.get("/api/v1/auth/session")).json()["authenticated"] is False  # revoked
+        assert (await other.post("/api/v1/investigations", json={}, headers={"X-CSRF-Token": sessions.csrf_token(second)})).status_code == 401
 
 
 @pytest.mark.parametrize("column", ["expires_at", "last_seen_at"])
@@ -291,7 +298,9 @@ async def test_expired_and_idle_sessions_are_refused(issuer: Issuer, browser: As
     async with db() as s:
         await s.execute(text(f"UPDATE bso.auth_session SET {column} = now() - interval '1 day' WHERE token_hash = :h"),
                         {"h": sessions.digest(value)})
-    assert (await browser.get("/api/v1/investigations")).status_code == 401
+    assert (await browser.get("/api/v1/auth/session")).json()["authenticated"] is False
+    r = await browser.post("/api/v1/investigations", json={}, headers={"X-CSRF-Token": sessions.csrf_token(value)})
+    assert r.status_code == 401
 
 
 async def test_disabled_accounts_cannot_sign_in_or_keep_sessions(issuer: Issuer, browser: AsyncClient) -> None:
@@ -300,8 +309,10 @@ async def test_disabled_accounts_cannot_sign_in_or_keep_sessions(issuer: Issuer,
     sub = _sub()
     await _login(browser, issuer, sub=sub)
     actor_id = (await browser.get("/api/v1/auth/session")).json()["actor"]["id"]
+    value = browser.cookies.get(sessions.cookie_name())
     assert await disable_actor(actor_id) >= 1
-    assert (await browser.get("/api/v1/investigations")).status_code == 401
+    r = await browser.post("/api/v1/investigations", json={}, headers={"X-CSRF-Token": sessions.csrf_token(value)})
+    assert r.status_code == 401
     browser.cookies.clear()
     assert _error(await _login(browser, issuer, sub=sub)) == "account_disabled"
 
@@ -356,3 +367,64 @@ async def test_dev_session_cookie_signs_in_the_web_app(monkeypatch: pytest.Monke
         r = await c.post("/api/v1/investigations", json={"slug": f"dev-{uuid4().hex[:8]}", "title": "t"},
                          headers={"X-CSRF-Token": token})
         assert r.status_code == 201, r.text
+
+
+async def test_login_cookie_and_answers_are_not_stored(issuer: Issuer, browser: AsyncClient) -> None:
+    r = await browser.get("/api/v1/auth/login")
+    login_cookie = next(h for h in r.headers.get_list("set-cookie") if h.startswith("__Host-bso_login="))
+    for attr in ("HttpOnly", "Secure", "Path=/", "SameSite=lax", "Max-Age=600"):
+        assert attr.lower() in login_cookie.lower(), login_cookie
+    assert "domain=" not in login_cookie.lower()
+    assert r.headers["cache-control"] == "private, no-store"
+
+
+async def test_api_answers_are_private_and_vary_on_cookie(issuer: Issuer, browser: AsyncClient) -> None:
+    """Review M1: a shared cache must never keep a cookie-authenticated answer."""
+    await _login(browser, issuer, sub=_sub())
+    r = await browser.get("/api/v1/investigations")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "private, no-store" and "Cookie" in r.headers["vary"]
+
+
+async def test_non_ascii_tokens_are_refused_not_errors(issuer: Issuer, browser: AsyncClient) -> None:
+    browser.cookies.set(sessions.cookie_name(), "garbage", domain="app.test")
+    r = await browser.post("/api/v1/investigations", json={}, headers={"X-CSRF-Token": "\u00e9".encode()})
+    assert r.status_code == 403
+    browser.cookies.set(sessions.login_cookie_name(), "abc", domain="app.test")
+    r = await browser.get("/api/v1/auth/callback", params={"state": "\u00e9", "code": "c"})
+    assert _error(r) == "login_expired"
+
+
+@pytest.mark.parametrize("cookie", ["garbage", "revoked"])
+async def test_a_stale_cookie_reads_as_a_guest(issuer: Issuer, browser: AsyncClient, cookie: str) -> None:
+    """Review minor 3: guests keep exploring (and tiles keep loading) with an old cookie."""
+    if cookie == "revoked":
+        await _login(browser, issuer, sub=_sub())
+        await browser.post("/api/v1/auth/logout", headers={"X-CSRF-Token": await _csrf(browser)})
+    browser.cookies.set(sessions.cookie_name(), "stale-" + uuid4().hex, domain="app.test")
+    assert (await browser.get("/api/v1/investigations")).status_code == 200
+    assert (await browser.post("/api/v1/investigations", json={"slug": "x", "title": "x"},
+                               headers={"X-CSRF-Token": "x"})).status_code == 403
+
+
+async def test_unknown_keys_refetch_at_most_once_a_minute(issuer: Issuer, browser: AsyncClient) -> None:
+    await _login(browser, issuer, sub=_sub())
+    fetches = issuer.jwks_fetches
+    issuer.kid = "k9"
+    for _ in range(3):
+        assert _error(await _login(browser, issuer, sub=_sub())) == "invalid_token"
+    assert issuer.jwks_fetches == fetches  # keys fetched under a minute ago: no refetch per request
+
+
+async def test_provider_outage_is_not_hammered(issuer: Issuer, browser: AsyncClient) -> None:
+    issuer.down = True
+    for _ in range(5):
+        assert _error(await browser.get("/api/v1/auth/login")) == "provider_unavailable"
+    assert issuer.discovery_fetches == 1  # failures are cached for a while
+
+
+async def test_dev_session_refuses_cross_site_posts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "public_base_url", APP)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=APP) as c:
+        r = await c.post("/api/v1/auth/dev-session", data={"username": "victim"}, headers={"Origin": "https://evil.test"})
+        assert r.status_code == 403 and sessions.cookie_name() not in r.headers.get("set-cookie", "")

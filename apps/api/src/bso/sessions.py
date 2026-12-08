@@ -44,7 +44,12 @@ def csrf_token(session_value: str) -> str:
 
 
 def csrf_ok(session_value: str, presented: str | None) -> bool:
-    return presented is not None and hmac.compare_digest(csrf_token(session_value), presented)
+    return presented is not None and same(csrf_token(session_value), presented)
+
+
+def same(a: str, b: str) -> bool:
+    """Constant-time equality that also takes non-ASCII input (str compare_digest raises on it)."""
+    return hmac.compare_digest(a.encode(), b.encode())
 
 
 def set_cookie(response: Response, name: str, value: str, max_age: int) -> None:

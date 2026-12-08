@@ -237,6 +237,15 @@ _PROD_OK = {
 }
 
 
+@pytest.mark.parametrize("base", ["https://bso.example/", "https://bso.example/app", "https://bso.example:443",
+                                  "https://user@bso.example", "ftp://bso.example", "bso.example"])
+def test_public_base_url_must_be_a_bare_origin(base):
+    """Review minor 10: anything else never equals the browser's Origin header."""
+    from bso.config import Settings
+    with pytest.raises(ValueError):
+        Settings(**{**_PROD_OK, "public_base_url": base}, _env_file=None)
+
+
 @pytest.mark.parametrize("override", [
     {"database_url": "postgresql+asyncpg://bso:bso_dev@db:5432/bso"},
     {"database_url": "postgresql+asyncpg://app@localhost:5432/bso"},

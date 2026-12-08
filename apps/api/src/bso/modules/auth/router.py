@@ -11,7 +11,6 @@ POST /api/v1/auth/token                  dev/test only: username -> Bearer token
 from __future__ import annotations
 
 import logging
-from secrets import compare_digest
 from typing import Any
 from urllib.parse import urlencode
 
@@ -28,6 +27,10 @@ log = logging.getLogger(__name__)
 
 _login_limit = admission.peer_rate_limit(
     "oidc-login", lambda: admission.Limit(settings.login_per_minute, settings.login_per_minute))
+# The callback has its own bucket: it already needs a valid single-use state, and sharing one with
+# /login halved the sign-ins every user behind one proxy address could make.
+_callback_limit = admission.peer_rate_limit(
+    "oidc-callback", lambda: admission.Limit(settings.login_per_minute * 3, settings.login_per_minute * 3))
 _dev_limit = admission.peer_rate_limit(
     "dev-login", lambda: admission.Limit(settings.dev_login_per_minute, settings.dev_login_per_minute))
 
@@ -63,13 +66,13 @@ async def login(return_to: str | None = None) -> RedirectResponse:
     return r
 
 
-@router.get("/api/v1/auth/callback", dependencies=[_login_limit])
+@router.get("/api/v1/auth/callback", dependencies=[_callback_limit])
 async def callback(request: Request, state: str | None = None, code: str | None = None,
                    error: str | None = None) -> RedirectResponse:
     if not settings.oidc_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
     bound = request.cookies.get(sessions.login_cookie_name())
-    if not state or not bound or len(state) > 128 or not compare_digest(bound, state):
+    if not state or not bound or len(state) > 128 or not sessions.same(bound, state):
         return _fail("login_expired")
     async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
         async with s.begin():
@@ -136,6 +139,9 @@ async def logout(request: Request, response: Response) -> dict[str, str | None]:
 
 @router.post("/api/v1/auth/dev-session", dependencies=[_dev_limit])
 async def dev_sign_in(request: Request, response: Response, username: str = Form(..., max_length=64)) -> dict[str, str]:
+    origin = request.headers.get("origin")
+    if origin is not None and origin != settings.public_base_url:
+        raise HTTPException(status_code=403, detail="Origin check failed")  # dev login CSRF
     value = await dev_session(username, request.cookies.get(sessions.cookie_name()))
     sessions.set_cookie(response, sessions.cookie_name(), value, settings.session_absolute_hours * 3600)
     _no_store(response)

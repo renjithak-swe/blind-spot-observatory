@@ -7,10 +7,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
+from bso import recovery
 from bso.admission import BodyLimit
 from bso.config import settings
-from bso.db.session import engine
+from bso.db.session import async_session_factory, engine
 from bso.modules.annotations.router import router as annotations_router
 from bso.modules.auth.router import router as auth_router
 from bso.modules.catalogue.router import router as catalogue_router
@@ -48,10 +50,29 @@ app.add_middleware(BodyLimit, max_bytes=settings.max_body_bytes)  # M02-S3: 413 
 
 
 @app.middleware("http")
+async def recovery_gate(request: Request, call_next: Any) -> Any:
+    """A restored database is not served until disclosure and withdrawal state is reconciled
+    (bso/recovery.py). /health stays up and reports the gate, so operators can see it."""
+    if request.url.path != "/health":
+        try:
+            async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+                async with s.begin():
+                    serving = await recovery.gate_open(s)
+        except SQLAlchemyError:
+            serving = False  # fail closed
+        if not serving:
+            return JSONResponse(status_code=503, headers={"Retry-After": "300"},
+                                content={"detail": "Recovery in progress: restored data is not served until "
+                                                   "disclosure and withdrawal state is reconciled"})
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def tiles_never_cached(request: Request, call_next: Any) -> Any:
-    """Every tile answer, errors included, is private and unstored (M02-S4 review)."""
+    """Every API answer, tiles and errors included, is private and unstored (M02-S4 review). Since
+    M01-S4 the credential can be a cookie, and shared caches do not treat cookies like Authorization."""
     response = await call_next(request)
-    if "/tiles/" in request.url.path:
+    if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Authorization, Cookie"
     return response
@@ -79,4 +100,10 @@ app.include_router(annotations_router)
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    try:
+        async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+            async with s.begin():
+                serving = await recovery.gate_open(s)
+    except SQLAlchemyError:
+        serving = False
+    return {"status": "ok", "recovery_gate": "open" if serving else "closed"}

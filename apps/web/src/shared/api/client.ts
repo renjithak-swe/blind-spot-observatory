@@ -10,14 +10,23 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // Same-origin requests carry the HttpOnly session cookie by themselves; state changes also carry
 // the CSRF token (M01-S4).
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init: RequestInit | undefined, refresh: boolean): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (!SAFE.has((init?.method ?? "GET").toUpperCase())) {
-    if (!csrfToken()) await fetchSession().catch(() => undefined);
+    if (refresh || !csrfToken()) await fetchSession().catch(() => undefined);
     const token = csrfToken();
     if (token) headers.set("X-CSRF-Token", token);
   }
-  const res = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  return fetch(path, { ...init, headers, credentials: "same-origin" });
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  let res = await send(path, init, false);
+  // A sign-in in another tab rotates the session, so this tab's CSRF token is stale: refresh once.
+  if (res.status === 403 && !SAFE.has((init?.method ?? "GET").toUpperCase())) {
+    const body = await res.clone().json().catch(() => ({})) as { detail?: unknown };
+    if (body.detail === "CSRF check failed") res = await send(path, init, true);
+  }
   if (!res.ok) {
     if (res.status === 401) sessionEnded();
     let detail = `${res.status} ${res.statusText}`;

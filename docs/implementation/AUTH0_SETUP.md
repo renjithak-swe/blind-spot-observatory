@@ -117,7 +117,7 @@ Safe secret handling:
 | Logout URL | `http://localhost:5173/` | `https://<app-domain>/` |
 | Google/GitHub keys | your own OAuth apps (Auth0 dev keys only for a quick try) | your own OAuth apps, verified consent screen |
 | Dev sign-in | on (`DEV_AUTH_ENABLED`, development/test only) | refused by configuration |
-| Cookie | `__Host-bso_session`, Secure (browsers allow Secure on `localhost`) | same, over https |
+| Cookie | `__Host-bso_session`, Secure. Chrome and Firefox accept Secure cookies on `http://localhost`; Safari may not, so use Chrome or Firefox for local sign-in | same, over https |
 
 **Production blocker:** no compose service serves the web app and the API from one origin yet. The web image's nginx (`apps/web/nginx.conf`) serves only the SPA and does not proxy `/api`, and the compose files have no web service. Same-origin sessions need one origin for both, so a reverse proxy, or an nginx `location /api/` block, must be added before any deployment. No deployment is authorised now.
 
@@ -135,11 +135,14 @@ The Auth0 pricing page was read on 2026-12-08; it shows no date of its own. Re-c
 | Brute-force / suspicious IP | included | — |
 | Breached password detection | not available | another reason to keep the password database off |
 | Support | community only | no support SLA |
-| Custom domain | 1, needs card verification | optional |
+| Custom domain | 1, needs card verification | optional, **but decide before real users sign in**: switching an existing tenant to a custom domain changes `iss`, so every person becomes a new BSO actor and `OIDC_ISSUER` must change |
 
 Open review items. None are decided by this document:
 - **Account recovery.** With social login only, recovery is Google's or GitHub's. If a participant loses that account, they come back as a new BSO actor. Re-attaching their old actor would need a steward procedure that does not exist yet; that is a governance decision (M09).
 - **Privacy and data processing.** Auth0, now part of Okta, stores each user's social profile (name, email, picture) in the tenant, even though BSO requests only `openid` and stores none of it. Review Okta's data processing terms, the sub-processor list and the tenant region with the ethics process before real participants sign in.
+- **Logout confirmation.** BSO keeps no ID token, so it cannot send `id_token_hint` to Auth0's logout endpoint. Auth0 may then show a logout confirmation page. Check this during real-tenant verification (section 9), and decide whether that is acceptable.
+- **Access tokens (only if `OIDC_API_AUDIENCE` is set).** BSO checks the signature, issuer, audience and expiry. It does not check scopes or the client application. Any application in the tenant that gets a token for that audience is accepted, but only for an actor that already exists. Restrict which applications may request the API in Auth0 before enabling this.
+- **Client address behind a proxy.** Sign-in rate limits are keyed by the TCP peer. Behind the reverse proxy that production needs, all users share one peer address. A trusted-proxy client-address rule must be decided before deployment.
 - **Final community authentication policy and alternative login methods** (e.g. email passwordless, institution SSO). These remain open collaborative decisions.
 
 ## 9. Verify with your tenant (record the result in PROJECT_STATE)

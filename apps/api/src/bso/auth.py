@@ -162,7 +162,14 @@ async def optional_actor(
     """For routes open to guests: None without credentials; invalid credentials still get 401."""
     if creds is None and not request.cookies.get(sessions.cookie_name()):
         return None
-    return await authenticate(request, creds)
+    try:
+        return await authenticate(request, creds)
+    except HTTPException as e:
+        # A stale session cookie (expired, revoked, garbage) on a read is a guest, so exploration
+        # and tiles keep working; a bad Bearer token or a failed CSRF check still fails.
+        if creds is None and e.status_code == 401 and request.method in _SAFE_METHODS:
+            return None
+        raise
 
 
 ActorDep = Annotated[Actor, Depends(authenticate)]
