@@ -80,7 +80,7 @@ class EvidenceSummary(BaseModel):
 
 
 @router.post("/api/v1/investigations", status_code=201)
-async def create_investigation(body: CreateInvestigationRequest, db: DbDep, _: ContributorDep) -> dict[str, Any]:
+async def create_investigation(body: CreateInvestigationRequest, db: DbDep, actor: ContributorDep) -> dict[str, Any]:
     _valid_statuses = {"DRAFT", "ACTIVE"}
     if body.status not in _valid_statuses:
         from fastapi import HTTPException as _HTTPException
@@ -88,11 +88,11 @@ async def create_investigation(body: CreateInvestigationRequest, db: DbDep, _: C
 
     result = await db.execute(
         text("""
-            INSERT INTO bso.investigation (slug, title, status)
-            VALUES (:slug, :title, :status)
+            INSERT INTO bso.investigation (slug, title, status, owner_actor_id)
+            VALUES (:slug, :title, :status, CAST(:owner AS uuid))
             RETURNING id, created_at::text
         """),
-        {"slug": body.slug, "title": body.title, "status": body.status},
+        {"slug": body.slug, "title": body.title, "status": body.status, "owner": str(actor.id)},
     )
     row = result.fetchone()
     inv_id = str(row.id)

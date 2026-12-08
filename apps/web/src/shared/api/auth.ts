@@ -24,11 +24,13 @@ export function clearToken(): void {
   window.dispatchEvent(new Event("bso-auth"));
 }
 
-export async function login(username: string, password: string): Promise<void> {
+// Dev identity only (M01-S1): username, no password. The OIDC session (M01-S4) replaces this,
+// and the token leaves localStorage then (recorded gap).
+export async function login(username: string): Promise<void> {
   const res = await fetch("/api/v1/auth/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ username, password }),
+    body: new URLSearchParams({ username }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as { detail?: string };

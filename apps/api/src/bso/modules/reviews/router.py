@@ -152,14 +152,14 @@ async def submit_review(
     contribution_id: UUID,
     body: SubmitReviewRequest,
     db: DbDep,
-    _: StewardDep,
+    actor: StewardDep,
 ) -> dict[str, Any]:
     await _require_contribution(db, contribution_id)
 
     row = (await db.execute(
         text("""
-            INSERT INTO bso.review (contribution_id, reviewer_role, outcome, rationale)
-            VALUES (CAST(:cid AS uuid), :role, :outcome, :rationale)
+            INSERT INTO bso.review (contribution_id, reviewer_role, outcome, rationale, reviewer_actor_id)
+            VALUES (CAST(:cid AS uuid), :role, :outcome, :rationale, CAST(:actor AS uuid))
             RETURNING id::text, reviewed_at::text
         """),
         {
@@ -167,6 +167,7 @@ async def submit_review(
             "role": body.reviewer_role,
             "outcome": body.outcome,
             "rationale": body.rationale,
+            "actor": str(actor.id),
         },
     )).fetchone()
 
@@ -257,7 +258,7 @@ async def request_withdrawal(
     contribution_id: UUID,
     body: RequestWithdrawalRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ContributorDep,
 ) -> dict[str, Any]:
     await _require_contribution(db, contribution_id)
 
@@ -276,14 +277,15 @@ async def request_withdrawal(
     row = (await db.execute(
         text("""
             INSERT INTO bso.withdrawal_request
-                (contribution_id, reason_category, notes)
-            VALUES (CAST(:cid AS uuid), :reason, :notes)
+                (contribution_id, reason_category, notes, requested_by_actor_id)
+            VALUES (CAST(:cid AS uuid), :reason, :notes, CAST(:actor AS uuid))
             RETURNING id::text, requested_at::text
         """),
         {
             "cid": str(contribution_id),
             "reason": body.reason_category,
             "notes": body.notes,
+            "actor": str(actor.id),
         },
     )).fetchone()
 

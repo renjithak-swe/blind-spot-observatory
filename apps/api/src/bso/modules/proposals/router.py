@@ -95,7 +95,7 @@ class UpdateProposalStatusRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.post("/api/v1/proposals", status_code=201)
-async def create_proposal(body: CreateProposalRequest, db: DbDep, _: ContributorDep) -> dict[str, Any]:
+async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: ContributorDep) -> dict[str, Any]:
     inv = (await db.execute(
         text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
         {"id": str(body.investigation_id)},
@@ -134,7 +134,7 @@ async def create_proposal(body: CreateProposalRequest, db: DbDep, _: Contributor
                 investigation_id, question, target_variables, proposed_method,
                 originating_limitation_id, originating_disagreement_id,
                 originating_contribution_id, proposed_frequency, proposed_duration,
-                equipment_or_source, validation_requirements
+                equipment_or_source, validation_requirements, owner_actor_id
             ) VALUES (
                 CAST(:inv_id AS uuid),
                 :question,
@@ -143,7 +143,7 @@ async def create_proposal(body: CreateProposalRequest, db: DbDep, _: Contributor
                 CAST(:lim_id AS uuid),
                 CAST(:dis_id AS uuid),
                 CAST(:con_id AS uuid),
-                :freq, :dur, :equip, :valid
+                :freq, :dur, :equip, :valid, CAST(:owner AS uuid)
             )
             RETURNING id::text, created_at::text
         """),
@@ -158,6 +158,7 @@ async def create_proposal(body: CreateProposalRequest, db: DbDep, _: Contributor
             "freq": body.proposed_frequency,
             "dur": body.proposed_duration,
             "equip": body.equipment_or_source,
+            "owner": str(actor.id),
             "valid": body.validation_requirements,
         },
     )).fetchone()

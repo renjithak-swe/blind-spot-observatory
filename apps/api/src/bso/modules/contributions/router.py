@@ -227,7 +227,7 @@ async def _insert_consent(
 # ---------------------------------------------------------------------------
 
 @router.post("/api/v1/contributions", status_code=201)
-async def create_contribution(body: CreateContributionRequest, db: DbDep, _: ContributorDep) -> dict[str, Any]:
+async def create_contribution(body: CreateContributionRequest, db: DbDep, actor: ContributorDep) -> dict[str, Any]:
     inv = (await db.execute(
         text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
         {"id": str(body.investigation_id)},
@@ -239,12 +239,13 @@ async def create_contribution(body: CreateContributionRequest, db: DbDep, _: Con
     contrib_row = (await db.execute(
         text("""
             INSERT INTO bso.contribution
-                (investigation_id, contribution_type, epistemic_class, content)
+                (investigation_id, contribution_type, epistemic_class, content, owner_actor_id)
             VALUES (
                 CAST(:inv_id AS uuid),
                 :ctype,
                 CAST(:epi AS bso.epistemic_class),
-                CAST(:content AS jsonb)
+                CAST(:content AS jsonb),
+                CAST(:owner AS uuid)
             )
             RETURNING id::text, created_at::text
         """),
@@ -253,6 +254,7 @@ async def create_contribution(body: CreateContributionRequest, db: DbDep, _: Con
             "ctype": body.contribution_type,
             "epi": body.epistemic_class,
             "content": json.dumps(body.content),
+            "owner": str(actor.id),
         },
     )).fetchone()
 

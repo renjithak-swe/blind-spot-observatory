@@ -82,7 +82,7 @@ async def create_annotation(
     investigation_id: UUID,
     body: CreateAnnotationRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ContributorDep,
 ) -> dict[str, Any]:
     inv = (await db.execute(
         text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
@@ -106,6 +106,7 @@ async def create_annotation(
         "ts": t_start,
         "te": t_end,
         "ev_id": body.evidence_version_id,
+        "owner": str(actor.id),
     }
 
     if body.geometry_geojson:
@@ -114,11 +115,11 @@ async def create_annotation(
             text("""
                 INSERT INTO bso.annotation
                     (investigation_id, annotation_type, epistemic_class, description,
-                     geometry, temporal_start, temporal_end, evidence_version_id)
+                     geometry, temporal_start, temporal_end, evidence_version_id, owner_actor_id)
                 VALUES (CAST(:inv_id AS uuid), :atype,
                         CAST(:epi AS bso.epistemic_class), :desc,
                         ST_GeomFromGeoJSON(:geom), :ts, :te,
-                        CAST(:ev_id AS uuid))
+                        CAST(:ev_id AS uuid), CAST(:owner AS uuid))
                 RETURNING id, created_at::text
             """),
             params,
@@ -128,10 +129,10 @@ async def create_annotation(
             text("""
                 INSERT INTO bso.annotation
                     (investigation_id, annotation_type, epistemic_class, description,
-                     temporal_start, temporal_end, evidence_version_id)
+                     temporal_start, temporal_end, evidence_version_id, owner_actor_id)
                 VALUES (CAST(:inv_id AS uuid), :atype,
                         CAST(:epi AS bso.epistemic_class), :desc,
-                        :ts, :te, CAST(:ev_id AS uuid))
+                        :ts, :te, CAST(:ev_id AS uuid), CAST(:owner AS uuid))
                 RETURNING id, created_at::text
             """),
             params,

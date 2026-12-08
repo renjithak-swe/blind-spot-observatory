@@ -43,6 +43,12 @@ migrate-roundtrip:
 	uv run --frozen python scripts/check_postgis.py head "$$BSO_TEST_DATABASE_URL"
 	$(ALEMBIC) downgrade base
 	uv run --frozen python scripts/check_postgis.py base "$$BSO_TEST_DATABASE_URL"
+	$(ALEMBIC) upgrade 0019
+	uv run --frozen python scripts/check_legacy_quarantine.py seed "$$BSO_TEST_DATABASE_URL"
+	$(ALEMBIC) upgrade head
+	uv run --frozen python scripts/check_legacy_quarantine.py verify "$$BSO_TEST_DATABASE_URL"
+	$(ALEMBIC) downgrade base
+	uv run --frozen python scripts/check_postgis.py base "$$BSO_TEST_DATABASE_URL"
 	$(ALEMBIC) upgrade head
 	uv run --frozen python scripts/check_postgis.py head "$$BSO_TEST_DATABASE_URL"
 

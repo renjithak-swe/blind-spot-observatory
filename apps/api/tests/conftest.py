@@ -19,8 +19,11 @@ if not _OK:
 os.environ["DATABASE_URL"] = _TEST_URL
 
 os.environ.setdefault("JWT_SECRET", "test-only-secret-not-for-production")
+# Dev/test identity (M01-S1): username-only tokens; "test" and "steward" get a global STEWARD grant.
+os.environ["BSO_ENV"] = "test"
+os.environ["DEV_AUTH_ENABLED"] = "true"
+os.environ["DEV_STEWARDS"] = "test,steward"
 
-from bso.auth import create_token  # noqa: E402
 from bso.config import settings  # noqa: E402
 from bso.main import app  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
@@ -28,11 +31,16 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 assert settings.database_url == _TEST_URL, "settings did not pick up the test database URL"
 
 
-def make_token(role: str = "STEWARD", sub: str = "test") -> str:
-    return create_token(sub, role)
-
-
 @pytest.fixture
 async def client() -> AsyncClient:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+async def _dispose_app_pool():
+    """Each async test runs on its own event loop; drop pooled app connections bound to it.
+    (TestClient tests get this from the app lifespan; ASGITransport tests do not.)"""
+    yield
+    from bso.db.session import engine
+    await engine.dispose()

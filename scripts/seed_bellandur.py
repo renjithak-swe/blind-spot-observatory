@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import urllib.parse as _parse
 from typing import Any
@@ -43,8 +42,9 @@ _bearer_token: str | None = None
 # HTTP helpers
 # ---------------------------------------------------------------------------
 
-def acquire_token(api: str, username: str, password: str) -> str:
-    data = _parse.urlencode({"username": username, "password": password}).encode()
+def acquire_token(api: str, username: str) -> str:
+    """Dev identity (M01-S1): username only; the API must run with DEV_AUTH_ENABLED."""
+    data = _parse.urlencode({"username": username}).encode()
     req = _req.Request(
         f"{api}/api/v1/auth/token",
         data=data,
@@ -91,11 +91,11 @@ def find_investigation(api: str) -> str | None:
     return None
 
 
-def seed(api: str, dry_run: bool, username: str = "steward", password: str = "steward123") -> None:
+def seed(api: str, dry_run: bool, username: str = "steward") -> None:
     global _bearer_token
     if not dry_run:
         print("Acquiring auth token…")
-        _bearer_token = acquire_token(api, username, password)
+        _bearer_token = acquire_token(api, username)
 
     # ── 1. Investigation ────────────────────────────────────────────────────
     existing = find_investigation(api)
@@ -383,7 +383,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--api", default=API, help="API base URL (default: %(default)s)")
     p.add_argument("--dry-run", action="store_true", help="Print actions without writing")
-    p.add_argument("--username", default="steward", help="Steward username for auth token")
-    p.add_argument("--password", default=os.environ.get("STEWARD_PASSWORD", "steward123"), help="Steward password for auth token")
+    p.add_argument("--username", default="steward", help="Dev username; records are owned by this actor")
     args = p.parse_args()
-    seed(args.api, args.dry_run, args.username, args.password)
+    seed(args.api, args.dry_run, args.username)

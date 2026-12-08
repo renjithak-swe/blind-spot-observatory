@@ -1,98 +1,179 @@
-"""JWT authentication and FastAPI dependency helpers.
+"""Authentication seam (M01-S1; A19).
 
-Demo-grade auth: two static users (steward, contributor) from settings.
-shortcut: no per-user identity stored on resources; owner-or-steward enforcement deferred to P1-J.
+The principal is a verified (issuer, subject). Authority never comes from the token: the
+actor, its status and its grants are read from BSO's database on every request.
+
+Today the only issuer is the dev/test issuer (username-only, DEV_AUTH_ENABLED, never in
+production). The OIDC backend-for-frontend (M01-S4, blocked on IdP selection) replaces
+`_verify_token` and `dev_login`; nothing below `authenticate()` changes.
 """
 
 from __future__ import annotations
 
-import hmac
-from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+from uuid import UUID
 
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from bso.config import settings
+from bso.db.session import async_session_factory
+
+DEV_ISSUER = "bso-dev"
+AUDIENCE = "bso-api"
+_DEV_USERNAME = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 
 _bearer = HTTPBearer(auto_error=False)
 
 
-def _verify_credentials(username: str, password: str) -> str | None:
-    """Return role if credentials match a known user, else None."""
-    if hmac.compare_digest(username, settings.steward_username) and hmac.compare_digest(
-        password, settings.steward_password
-    ):
-        return "STEWARD"
-    if hmac.compare_digest(username, settings.contributor_username) and hmac.compare_digest(
-        password, settings.contributor_password
-    ):
-        return "CONTRIBUTOR"
-    return None
+@dataclass(frozen=True)
+class Actor:
+    """An authenticated, ACTIVE actor. Grants are loaded from the database."""
+
+    id: UUID
+    display_name: str
+    is_global_steward: bool
 
 
-def create_token(username: str, role: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+def _unauthorized() -> HTTPException:
+    return HTTPException(status_code=401, detail="Authentication required", headers={"WWW-Authenticate": "Bearer"})
+
+
+def dev_auth_allowed() -> bool:
+    return settings.dev_auth_enabled and settings.bso_env in ("development", "test")
+
+
+def _accepted_issuers() -> frozenset[str]:
+    return frozenset({DEV_ISSUER}) if dev_auth_allowed() else frozenset()
+
+
+def issue_token(issuer: str, subject: str) -> str:
+    expire = datetime.now(UTC) + timedelta(minutes=settings.jwt_expire_minutes)
     return jwt.encode(
-        {"sub": username, "role": role, "exp": expire},
+        {"iss": issuer, "sub": subject, "aud": AUDIENCE, "exp": expire},
         settings.jwt_secret,
         algorithm="HS256",
     )
 
 
-async def get_current_user(
-    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> dict[str, Any]:
-    exc = HTTPException(
-        status_code=401,
-        detail="Authentication required",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    if creds is None:
-        raise exc
+def _verify_token(token: str) -> tuple[str, str]:
+    """Return (issuer, subject) of a valid token from an accepted issuer."""
     try:
-        payload = jwt.decode(
-            creds.credentials,
+        claims = jwt.decode(
+            token,
             settings.jwt_secret,
             algorithms=["HS256"],
-            options={"require": ["exp", "sub"]},
+            audience=AUDIENCE,
+            options={"require": ["exp", "sub", "iss", "aud"]},
         )
-        username: str | None = payload.get("sub")
-        role: str | None = payload.get("role")
-        if not username or not role:
-            raise exc
     except jwt.PyJWTError:
-        raise exc
-    return {"username": username, "role": role}
+        raise _unauthorized() from None
+    issuer, subject = claims["iss"], claims["sub"]
+    if not isinstance(issuer, str) or not isinstance(subject, str) or issuer not in _accepted_issuers():
+        raise _unauthorized()
+    return issuer, subject
 
 
-UserDep = Annotated[dict[str, Any], Depends(get_current_user)]
-
-
-async def require_contributor(user: UserDep) -> dict[str, Any]:
-    if user["role"] not in ("CONTRIBUTOR", "STEWARD"):
-        raise HTTPException(status_code=403, detail="Contributor or steward role required")
-    return user
-
-
-async def require_steward(user: UserDep) -> dict[str, Any]:
-    if user["role"] != "STEWARD":
-        raise HTTPException(status_code=403, detail="Steward role required")
-    return user
-
-
-ContributorDep = Annotated[dict[str, Any], Depends(require_contributor)]
-StewardDep = Annotated[dict[str, Any], Depends(require_steward)]
-
-
-def login(username: str, password: str) -> dict[str, str]:
-    """Verify credentials and return a token response dict."""
-    role = _verify_credentials(username, password)
-    if role is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid credentials",
-            headers={"WWW-Authenticate": "Bearer"},
+async def load_actor(session: AsyncSession, issuer: str, subject: str) -> Actor | None:
+    """The ACTIVE actor linked to (issuer, subject), with its global-steward grant, or None."""
+    row = (
+        await session.execute(
+            text("""
+                SELECT a.id, a.display_name,
+                       EXISTS (SELECT 1 FROM bso.role_grant g
+                               WHERE g.actor_id = a.id AND g.role = 'STEWARD'
+                                 AND g.scope_investigation_id IS NULL AND g.revoked_at IS NULL) AS steward
+                FROM bso.actor_identity i JOIN bso.actor a ON a.id = i.actor_id
+                WHERE i.issuer = CAST(:iss AS text) AND i.subject = CAST(:sub AS text)
+                  AND a.status = 'ACTIVE'
+            """),
+            {"iss": issuer, "sub": subject},
         )
-    return {"access_token": create_token(username, role), "token_type": "bearer"}
+    ).one_or_none()
+    return Actor(id=row.id, display_name=row.display_name, is_global_steward=row.steward) if row else None
+
+
+async def authenticate(
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Actor:
+    if creds is None:
+        raise _unauthorized()
+    issuer, subject = _verify_token(creds.credentials)
+    async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with s.begin():
+            actor = await load_actor(s, issuer, subject)
+    if actor is None:
+        raise _unauthorized()
+    return actor
+
+
+async def require_steward(actor: Annotated[Actor, Depends(authenticate)]) -> Actor:
+    if not actor.is_global_steward:
+        raise HTTPException(status_code=403, detail="Steward role required")
+    return actor
+
+
+ActorDep = Annotated[Actor, Depends(authenticate)]
+# Any authenticated ACTIVE actor may contribute; resource-level rules live in bso.policy.
+ContributorDep = ActorDep
+StewardDep = Annotated[Actor, Depends(require_steward)]
+
+
+async def provision_dev_actor(session: AsyncSession, username: str) -> None:
+    """Create the dev actor and identity on first login; grant STEWARD to DEV_STEWARDS members.
+
+    Idempotent. Only reachable when dev_auth_allowed().
+    """
+    actor_id = (
+        await session.execute(
+            text("SELECT actor_id FROM bso.actor_identity WHERE issuer = CAST(:iss AS text) AND subject = CAST(:sub AS text)"),
+            {"iss": DEV_ISSUER, "sub": username},
+        )
+    ).scalar_one_or_none()
+    if actor_id is None:
+        actor_id = (
+            await session.execute(
+                text("INSERT INTO bso.actor (display_name) VALUES (CAST(:name AS text)) RETURNING id"),
+                {"name": username},
+            )
+        ).scalar_one()
+        await session.execute(
+            text("""INSERT INTO bso.actor_identity (actor_id, issuer, subject)
+                    VALUES (CAST(:a AS uuid), CAST(:iss AS text), CAST(:sub AS text))
+                    ON CONFLICT (issuer, subject) DO NOTHING"""),
+            {"a": actor_id, "iss": DEV_ISSUER, "sub": username},
+        )
+        # A concurrent first login may have won the race; use its actor.
+        actor_id = (
+            await session.execute(
+                text("SELECT actor_id FROM bso.actor_identity WHERE issuer = CAST(:iss AS text) AND subject = CAST(:sub AS text)"),
+                {"iss": DEV_ISSUER, "sub": username},
+            )
+        ).scalar_one()
+    if username in settings.dev_steward_set:
+        await session.execute(
+            text("""INSERT INTO bso.role_grant (actor_id, role)
+                    SELECT CAST(:a AS uuid), 'STEWARD'
+                    WHERE NOT EXISTS (SELECT 1 FROM bso.role_grant WHERE actor_id = CAST(:a AS uuid)
+                                      AND role = 'STEWARD' AND scope_investigation_id IS NULL
+                                      AND revoked_at IS NULL)"""),
+            {"a": actor_id},
+        )
+
+
+async def dev_login(username: str) -> dict[str, str]:
+    """Dev/test only: a token for `username` from the dev issuer. 404 when dev auth is off."""
+    if not dev_auth_allowed():
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not _DEV_USERNAME.match(username):
+        raise HTTPException(status_code=422, detail="username: 1-64 chars, lowercase letters, digits, _ . -")
+    async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with s.begin():
+            await provision_dev_actor(s, username)
+    return {"access_token": issue_token(DEV_ISSUER, username), "token_type": "bearer"}

@@ -17,6 +17,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from tests.auth_helpers import dev_token
+
 from bso.modules.catalogue.domain import MetadataStatus
 from bso.modules.evidence.passport import _extract_bands, build_passport
 from bso.modules.evidence.registration import _canonical_checksum
@@ -252,8 +254,7 @@ class TestEvidenceEndpoints:
         from bso.main import app
         with TestClient(app) as client:
             self.client = client
-            from bso.auth import create_token
-            self.client.headers["Authorization"] = f"Bearer {create_token('test', 'STEWARD')}"
+            self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
             yield
 
     def test_register_unknown_provider_returns_422(self):

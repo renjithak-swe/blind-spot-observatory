@@ -37,8 +37,10 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://bso:bso_dev@db:5432/bso
       JWT_SECRET: change-me-before-any-real-deployment-32-chars-min
-      STEWARD_PASSWORD: steward123
-      CONTRIBUTOR_PASSWORD: contributor123
+      # Dev identity only (M01-S1): username login, no passwords. Refused when BSO_ENV=production.
+      BSO_ENV: development
+      DEV_AUTH_ENABLED: "true"
+      DEV_STEWARDS: steward
     depends_on:
       migrate:
         condition: service_completed_successfully

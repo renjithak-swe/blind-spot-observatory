@@ -5,6 +5,8 @@ Covers: token endpoint, 401/403 enforcement, role boundaries, routes sweep.
 
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,31 +19,75 @@ class TestAuthEndpoints:
             self.client = client
             yield
 
-    def test_valid_steward_credentials_return_token(self):
-        resp = self.client.post(
-            "/api/v1/auth/token",
-            data={"username": "steward", "password": "steward123"},
-        )
+    def test_dev_login_returns_token_without_authority_claims(self):
+        import jwt
+        resp = self.client.post("/api/v1/auth/token", data={"username": "alice"})
         assert resp.status_code == 200
         body = resp.json()
-        assert "access_token" in body
         assert body["token_type"] == "bearer"
+        claims = jwt.decode(body["access_token"], options={"verify_signature": False})
+        assert claims["iss"] == "bso-dev" and claims["sub"] == "alice" and claims["aud"] == "bso-api"
+        assert "role" not in claims  # authority comes from the database, never the token
 
-    def test_valid_contributor_credentials_return_token(self):
-        resp = self.client.post(
-            "/api/v1/auth/token",
-            data={"username": "contributor", "password": "contributor123"},
-        )
+    def test_password_field_is_not_a_credential(self):
+        # No passwords exist (A09); an extra form field changes nothing.
+        resp = self.client.post("/api/v1/auth/token", data={"username": "steward", "password": "steward123"})
         assert resp.status_code == 200
-        assert "access_token" in resp.json()
 
-    def test_wrong_password_returns_401(self):
-        resp = self.client.post(
-            "/api/v1/auth/token",
-            data={"username": "steward", "password": "wrong"},
-        )
+    @pytest.mark.parametrize("name", ["", "Alice", "a" * 65, "../x", "a b", "-lead"])
+    def test_dev_login_rejects_malformed_usernames(self, name):
+        resp = self.client.post("/api/v1/auth/token", data={"username": name})
+        assert resp.status_code == 422
+
+    def test_dev_login_is_404_when_disabled(self, monkeypatch):
+        from bso.config import settings
+        monkeypatch.setattr(settings, "dev_auth_enabled", False)
+        assert self.client.post("/api/v1/auth/token", data={"username": "alice"}).status_code == 404
+
+    def test_dev_tokens_rejected_when_dev_auth_disabled(self, monkeypatch):
+        from bso.config import settings
+        token = self.client.post("/api/v1/auth/token", data={"username": "alice"}).json()["access_token"]
+        monkeypatch.setattr(settings, "dev_auth_enabled", False)
+        resp = self.client.post("/api/v1/investigations", json={"title": "t", "question": "q"},
+                                headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 401
-        assert resp.headers.get("www-authenticate") == "Bearer"
+
+    def test_role_claim_in_token_is_ignored(self):
+        import jwt
+        from bso.auth import DEV_ISSUER, issue_token
+        from bso.config import settings
+        self.client.post("/api/v1/auth/token", data={"username": "mallory"})
+        forged = jwt.decode(issue_token(DEV_ISSUER, "mallory"), options={"verify_signature": False})
+        forged["role"] = "STEWARD"
+        token = jwt.encode(forged, settings.jwt_secret, algorithm="HS256")
+        from uuid import uuid4
+        resp = self.client.patch(f"/api/v1/withdrawals/{uuid4()}", json={"decision": "APPROVED"},
+                                 headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 403
+
+    @pytest.mark.parametrize("claims", [
+        {"iss": "https://evil.example", "aud": "bso-api"},
+        {"iss": "bso-dev", "aud": "other-api"},
+        {"iss": "bso-dev"},
+    ])
+    def test_wrong_issuer_or_audience_returns_401(self, claims):
+        from datetime import datetime, timedelta
+
+        import jwt
+        from bso.config import settings
+        self.client.post("/api/v1/auth/token", data={"username": "alice"})
+        payload = {"sub": "alice", "exp": datetime.now(UTC) + timedelta(minutes=5), **claims}
+        token = jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+        resp = self.client.post("/api/v1/investigations", json={"title": "t", "question": "q"},
+                                headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 401
+
+    def test_valid_token_for_unprovisioned_identity_returns_401(self):
+        from bso.auth import DEV_ISSUER, issue_token
+        token = issue_token(DEV_ISSUER, "never-logged-in")
+        resp = self.client.post("/api/v1/investigations", json={"title": "t", "question": "q"},
+                                headers={"Authorization": f"Bearer {token}"})
+        assert resp.status_code == 401
 
     def test_no_token_on_write_endpoint_returns_401(self):
         from uuid import uuid4
@@ -72,9 +118,10 @@ class TestAuthEndpoints:
         assert resp.status_code == 401
 
     def test_contributor_cannot_submit_review_steward_route(self):
-        from bso.auth import create_token
         from uuid import uuid4
-        token = create_token("contributor", "CONTRIBUTOR")
+
+        from tests.auth_helpers import dev_token
+        token = dev_token(self.client, "contributor")
         resp = self.client.post(
             f"/api/v1/contributions/{uuid4()}/reviews",
             json={"reviewer_role": "COMMUNITY", "outcome": "ACCEPTED", "rationale": "ok"},
@@ -133,3 +180,70 @@ class TestAuthEndpoints:
 
         assert checked >= 22, f"Sweep checked only {checked} routes — route discovery broken"
         assert not failures, "Unprotected write routes:\n" + "\n".join(failures)
+
+
+@pytest.mark.integration
+async def test_suspended_actor_token_returns_401():
+    """Account lifecycle: a token stops working the moment the actor is not ACTIVE."""
+    from bso.main import app
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import text
+
+    from tests.auth_helpers import db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        token = (await c.post("/api/v1/auth/token", data={"username": "suspend-me"})).json()["access_token"]
+        h = {"Authorization": f"Bearer {token}"}
+        body = {"title": "t", "question": "q"}
+        assert (await c.post("/api/v1/investigations", json=body, headers=h)).status_code != 401
+        async with db() as s:
+            await s.execute(text("""UPDATE bso.actor SET status = 'SUSPENDED' WHERE id =
+                (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'suspend-me')"""))
+        try:
+            assert (await c.post("/api/v1/investigations", json=body, headers=h)).status_code == 401
+        finally:
+            async with db() as s:
+                await s.execute(text("""UPDATE bso.actor SET status = 'ACTIVE' WHERE id =
+                    (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'suspend-me')"""))
+
+
+@pytest.mark.parametrize("env", [
+    {"bso_env": "production", "dev_auth_enabled": True},
+    {"bso_env": "production", "dev_stewards": "root"},
+    {"bso_env": "production", "jwt_secret": "change-me-before-any-real-deployment-32-chars-min"},
+    {"bso_env": "development", "jwt_secret": "short"},
+])
+def test_settings_fail_closed(env):
+    from bso.config import Settings
+    from pydantic import ValidationError
+    kwargs = {"jwt_secret": "x" * 40, "_env_file": None, **env}
+    with pytest.raises(ValidationError):
+        Settings(**kwargs)
+
+
+def test_production_settings_accept_strong_secret_without_dev_identity():
+    from bso.config import Settings
+    s = Settings(bso_env="production", jwt_secret="p" * 48, dev_auth_enabled=False, dev_stewards="", _env_file=None)
+    assert s.bso_env == "production"
+
+
+@pytest.mark.integration
+async def test_created_investigation_records_its_owner():
+    """Ownership comes from the authenticated actor, never from the request body."""
+    from uuid import uuid4
+
+    from bso.main import app
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import text
+
+    from tests.auth_helpers import db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        token = (await c.post("/api/v1/auth/token", data={"username": "owner-a"})).json()["access_token"]
+        r = await c.post("/api/v1/investigations",
+                         json={"slug": f"own-{uuid4().hex[:8]}", "title": "t", "owner_actor_id": str(uuid4())},
+                         headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 201, r.text
+    async with db() as s:
+        owner = (await s.execute(text("""
+            SELECT i.subject FROM bso.investigation v JOIN bso.actor_identity i ON i.actor_id = v.owner_actor_id
+            WHERE v.id = CAST(:id AS uuid)"""), {"id": r.json()["investigation_id"]})).scalar_one()
+    assert owner == "owner-a"

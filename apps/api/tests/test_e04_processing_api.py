@@ -11,6 +11,8 @@ from uuid import uuid4
 
 import pytest
 
+from tests.auth_helpers import dev_token
+
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 from bso.config import settings as _settings
 
@@ -59,8 +61,7 @@ class TestProcessingEndpoints:
         from bso.main import app
         with TestClient(app) as client:
             self.client = client
-            from bso.auth import create_token
-            self.client.headers["Authorization"] = f"Bearer {create_token('test', 'STEWARD')}"
+            self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
             yield
 
     @pytest.fixture

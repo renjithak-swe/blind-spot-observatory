@@ -8,7 +8,6 @@ function AuthSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
 
   const refresh = useCallback(() => setUser(getStoredUser()), []);
 
@@ -22,9 +21,8 @@ function AuthSection() {
     setBusy(true);
     setError(null);
     try {
-      await login(username, password);
+      await login(username);
       setUsername("");
-      setPassword("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
     } finally {
@@ -50,18 +48,11 @@ function AuthSection() {
     <form className="auth-form" onSubmit={handleLogin}>
       <input
         type="text"
-        placeholder="Username"
+        placeholder="Dev username"
+        aria-label="Dev username (development sign-in, no password)"
         value={username}
         onChange={e => setUsername(e.target.value)}
         autoComplete="username"
-        required
-      />
-      <input
-        type="password"
-        placeholder="Password"
-        value={password}
-        onChange={e => setPassword(e.target.value)}
-        autoComplete="current-password"
         required
       />
       {error && <p className="auth-error">{error}</p>}

@@ -7,25 +7,26 @@ from uuid import uuid4
 import pytest
 from bso.config import settings as _settings
 
+from tests.auth_helpers import dev_token
+
 
 @pytest.mark.integration
 class TestLimitationEndpoints:
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from fastapi.testclient import TestClient
         from bso.main import app
+        from fastapi.testclient import TestClient
         with TestClient(app) as client:
             self.client = client
-            from bso.auth import create_token
-            self.client.headers["Authorization"] = f"Bearer {create_token('test', 'STEWARD')}"
+            self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
             yield
 
     @pytest.fixture
     async def seeded(self):
         """Seed investigation + evidence version; clean up after test."""
-        from sqlalchemy.pool import NullPool
-        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
         from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from sqlalchemy.pool import NullPool
 
         engine = create_async_engine(
             _settings.database_url,
