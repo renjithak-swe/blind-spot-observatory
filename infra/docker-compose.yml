@@ -1,6 +1,16 @@
+# Development stack. Credentials below are dev-only, published on 127.0.0.1 only.
+# Production: add docker-compose.prod.yml, which requires real secrets and fails closed
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file prod.env up -d --quiet-pull
+# Images are pinned by digest (M02-S2B); refresh deliberately, never by tag drift.
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+
 services:
   db:
-    image: postgis/postgis:16-3.4-alpine
+    image: postgis/postgis:16-3.4-alpine@sha256:681931a625df344215e9b8998bf34daf146b6a395ceacee4439eb9c85869239f
     environment:
       POSTGRES_DB: bso
       POSTGRES_USER: bso
@@ -21,6 +31,8 @@ services:
       context: ..
       dockerfile: apps/api/Dockerfile
     command: alembic upgrade head
+    <<: *hardening
+    mem_limit: 512m
     environment:
       BSO_ENV: development
       DATABASE_URL: postgresql+asyncpg://bso:bso_dev@db:5432/bso
@@ -33,6 +45,13 @@ services:
     build:
       context: ..
       dockerfile: apps/api/Dockerfile
+    <<: *hardening
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     ports:
       - "127.0.0.1:8000:8000"
     environment:
@@ -58,6 +77,9 @@ services:
     build:
       context: ..
       dockerfile: worker/Dockerfile
+    <<: *hardening
+    mem_limit: 2g
+    # shortcut: no worker health check yet; M02-S5 adds a heartbeat the check can read.
     environment:
       DATABASE_URL: postgresql://bso:bso_dev@db:5432/bso
       S3_ENDPOINT_URL: http://storage:9000
@@ -70,7 +92,7 @@ services:
         condition: service_completed_successfully
 
   storage:
-    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     command: server /data --console-address ":9001"
     ports:
       - "127.0.0.1:9000:9000"
@@ -89,7 +111,8 @@ services:
       - storage
 
   tiler:
-    image: ghcr.io/developmentseed/titiler:latest
+    # Digest of :latest on 2026-12-08 (the image has no version label). M02-S4 makes the tiler internal-only.
+    image: ghcr.io/developmentseed/titiler:latest@sha256:f3aa515c7cc1b0d17103882f15e77eca931b56bdebd719de0e0801dd5bfc6ae2
     ports:
       - "127.0.0.1:8080:80"
     environment:

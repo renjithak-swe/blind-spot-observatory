@@ -48,3 +48,5 @@ apps/web/playwright-report/
 
 # Unverified assets kept out of public/ (never served or committed; Q-14)
 apps/web/.unverified-assets/
+# Production secrets for compose (M02-S2B); only prod.env.example is tracked
+prod.env
