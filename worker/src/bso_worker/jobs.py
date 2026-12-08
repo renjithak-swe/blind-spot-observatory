@@ -95,7 +95,11 @@ class S3Storage:
             async with session.client("s3", endpoint_url=self._cfg["endpoint_url"],
                                       use_ssl=self._cfg["endpoint_url"].startswith("https")) as s3:
                 with local.open("rb") as fh:
-                    await s3.upload_fileobj(fh, self.bucket, key, ExtraArgs={"Metadata": {"sha256": sha256}})
+                    # If-None-Match: a published object is never replaced (invariant 4); a second put of
+                    # the same attempt-scoped key fails instead of overwriting. Single PUT: outputs are
+                    # capped well below the 5 GiB single-request limit (RLIMIT_FSIZE 1 GiB).
+                    await s3.put_object(Bucket=self.bucket, Key=key, Body=fh, ContentLength=size,
+                                        IfNoneMatch="*", Metadata={"sha256": sha256})
                 head = await s3.head_object(Bucket=self.bucket, Key=key)
         except Exception as exc:  # botocore raises many types; all mean "not stored"
             raise StorageError(f"upload of {key} failed: {type(exc).__name__}") from exc

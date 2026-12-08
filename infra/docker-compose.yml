@@ -57,6 +57,9 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
+      # Same read-only key as the tiler (review): the API holds no write or root storage credential.
+      OBJECT_STORAGE_ACCESS_KEY: bso-tiler
+      OBJECT_STORAGE_SECRET_KEY: bso_dev_tiler_secret
       DATABASE_URL: postgresql+asyncpg://bso:bso_dev@db:5432/bso
       JWT_SECRET: change-me-before-any-real-deployment-32-chars-min
       # Dev identity only (M01-S1): username login, no passwords. Refused when BSO_ENV=production.

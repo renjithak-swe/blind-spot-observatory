@@ -2,7 +2,7 @@
 
     python -m bso.manage disable-actor <actor-uuid>
     python -m bso.manage export-disclosure            > export.json   (authoritative system)
-    python -m bso.manage close-gate <restored-from>                    (restore procedure)
+    python -m bso.manage close-gate <restored-from> <backup-taken-at ISO 8601>   (restore procedure)
     python -m bso.manage reconcile                    < export.json   (restored system)
 
 Disabling (M01-S4) suspends the actor (refused at every request and at sign-in) and revokes all
@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -53,8 +54,11 @@ def main(argv: list[str]) -> int:
     if cmd == "export-disclosure" and not args:
         print(json.dumps(asyncio.run(_in_tx(recovery.export_disclosure)), sort_keys=True))
         return 0
-    if cmd == "close-gate" and len(args) == 1:
-        asyncio.run(_in_tx(lambda s: recovery.close_gate(s, args[0])))
+    if cmd == "close-gate" and len(args) == 2:
+        taken = datetime.fromisoformat(args[1])
+        if taken.tzinfo is None:
+            raise SystemExit("backup time needs a timezone")
+        asyncio.run(_in_tx(lambda s: recovery.close_gate(s, args[0], taken)))
         print("recovery gate closed")
         return 0
     if cmd == "reconcile" and not args:

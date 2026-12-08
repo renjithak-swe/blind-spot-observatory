@@ -30,6 +30,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = "0.77.0"
 SHA256 = "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"  # trivy_0.77.0_Linux-64bit.tar.gz
+BINARY_SHA256 = "ced1c210b96d6c27142c6d08b2abcd5a818cc3248c9d98deb23e8f93ed39ac37"  # the extracted `trivy`
 URL = f"https://github.com/aquasecurity/trivy/releases/download/v{VERSION}/trivy_{VERSION}_Linux-64bit.tar.gz"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "bso-trivy" / VERSION
 IGNORE = ROOT / "ci/trivyignore.yaml"
@@ -37,10 +38,17 @@ COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra/docker-compose.yml"), "-
 APP_IMAGES = {"api": "bso-scan-api", "worker": "bso-scan-worker", "web": "bso-scan-web", "db": "bso-scan-db"}
 
 
+def _verified(exe: Path) -> Path:
+    got = hashlib.sha256(exe.read_bytes()).hexdigest()
+    if got != BINARY_SHA256:
+        raise SystemExit(f"{exe} sha256 {got} != pinned {BINARY_SHA256}; delete it and rerun")
+    return exe
+
+
 def trivy() -> Path:
     exe = CACHE / "trivy"
     if exe.exists():
-        return exe
+        return _verified(exe)  # checked on every run: a cached binary is not trusted by location
     CACHE.mkdir(parents=True, exist_ok=True)
     tgz = CACHE / "trivy.tar.gz"
     urllib.request.urlretrieve(URL, tgz)  # noqa: S310 (fixed https URL, checked below)
@@ -52,7 +60,7 @@ def trivy() -> Path:
         t.extract("trivy", CACHE, filter="data")
     tgz.unlink()
     exe.chmod(0o755)
-    return exe
+    return _verified(exe)
 
 
 def build() -> None:
@@ -69,7 +77,12 @@ def third_party() -> list[str]:
     # Digest-pinned third-party images, plus the test-only PostGIS base the derived db image patches.
     test = subprocess.run(["docker", "compose", "-f", str(ROOT / "infra/docker-compose.test.yml"), "config", "--images"],
                           capture_output=True, text=True, check=True)
-    return sorted({i for i in (r.stdout + test.stdout).split() if "@sha256:" in i})
+    images = set((r.stdout + test.stdout).split())
+    local = {"bso-db:local"} | {i for i in images if i.startswith(("infra-", "bso-test-"))}  # built here, scanned as bso-scan-*
+    unpinned = sorted(i for i in images - local if "@sha256:" not in i)
+    if unpinned:
+        raise SystemExit(f"third-party images without a digest pin (not scanned reproducibly): {unpinned}")
+    return sorted(i for i in images if "@sha256:" in i)
 
 
 def scan(exe: Path, image: str) -> dict[str, Any]:

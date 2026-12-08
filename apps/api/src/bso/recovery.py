@@ -21,12 +21,14 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-HIDDEN = ("DRAFT", "RESTRICTED", "WITHDRAWAL_REQUESTED", "WITHDRAWN", "PARTIALLY_WITHDRAWN")
+from bso.policy import HIDDEN_FROM_OTHERS as HIDDEN
+
 _NOT_ACTIVE = ("EXPIRED", "SUPERSEDED", "WITHDRAWN")
 _CACHE_SECONDS = 5.0
 _cache: tuple[float, bool] | None = None
@@ -47,11 +49,12 @@ async def gate_open(session: AsyncSession, cached: bool = True) -> bool:
     return serving is True
 
 
-async def close_gate(session: AsyncSession, restored_from: str) -> None:
+async def close_gate(session: AsyncSession, restored_from: str, backup_taken_at: datetime) -> None:
     await session.execute(text("DELETE FROM bso.recovery_state"))
     await session.execute(
-        text("""INSERT INTO bso.recovery_state (id, serving, restored_from, restored_at)
-                VALUES (1, false, CAST(:src AS text), now())"""), {"src": restored_from})
+        text("""INSERT INTO bso.recovery_state (id, serving, restored_from, restored_at, backup_taken_at)
+                VALUES (1, false, CAST(:src AS text), now(), CAST(:taken AS timestamptz))"""),
+        {"src": restored_from, "taken": backup_taken_at})
     reset_cache()
 
 
@@ -79,10 +82,15 @@ async def reconcile(session: AsyncSession, raw_export: bytes) -> dict[str, int]:
     export = json.loads(raw_export)
     if export.get("kind") != "bso-disclosure-export" or export.get("version") != 1:
         raise ValueError("not a bso disclosure export (kind/version)")
-    if (await session.execute(text("SELECT serving FROM bso.recovery_state WHERE id = 1"))).scalar_one_or_none():
-        raise ValueError("the gate is open: reconciliation applies to a restored database only")
+    gate = (await session.execute(text(
+        "SELECT serving, backup_taken_at FROM bso.recovery_state WHERE id = 1 FOR UPDATE"))).one_or_none()
+    if gate is None or gate.serving or gate.backup_taken_at is None:
+        raise ValueError("no closed recovery gate with a backup time: run close-gate on the restored database first")
+    if datetime.fromisoformat(export["exported_at"]) <= gate.backup_taken_at:
+        raise ValueError("the export is not newer than the backup: take a fresh export from the authoritative system")
     summary = {"statuses_restricted": 0, "consents_added": 0, "consents_restricted": 0,
-               "withdrawals_added": 0, "withdrawals_updated": 0, "missing_from_export_withdrawn": 0,
+               "withdrawals_added": 0, "withdrawals_updated": 0, "withdrawals_kept": 0,
+               "missing_from_export_withdrawn": 0,
                "only_in_export": 0}
     listed: set[str] = set()
     restored = {str(i) for i in (await session.execute(text("SELECT id FROM bso.contribution"))).scalars()}
@@ -93,9 +101,15 @@ async def reconcile(session: AsyncSession, raw_export: bytes) -> dict[str, int]:
             summary["only_in_export"] += 1  # created after the backup: nothing restored to disclose
             continue
         if c["status"] in HIDDEN:
+            # Only towards more restriction: a visible status may become any hidden one, a hidden one
+            # only moves into the withdrawn family (never e.g. WITHDRAWN -> DRAFT, which is editable).
             r = await session.execute(
                 text("""UPDATE bso.contribution SET status = CAST(:s AS text), updated_at = now()
-                        WHERE id = CAST(:id AS uuid) AND status <> CAST(:s AS text)"""), {"s": c["status"], "id": cid})
+                        WHERE id = CAST(:id AS uuid) AND status <> CAST(:s AS text)
+                          AND (status NOT IN :hidden OR CAST(:s AS text) = 'WITHDRAWN'
+                               OR (CAST(:s AS text) = 'PARTIALLY_WITHDRAWN' AND status <> 'WITHDRAWN'))""")
+                .bindparams(bindparam("hidden", expanding=True)),
+                {"s": c["status"], "id": cid, "hidden": list(HIDDEN)})
             summary["statuses_restricted"] += int(r.rowcount or 0)  # type: ignore[attr-defined]
         for cr in c["consents"]:
             r = await session.execute(text("""
@@ -116,15 +130,21 @@ async def reconcile(session: AsyncSession, raw_export: bytes) -> dict[str, int]:
                 SELECT * FROM jsonb_populate_record(NULL::bso.withdrawal_request, CAST(:j AS jsonb))
                 ON CONFLICT (id) DO UPDATE SET containment_status = EXCLUDED.containment_status,
                     stewardship_decision = EXCLUDED.stewardship_decision, completed_at = EXCLUDED.completed_at
+                -- only a still-open restored request takes the authoritative outcome; a decided one stays
+                WHERE withdrawal_request.containment_status = 'PENDING' AND withdrawal_request.stewardship_decision IS NULL
                 RETURNING (xmax = 0) AS inserted"""), {"j": json.dumps(w)})
-            summary["withdrawals_added" if r.scalar_one() else "withdrawals_updated"] += 1
+            inserted = r.scalar_one_or_none()
+            summary["withdrawals_kept" if inserted is None else "withdrawals_added" if inserted
+                    else "withdrawals_updated"] += 1
     for cid in restored - listed:
         await session.execute(text("""UPDATE bso.contribution SET status = 'WITHDRAWN', updated_at = now()
                                       WHERE id = CAST(:id AS uuid)"""), {"id": cid})
         summary["missing_from_export_withdrawn"] += 1
-    await session.execute(text("""
+    opened = await session.execute(text("""
         UPDATE bso.recovery_state SET serving = true, reconciled_at = now(),
                reconciliation_source_sha256 = CAST(:h AS text), reconciliation_summary = CAST(:s AS jsonb)
         WHERE id = 1"""), {"h": export_sha256(raw_export), "s": json.dumps(summary)})
+    if opened.rowcount != 1:  # type: ignore[attr-defined]
+        raise ValueError("recovery gate row vanished during reconciliation")
     reset_cache()
     return summary

@@ -66,7 +66,7 @@ def mc(script: str) -> subprocess.CompletedProcess[str]:
 
 def storage_permissions() -> None:
     setup = mc("""set -e
-mc alias set root http://storage:9000 bso_dev bso_dev_secret >/dev/null
+mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
 mc mb --ignore-existing root/bso-private >/dev/null
 echo secret | mc pipe root/bso-private/x.txt >/dev/null
 echo product | mc pipe root/bso-products/jobs/probe/seed.txt >/dev/null""")
@@ -95,8 +95,35 @@ echo product | mc pipe root/bso-products/jobs/probe/seed.txt >/dev/null""")
         ok = r.returncode == 0 if allowed else (r.returncode != 0 and denied)
         check(f"{who}: {cmd.split(' t/')[0].strip()} {cmd.split(' t/')[-1]} -> {'allowed' if allowed else 'denied'}",
               ok, "" if ok else (r.stdout + r.stderr).strip()[-200:])
-    still = mc("mc alias set root http://storage:9000 bso_dev bso_dev_secret >/dev/null && mc cat root/bso-products/jobs/probe/seed.txt")
+    still = mc('mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc cat root/bso-products/jobs/probe/seed.txt')
     check("seed object unchanged after denied tiler overwrite/delete", still.stdout.strip() == "product", still.stdout.strip())
+    # Review finding 5: the policy cannot forbid PutObject on an existing key, so (a) the worker's own
+    # upload path must refuse to replace one, and (b) versioning must keep the original if a raw put does.
+    r = compose("run", "--rm", "--no-deps", "-T", "worker", "python", "-c", """
+import asyncio, hashlib, pathlib, sys
+from bso_worker.config import settings
+from bso_worker.jobs import S3Storage, StorageError
+p = pathlib.Path(settings.work_dir) / 'probe.bin'; p.write_bytes(b'probe')
+st = S3Storage(endpoint_url=settings.s3_endpoint_url, access_key=settings.s3_access_key,
+               secret_key=settings.s3_secret_key, bucket=settings.s3_bucket, region=settings.s3_region)
+sha = hashlib.sha256(b'probe').hexdigest()
+asyncio.run(st.put(p, 'jobs/probe/once.bin', sha, 5))
+try:
+    asyncio.run(st.put(p, 'jobs/probe/once.bin', sha, 5))
+except StorageError as e:
+    cause = repr(e.__cause__)
+    ok = '412' in cause or 'PreconditionFailed' in cause
+    print('refused' if ok else 'failed for another reason', cause[:160]); sys.exit(0 if ok else 1)
+print('second put replaced the object'); sys.exit(1)""", check_rc=False)
+    check("worker upload path never replaces an existing key (If-None-Match -> 412)", r.returncode == 0,
+          (r.stdout.strip().splitlines() or [r.stderr.strip()[-200:]])[-1][:200])
+    r = mc("""mc alias set t http://storage:9000 bso-worker bso_dev_worker_secret >/dev/null &&
+echo replaced | mc pipe t/bso-products/jobs/probe/worker-put.txt >/dev/null &&
+mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
+mc ls --versions root/bso-products/jobs/probe/worker-put.txt | wc -l""")
+    versions = r.stdout.strip().splitlines()[-1:] or ["0"]
+    check("raw worker overwrite keeps the original as an older version", r.returncode == 0 and versions[0].strip() == "2",
+          (r.stdout + r.stderr).strip()[-200:])
 
 
 def tiler_filesystem() -> None:
@@ -156,7 +183,7 @@ def real_chain() -> dict[str, str]:
     job_id = job.json()["job_id"]
     compose("up", "-d", "--build", "worker")
     started, status, body = time.monotonic(), "", {}
-    while time.monotonic() - started < 1200:
+    while time.monotonic() - started < 1800:  # the worker child's own wall cap; downloads can be slow
         body = c.get(f"/api/v1/processing-jobs/{job_id}", headers=owner).json()
         status = body.get("status", "")
         if status in ("SUCCEEDED", "FAILED", "CANCELLED"):
@@ -174,7 +201,8 @@ def real_chain() -> dict[str, str]:
     check("manifest names a products-bucket object under jobs/", uri.startswith("s3://bso-products/jobs/"), uri)
     key = uri.removeprefix("s3://")
     obj = subprocess.run([*COMPOSE, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "storage-init", "-c",
-                          f"mc alias set root http://storage:9000 bso_dev bso_dev_secret >/dev/null && mc cat root/{key}"],
+                          'mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && '
+                          f"mc cat root/{key}"],
                          capture_output=True)
     actual = hashlib.sha256(obj.stdout).hexdigest()
     check("stored object bytes match the manifest sha256", obj.returncode == 0 and actual == sha,

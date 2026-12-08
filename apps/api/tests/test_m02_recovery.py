@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -35,9 +36,12 @@ async def gate() -> AsyncIterator[None]:
     recovery.reset_cache()
 
 
-async def _close(reason: str = "test-restore") -> None:
+LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
+
+
+async def _close(reason: str = "test-restore", taken: datetime = LONG_AGO) -> None:
     async with db() as s:
-        await recovery.close_gate(s, reason)
+        await recovery.close_gate(s, reason, taken)
 
 
 async def _actor(c: AsyncClient) -> dict[str, str]:
@@ -131,8 +135,9 @@ async def test_reconcile_applies_later_withdrawals_and_never_loosens(client: Asy
 
 async def test_reconcile_refuses_bad_input_and_open_gates(gate: None) -> None:
     async with db() as s:
-        with pytest.raises(ValueError, match="gate is open"):
+        with pytest.raises(ValueError, match="no closed recovery gate"):
             await recovery.reconcile(s, json.dumps({"kind": "bso-disclosure-export", "version": 1,
+                                                    "exported_at": datetime.now(UTC).isoformat(),
                                                     "contributions": []}).encode())
     await _close()
     bad: list[dict[str, Any]] = [{"kind": "other", "version": 1}, {"kind": "bso-disclosure-export", "version": 2}]
@@ -142,3 +147,46 @@ async def test_reconcile_refuses_bad_input_and_open_gates(gate: None) -> None:
                 await recovery.reconcile(s, json.dumps(export).encode())
     async with db() as s:
         assert not await recovery.gate_open(s, cached=False)
+
+
+async def test_reconcile_refuses_an_export_older_than_the_backup(gate: None) -> None:
+    """Review finding 4: a stale export would apply disclosure state from before the backup."""
+    async with db() as s:
+        export = await recovery.export_disclosure(s)
+    await _close(taken=datetime.now(UTC))
+    async with db() as s:
+        with pytest.raises(ValueError, match="not newer than the backup"):
+            await recovery.reconcile(s, json.dumps(export).encode())
+    async with db() as s:
+        assert not await recovery.gate_open(s, cached=False)
+
+
+async def test_reconcile_never_reopens_a_withdrawn_contribution_or_decided_withdrawal(
+        client: AsyncClient, gate: None) -> None:
+    """Review findings 2 and 3: WITHDRAWN must not become DRAFT, a decided withdrawal must not reopen."""
+    h = await _actor(client)
+    inv = (await client.post("/api/v1/investigations", headers=h,
+                             json={"slug": f"rec-{uuid4().hex[:8]}", "title": "Recovery"})).json()["investigation_id"]
+    cid = await _contribution(client, h, inv)
+    w = await client.post(f"/api/v1/contributions/{cid}/withdrawal", headers=h,
+                          json={"reason_category": "CONSENT_WITHDRAWN", "notes": "synthetic"})
+    assert w.status_code == 201, w.text
+    async with db() as s:
+        export = await recovery.export_disclosure(s)
+    entry = next(e for e in export["contributions"] if e["id"] == cid)
+    entry["status"] = "DRAFT"  # an export that would loosen
+    for wr in entry["withdrawals"]:
+        wr["containment_status"], wr["stewardship_decision"] = "PENDING", None
+    async with db() as s:  # the restored database already holds the decided, contained state
+        await s.execute(text("UPDATE bso.contribution SET status = 'WITHDRAWN' WHERE id = CAST(:i AS uuid)"), {"i": cid})
+        await s.execute(text("""UPDATE bso.withdrawal_request SET containment_status = 'CONTAINED',
+                                stewardship_decision = 'RESTRICT' WHERE contribution_id = CAST(:i AS uuid)"""), {"i": cid})
+    await _close()
+    async with db() as s:
+        summary = await recovery.reconcile(s, json.dumps(export).encode())
+    assert summary["withdrawals_kept"] >= 1  # the shared test DB holds other decided requests too
+    assert await _status(cid) == "WITHDRAWN"
+    async with db() as s:
+        row = (await s.execute(text("""SELECT containment_status, stewardship_decision FROM bso.withdrawal_request
+                                       WHERE contribution_id = CAST(:i AS uuid)"""), {"i": cid})).one()
+    assert tuple(row) == ("CONTAINED", "RESTRICT")

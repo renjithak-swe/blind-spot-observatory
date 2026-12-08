@@ -12,6 +12,9 @@ B=bso-products
 mc alias set local http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null
 mc mb --ignore-existing "local/$B"
 mc anonymous set none "local/$B" >/dev/null
+# Versioning: even a raw overwrite with the worker key (the S3 policy cannot forbid one) keeps the
+# original version; the worker itself uploads with If-None-Match and never replaces a key.
+mc version enable "local/$B" >/dev/null
 
 p=$(mktemp -d)
 cat > "$p/tiler.json" <<JSON

@@ -23,7 +23,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 |---|---|---|---|
 | M00 P0 | none | Engineering baseline accepted (D-M00-10); DoD partial; not complete | Inventory + ledger done. Open: Q-01, Q-05 commit, Q-06 (research blocker) |
 | M01 P0 | M00 | Partial: identity, policy, ownership verified (S1–S3); OIDC BFF implemented, verified against a synthetic issuer (S4, D-F-1) | Open: real Auth0 tenant verification (owner), exports/aggregates, consent semantics. Foundation report §3 |
-| M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore (D-F-2..4, D-F-10, D-F-11) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
+| M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore — drill verified 0 failed (D-F-2..4, D-F-10, D-F-11, D-F-13) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
 | M03 P0 | M01,M02 | Partial | See inventory |
 | M04 P0 | M03,M02 | Partial (C3) | See inventory |
 | M05 P0 | M04,M02 | Partial (H5) | See inventory |
@@ -126,6 +126,10 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / 61adabb | `npm audit` ; OSV querybatch (100 Python pins, control jinja2 2.10) | 0 ; — | 0 vulnerabilities ; 0 advisories (control 12) | — |
 | 2026-12-08 / 61adabb | **`make ci-local` (clean clone, Node 24.23.0)** | **0** | 0 failed steps: roundtrip, 318 API + 61 worker, ratchet ruff 45 / mypy 55, compose-check, worker-image-check, web-check, assets, html-sinks, e2e 18 | — |
 | 2026-12-08 / dcc105b | full-stack run of shipped dev compose in disposable `bso-prodcheck` (`up --build` ; storage-init ; real worker on a seeded sentinel2_ndvi job ; owner tile via API ; guest tile ; out-of-bounds tile ; SIGTERM worker ; `down -v`) | 0 | health 200 ; bucket created (exit 0) ; job FAILED METADATA_MISSING, attempt recorded ; 200 image/png 855 B, private, no-store ; 404 ; 204 ; exit 0 ; removed | — |
+| 2026-12-08 / working tree before F-11 commit | `make storage-check` (run 5, isolated project, real Earth Search) | 0 | 0 failed in 1497 s: real NDVI SUCCEEDED (1417 s, transfer-bound, D-F-12); manifest sha matches; owner tile 200, guest/other 404; worker If-None-Match probe refused (412); raw overwrite keeps 2 versions | — |
+| 2026-12-08 / working tree before F-11 commit | `make backup-drill` run 3 | 1 | source half ok; `pg_restore`: schema "topology" already exists (PostGIS image creates it in every new db). Reproduced and fix verified in a throwaway `bso-db:local` container (D-F-13) | — |
+| 2026-12-08 / working tree = F-11 commit | **`make backup-drill` run 4** | **0** | 0 failed checks: real NDVI SUCCEEDED (1086 s); backup 0.7 s, 0.4 MB; restore to closed gate 17.1 s, to serving 32.2 s, total 1174.7 s; checksums, references, alembic head, disclosure state equal; 503 before reconcile; post-backup withdrawal honoured; owner tile 200 after reconcile | — |
+| 2026-12-08 / working tree = F-11 commit | `make test` ; `make ratchet` | 0 ; 0 | 381 API + 62 worker passed; ruff 45 / mypy 55 | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -180,6 +184,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | F-5..7 | `1a0e602` | ADR statuses (owner mapping), EO providers, evidence classification |
 | F-3/4 | `d764f44` | scoped MinIO identities, read-only TiTiler, storage check, pinned Trivy scan, PostGIS 3.5 + patched images |
 | F-10 | `5cc40ad` | commit the request transaction before the response |
+| F-11 | (this commit) | review fixes (D-F-11), backup/restore script + drill, worker If-None-Match + bucket versioning, isolated override publishes only the API |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |

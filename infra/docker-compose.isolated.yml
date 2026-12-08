@@ -3,6 +3,8 @@
 # `down -v` at the end). Moves the API to a port that cannot clash with the dev stack and
 # publishes nothing else.
 services:
+  db:
+    ports: !reset []  # dev publishes 5432; a check running beside it must not take or clash with it
   api:
     ports: !override ["127.0.0.1:18000:8000"]
   storage:

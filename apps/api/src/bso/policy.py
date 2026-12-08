@@ -61,7 +61,8 @@ def investigation_visible(i: str = "i") -> str:
 # Contribution states hidden from everyone but the owner and a global steward. Withdrawal
 # denies on request, not on decision (ARCHITECTURE §6.3: immediate logical deny).
 # RESTRICTED has no defined audience yet, so it fails closed until M09 defines it.
-_HIDDEN_FROM_OTHERS = "('DRAFT', 'RESTRICTED', 'WITHDRAWAL_REQUESTED', 'WITHDRAWN', 'PARTIALLY_WITHDRAWN')"
+HIDDEN_FROM_OTHERS = ("DRAFT", "RESTRICTED", "WITHDRAWAL_REQUESTED", "WITHDRAWN", "PARTIALLY_WITHDRAWN")
+_HIDDEN_FROM_OTHERS = "(" + ", ".join(f"'{s}'" for s in HIDDEN_FROM_OTHERS) + ")"
 
 
 def contribution_visible(c: str = "c") -> str:

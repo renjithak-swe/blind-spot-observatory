@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -58,8 +59,9 @@ async def recovery_gate(request: Request, call_next: Any) -> Any:
             async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
                 async with s.begin():
                     serving = await recovery.gate_open(s)
-        except SQLAlchemyError:
-            serving = False  # fail closed
+        except (SQLAlchemyError, OSError) as exc:  # DB unreachable or failing: fail closed
+            logging.getLogger("bso.recovery").warning("recovery gate unreadable, serving 503: %s", type(exc).__name__)
+            serving = False
         if not serving:
             return JSONResponse(status_code=503, headers={"Retry-After": "300"},
                                 content={"detail": "Recovery in progress: restored data is not served until "
@@ -104,6 +106,6 @@ async def health() -> dict[str, str]:
         async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
             async with s.begin():
                 serving = await recovery.gate_open(s)
-    except SQLAlchemyError:
+    except (SQLAlchemyError, OSError):
         serving = False
     return {"status": "ok", "recovery_gate": "open" if serving else "closed"}
