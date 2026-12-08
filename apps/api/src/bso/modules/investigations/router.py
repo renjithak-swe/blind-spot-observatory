@@ -9,7 +9,7 @@ GET /api/v1/investigations/{id}/questions — original questions + CHALLENGE-con
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 
 from bso import admission, policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, ContributorDep, OptionalActorDep
 from bso.db.session import DbDep
 
@@ -28,7 +29,7 @@ router = APIRouter(tags=["investigations"])
 class CreateInvestigationRequest(BaseModel):
     slug: str
     title: str
-    questions: list[str] = []
+    questions: list[Annotated[str, Field(min_length=1, max_length=2000)]] = Field(default_factory=list, max_length=20)
     status: str = "DRAFT"
 
 
@@ -113,7 +114,7 @@ async def create_investigation(body: CreateInvestigationRequest, db: DbDep, acto
 
 
 @router.get("/api/v1/investigations", response_model=list[InvestigationSummary])
-async def list_investigations(db: DbDep, actor: OptionalActorDep) -> list[InvestigationSummary]:
+async def list_investigations(db: DbDep, actor: OptionalActorDep, page: PageDep) -> list[InvestigationSummary]:
     rows = await db.execute(
         text(f"""
             SELECT i.id, i.slug, i.title, i.status, i.created_at::text,
@@ -122,9 +123,10 @@ async def list_investigations(db: DbDep, actor: OptionalActorDep) -> list[Invest
             LEFT JOIN bso.investigation_question q
               ON q.investigation_id = i.id AND q.version_number = 1
             WHERE i.status != 'ARCHIVED' AND {policy.investigation_visible("i")}
-            ORDER BY i.created_at DESC
+            ORDER BY i.created_at DESC, i.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        policy.params(actor),
+        {**policy.params(actor), **page.params()},
     )
     return [
         InvestigationSummary(
@@ -192,7 +194,7 @@ async def get_investigation(investigation_id: UUID, db: DbDep, actor: OptionalAc
 
 
 @router.get("/api/v1/investigations/{investigation_id}/evidence", response_model=list[EvidenceSummary])
-async def list_investigation_evidence(investigation_id: UUID, db: DbDep, actor: OptionalActorDep) -> list[EvidenceSummary]:
+async def list_investigation_evidence(investigation_id: UUID, db: DbDep, actor: OptionalActorDep, page: PageDep) -> list[EvidenceSummary]:
     await policy.require_investigation(db, actor, investigation_id, "read")
 
     rows = await db.execute(
@@ -207,9 +209,10 @@ async def list_investigation_evidence(investigation_id: UUID, db: DbDep, actor: 
             LEFT JOIN bso.evidence_version ev ON ev.id = iev.evidence_version_id
             WHERE ie.investigation_id = CAST(:inv AS uuid)
             GROUP BY e.id, e.title, e.evidence_kind, e.epistemic_class
-            ORDER BY e.title
+            ORDER BY e.title, e.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv": str(investigation_id)},
+        {**page.params(), "inv": str(investigation_id)},
     )
     return [
         EvidenceSummary(

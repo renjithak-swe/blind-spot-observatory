@@ -21,6 +21,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
 from bso import policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
@@ -136,6 +137,7 @@ async def create_annotation(
 async def list_annotations(
     investigation_id: UUID,
     db: DbDep, actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[AnnotationSummary]:
     await policy.require_investigation(db, actor, investigation_id, "read")
     rows = (await db.execute(
@@ -149,9 +151,10 @@ async def list_annotations(
                    created_at::text
             FROM bso.annotation
             WHERE investigation_id = CAST(:inv_id AS uuid)
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv_id": str(investigation_id)},
+        {**page.params(), "inv_id": str(investigation_id)},
     )).fetchall()
 
     return [

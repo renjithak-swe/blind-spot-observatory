@@ -274,3 +274,18 @@ async def test_idempotency_key_is_scoped_to_the_experiment() -> None:
             assert r.status_code == 202 and r.json()["was_existing"] is False, r.text
             jobs.append(r.json()["job_id"])
         assert jobs[0] != jobs[1]
+
+
+async def test_lists_are_paged_with_stable_order() -> None:
+    from tests.test_m01_access import _login
+    async with client() as c:
+        a = await _login(c, f"pg-{id(c)}")
+        inv = (await a.post("/api/v1/investigations", {"slug": f"pg-{id(c)}", "title": "paging"})).json()["investigation_id"]
+        made = {(await a.post(f"/api/v1/investigations/{inv}/claims", {"statement": f"c{i}", "epistemic_class": "INFERRED"})).json()["claim_id"]
+                for i in range(5)}
+        url = f"/api/v1/investigations/{inv}/claims"
+        pages = [[x["id"] for x in (await a.get(f"{url}?limit=2&offset={o}")).json()] for o in (0, 2, 4)]
+        assert [len(p) for p in pages] == [2, 2, 1]
+        assert set(sum(pages, [])) == made and len(sum(pages, [])) == 5  # disjoint and complete
+        for bad in ("limit=0", "limit=501", "offset=-1", "offset=100001"):
+            assert (await a.get(f"{url}?{bad}")).status_code == 422, bad

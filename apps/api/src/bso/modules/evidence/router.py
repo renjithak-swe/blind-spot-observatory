@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from bso import admission, policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.config import settings
 from bso.db.session import DbDep
@@ -228,7 +229,7 @@ async def get_evidence(evidence_id: UUID, db: DbDep, actor: OptionalActorDep) ->
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/evidence/{evidence_id}/versions", response_model=list[EvidenceVersionSummary])
-async def list_evidence_versions(evidence_id: UUID, db: DbDep, actor: OptionalActorDep) -> list[EvidenceVersionSummary]:
+async def list_evidence_versions(evidence_id: UUID, db: DbDep, actor: OptionalActorDep, page: PageDep) -> list[EvidenceVersionSummary]:
     await policy.require_evidence(db, actor, evidence_id)
     ev_check = await db.execute(
         text("SELECT id FROM bso.evidence WHERE id = CAST(:id AS uuid)"),
@@ -242,9 +243,10 @@ async def list_evidence_versions(evidence_id: UUID, db: DbDep, actor: OptionalAc
             SELECT v.id, v.version_number, v.integrity_state::text, v.created_at::text
             FROM bso.evidence_version v
             WHERE v.evidence_id = CAST(:ev_id AS uuid) AND {policy.evidence_version_visible("v")}
-            ORDER BY v.version_number DESC
+            ORDER BY v.version_number DESC, v.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"ev_id": str(evidence_id), **policy.params(actor)},
+        {**page.params(), "ev_id": str(evidence_id), **policy.params(actor)},
     )
     return [
         EvidenceVersionSummary(

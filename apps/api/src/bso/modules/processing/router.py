@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 
 from bso import admission, policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.config import settings
 from bso.db.session import DbDep
@@ -346,7 +347,7 @@ async def get_job(job_id: UUID, db: DbDep, actor: OptionalActorDep) -> JobDetail
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/investigations/{investigation_id}/processing-jobs")
-async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: OptionalActorDep) -> list[dict]:
+async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: OptionalActorDep, page: PageDep) -> list[dict]:
     await policy.require_investigation(db, actor, investigation_id)
     rows = await db.execute(
         text("""
@@ -358,9 +359,10 @@ async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: Opti
             FROM bso.processing_job pj
             JOIN bso.processing_experiment pe ON pe.id = pj.experiment_id
             WHERE pe.investigation_id = CAST(:inv AS uuid)
-            ORDER BY pj.created_at DESC
+            ORDER BY pj.created_at DESC, pj.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv": str(investigation_id)},
+        {**page.params(), "inv": str(investigation_id)},
     )
     return [
         {

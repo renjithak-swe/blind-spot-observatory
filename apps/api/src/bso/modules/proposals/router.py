@@ -21,6 +21,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
 from bso import policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep, StewardDep
 from bso.db.session import DbDep
 
@@ -171,6 +172,7 @@ async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: ActorDe
 async def list_proposals(
     investigation_id: UUID,
     db: DbDep, actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[ProposalSummary]:
     await policy.require_investigation(db, actor, investigation_id, "read")
 
@@ -180,9 +182,10 @@ async def list_proposals(
                    originating_limitation_id, originating_disagreement_id, created_at::text
             FROM bso.observation_proposal
             WHERE investigation_id = CAST(:inv_id AS uuid)
-            ORDER BY created_at
+            ORDER BY created_at, id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv_id": str(investigation_id)},
+        {**page.params(), "inv_id": str(investigation_id)},
     )).fetchall()
 
     return [

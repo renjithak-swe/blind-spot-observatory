@@ -25,6 +25,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
 from bso import policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
@@ -261,6 +262,7 @@ async def get_limitation(limitation_id: UUID, db: DbDep, actor: OptionalActorDep
 async def list_evidence_for_limitation(
     limitation_id: UUID,
     db: DbDep, actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[EvidenceLinkSummary]:
     await policy.require_child(db, actor, "limitation", limitation_id, "read")
     rows = await db.execute(
@@ -271,9 +273,10 @@ async def list_evidence_for_limitation(
             JOIN bso.evidence_version ev ON ev.id = ell.evidence_version_id
             JOIN bso.evidence e ON e.id = ev.evidence_id
             WHERE ell.limitation_id = CAST(:lim_id AS uuid)
-            ORDER BY e.title, ev.version_number
+            ORDER BY e.title, ev.version_number, ev.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"lim_id": str(limitation_id)},
+        {**page.params(), "lim_id": str(limitation_id)},
     )
     return [
         EvidenceLinkSummary(
@@ -338,6 +341,7 @@ async def list_limitations_for_version(
     version_id: UUID,
     db: DbDep,
     actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[LimitationLinkSummary]:
     await policy.require_evidence_version(db, actor, version_id)
     ev = await db.execute(
@@ -353,9 +357,10 @@ async def list_limitations_for_version(
             FROM bso.evidence_limitation_link ell
             JOIN bso.limitation l ON l.id = ell.limitation_id
             WHERE ell.evidence_version_id = CAST(:ver_id AS uuid) AND {policy.limitation_visible("l")}
-            ORDER BY l.created_at
+            ORDER BY l.created_at, l.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"ver_id": str(version_id), **policy.params(actor)},
+        {**page.params(), "ver_id": str(version_id), **policy.params(actor)},
     )
     return [
         LimitationLinkSummary(
@@ -377,6 +382,7 @@ async def list_limitations_for_version(
 async def list_investigation_limitations(
     investigation_id: UUID,
     db: DbDep, actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[LimitationDetail]:
     await policy.require_investigation(db, actor, investigation_id, "read")
     rows = await db.execute(
@@ -399,9 +405,10 @@ async def list_investigation_limitations(
             JOIN bso.evidence_version ev ON ev.id = ell.evidence_version_id
             JOIN bso.investigation_evidence ie ON ie.evidence_id = ev.evidence_id
             WHERE ie.investigation_id = CAST(:inv_id AS uuid) AND {policy.limitation_visible("l")}
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv_id": str(investigation_id), **policy.params(actor)},
+        {**page.params(), "inv_id": str(investigation_id), **policy.params(actor)},
     )
     return [
         LimitationDetail(
@@ -465,6 +472,7 @@ async def create_claim(
 async def list_claims(
     investigation_id: UUID,
     db: DbDep, actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[ClaimSummary]:
     await policy.require_investigation(db, actor, investigation_id, "read")
 
@@ -474,9 +482,10 @@ async def list_claims(
                    status, scope_description, created_at::text
             FROM bso.claim
             WHERE investigation_id = CAST(:inv_id AS uuid)
-            ORDER BY created_at
+            ORDER BY created_at, id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv_id": str(investigation_id)},
+        {**page.params(), "inv_id": str(investigation_id)},
     )
     return [
         ClaimSummary(

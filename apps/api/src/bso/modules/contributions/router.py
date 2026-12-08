@@ -22,6 +22,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bso import policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
@@ -260,6 +261,7 @@ async def create_contribution(body: CreateContributionRequest, db: DbDep, actor:
 async def list_contributions(
     investigation_id: UUID,
     db: DbDep, actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[ContributionSummary]:
     await policy.require_investigation(db, actor, investigation_id, "read")
 
@@ -274,9 +276,10 @@ async def list_contributions(
             WHERE c.investigation_id = CAST(:inv_id AS uuid)
               AND c.status != 'WITHDRAWN'
               AND {policy.contribution_visible("c")}
-            ORDER BY c.created_at
+            ORDER BY c.created_at, c.id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"inv_id": str(investigation_id), **policy.params(actor)},
+        {**page.params(), "inv_id": str(investigation_id), **policy.params(actor)},
     )).fetchall()
 
     return [
@@ -459,6 +462,7 @@ async def list_evidence_links(
     contribution_id: UUID,
     db: DbDep,
     actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[EvidenceLinkSummary]:
     await policy.require_contribution(db, actor, contribution_id)
 
@@ -467,9 +471,10 @@ async def list_evidence_links(
             SELECT evidence_version_id, relationship_type, rationale
             FROM bso.contribution_evidence_link
             WHERE contribution_id = CAST(:cid AS uuid)
-            ORDER BY relationship_type
+            ORDER BY relationship_type, evidence_version_id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"cid": str(contribution_id)},
+        {**page.params(), "cid": str(contribution_id)},
     )).fetchall()
 
     return [

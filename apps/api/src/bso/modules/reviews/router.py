@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import text
 
 from bso import policy
+from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep, StewardDep
 from bso.db.session import DbDep
 
@@ -183,6 +184,7 @@ async def list_reviews(
     contribution_id: UUID,
     db: DbDep,
     actor: OptionalActorDep,
+    page: PageDep,
 ) -> list[ReviewSummary]:
     await policy.require_contribution(db, actor, contribution_id)
 
@@ -191,9 +193,10 @@ async def list_reviews(
             SELECT id, reviewer_role, outcome, rationale, reviewed_at::text
             FROM bso.review
             WHERE contribution_id = CAST(:cid AS uuid)
-            ORDER BY reviewed_at
+            ORDER BY reviewed_at, id
+            LIMIT :page_limit OFFSET :page_offset
         """),
-        {"cid": str(contribution_id)},
+        {**page.params(), "cid": str(contribution_id)},
     )).fetchall()
 
     return [
