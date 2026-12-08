@@ -45,3 +45,6 @@ apps/api/.playwright-cli/
 # Playwright run output (M02-S1A)
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Unverified assets kept out of public/ (never served or committed; Q-14)
+apps/web/.unverified-assets/

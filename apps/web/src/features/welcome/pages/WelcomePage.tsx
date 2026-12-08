@@ -1,6 +1,6 @@
-import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 
 interface NominatimResult {
   place_id: number;
@@ -79,7 +79,7 @@ export function WelcomePage() {
 
       {/* ── Hero — framed rounded rectangle, no gradient ── */}
       <div style={{ flex: "1 1 0", minHeight: 0, borderRadius: 16, overflow: "hidden", position: "relative", marginBottom: 14 }}>
-        <ImageUnavailable label="Imagery preview unavailable" style={{ width: "100%", height: "100%", fontSize: 13, background: "var(--color-forest-mid)", color: "var(--sidebar-muted)" }} />
+        <ImageUnavailable label="Imagery preview unavailable" style={{ width: "100%", height: "100%", fontSize: 13, background: "var(--color-forest-mid)", color: "rgba(245, 240, 232, 0.85)" }} />
       </div>
 
       {/* ── Headline + subtitle — full width ── */}

@@ -1,4 +1,3 @@
-import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
@@ -6,6 +5,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { discoveryApi, type DiscoverySearchResponse } from "../../discovery/api";
 import { Spinner } from "../../../shared/components/Spinner";
+import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 
 // --- Types ---
 interface NominatimResult {
