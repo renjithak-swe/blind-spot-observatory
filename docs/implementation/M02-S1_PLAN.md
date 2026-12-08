@@ -1,4 +1,6 @@
-# M02-S1 plan: reproducible CI (awaiting owner approval)
+# M02-S1 plan: reproducible CI (approved D-S1-1; implemented 2026-12-08, see PROJECT_STATE)
+
+> Superseded detail: `--frozen` does **not** catch a stale lock; CI uses `uv sync --locked` (D-S1-8). Node is pinned to `24.23.0`, not `24` (D-S1-1).
 
 **Objective.** Every push or PR runs a lockfile-exact, clean-checkout CI that installs, migrates, tests (API + worker), type-checks and builds the web app, and blocks **new** lint/type errors without hiding the existing debt. It also has a local CI-equivalent script, so results are reproducible before any push.
 **DoD link:** M02 "CI default branch, API/web/worker checks". Supports T25 (migration round-trip). Guide G11/G16.

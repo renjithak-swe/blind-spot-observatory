@@ -9,8 +9,8 @@ Capability matrix and defects: [M00_CAPABILITY_INVENTORY.md](M00_CAPABILITY_INVE
 |---|---|
 | Repository | renjithak-swe/blind-spot-observatory |
 | Previously inspected commit | `88389aaa215ba658687bdde780659bd586a39aa4` (historical reference only) |
-| Current branch / HEAD | `100x/bso-product-design` @ `88389aaa215b` (same as pinned commit); up to date with origin (verified 2026-12-08) |
-| Working-tree status | Tracked modifications (2026-12-08, uncommitted): CLAUDE.md, Makefile, ci.yml, API/worker test conftests + 13 test files (DSN → settings). New: `infra/docker-compose.test.yml`. Untracked: `docs/`, `.claude/`, `.agents/`, `.impeccable/`, `challenge/`, `infra/.claude/`, `apps/web/public/`, `skills-lock.json`, ~40 screenshots. `docs/.env` ignored by `.gitignore`. See DECISION_LOG Q-05 |
+| Current branch / HEAD | `100x/bso-product-design` @ `84e43f6` + a docs fix-up (see `git log`), local only: ahead of origin (`88389aa`) by A, B and S1-1..5 + fix-up. GitHub repo is private (`isPrivate: true`, read 2026-12-08) |
+| Working-tree status | Tracked tree clean after the S1 commits (2026-12-08). Untracked on purpose: `city-thumbnail.jpg` (Q-14/H7), screenshots, `.agents/`, `.impeccable/`, `challenge/`, `docs/fellowship-research/`, `skills-lock.json`, `.claude/` extras |
 | Current migration head / applied revision | Latest file `20261201_0019_limitation_origin.py`; DB `infra-db-1` `alembic_version` = `0019` (read 2026-12-08). `alembic heads` = `0019 (head)`. Empty `bso_test` → head: 19 migrations, exit 0; downgrade base exit 0; re-upgrade exit 0; 35 tables in `bso`; PostGIS 3.4.3 |
 | API / worker / web test results | API 144 passed, worker 23 passed, web typecheck + build exit 0; ruff/mypy fail on pre-existing source (see ledger) |
 | Active module | M02-S1 done locally → M02-S1A plan awaiting approval |
@@ -75,6 +75,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / 9f5ca0b | workflow YAML parse (PyYAML) | 0 | Triggers: push `**` / pull_request / workflow_dispatch. `permissions: contents: read`. Actions pinned to SHAs whose `action.yml` inputs were read. **actionlint not run:** the session's permission classifier denied `docker run` | — |
 | 2026-12-08 / 9f5ca0b | Judge round (Opus, independent, read-only) on the S1 workflow, scripts and Makefile | — | 0 blocker, 1 major, 6 minor. Fixed in 1477823: scripts not executable in git (major); stale baseline hid new errors (ratchet now fails until lowered); PostGIS check proved nothing (now asserts downgrade drops `bso` and head has tables); ratchet skipped after test failure (`!cancelled()`); main runs cancelled each other; asset regex matched `//host/x.png` and stale exemptions went unnoticed. Renamed-file debt needs a hand edit of the baseline (documented, D-S1-7). Not fixed: push + PR double runs (cost only) | — |
 | 2026-12-08 / 1477823 | `make ci-local` (clean clone, Node 24.23.0) | 0 | All steps 0: round-trip `db head` 35 tables / `db base` schema dropped / `db head`; 144 API + 23 worker passed; ratchet ok; web build; assets ok. Stale-baseline test on a temp clone: plain run 1, `--lower` 0, then 0 with the baseline restored | — |
+| 2026-12-08 / 84e43f6 | re-parse final `ci.yml` (PyYAML) | 0 | `cancel-in-progress` = `${{ github.ref != 'refs/heads/main' }}`; both `if:` = `${{ !cancelled() }}`, intact | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
 ## Capability inventory
@@ -106,7 +107,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | S1-2 | `aa8b085` | alembic placeholder `JWT_SECRET`; heads check no longer truncates logs |
 | S1-3 | `9f5ca0b` | `uv sync --locked` |
 | S1-4 | `1477823` | judge-round fixes |
-| S1-5 | (this docs commit; hash in SESSION_HANDOFF) | ADR status mapping, credential write-up, S1A plan, memory updates |
+| S1-5 | `84e43f6` | ADR status mapping, credential write-up, S1A plan, memory updates |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
