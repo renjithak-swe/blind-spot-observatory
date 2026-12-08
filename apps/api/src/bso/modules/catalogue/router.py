@@ -89,6 +89,7 @@ class CandidateOut(BaseModel):
     collection_id: str
     provider_item_id: str
     acquired_at: str
+    acquisition_key: str | None = None  # same key = same physical acquisition (T03); null = unknown
     platform: MetadataFieldOut
     instrument: MetadataFieldOut
     scene_cloud_cover: MetadataFieldOut
@@ -112,6 +113,10 @@ class DiscoverySearchResponse(BaseModel):
     # provider_error); a 200 is complete, truncated or no_matches. No other provider is ever tried.
     outcome: str
     cloud_filter: str              # not_requested | provider | local (see SearchPage)
+    # T03: products are grouped by acquisition, never merged; items of unknown identity are
+    # counted apart (never assumed distinct or duplicate)
+    distinct_acquisitions: int
+    unknown_identity: int
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +146,7 @@ def _candidate_out(c: CatalogueCandidate) -> CandidateOut:
         collection_id=c.collection_id,
         provider_item_id=c.provider_item_id,
         acquired_at=c.acquired_at,
+        acquisition_key=c.acquisition_key,
         platform=_field_out(c.platform),
         instrument=_field_out(c.instrument),
         scene_cloud_cover=_field_out(c.scene_cloud_cover),
@@ -235,4 +241,6 @@ async def discovery_search(
         truncated=page.truncated,
         outcome="no_matches" if not page.items and not page.truncated else "truncated" if page.truncated else "complete",
         cloud_filter=page.cloud_filter,
+        distinct_acquisitions=len({i.acquisition_key for i in page.items if i.acquisition_key}),
+        unknown_identity=sum(1 for i in page.items if not i.acquisition_key),
     )

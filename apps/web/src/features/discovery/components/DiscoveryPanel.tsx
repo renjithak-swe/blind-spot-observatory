@@ -359,6 +359,10 @@ export function DiscoveryPanel({ investigationId, aoiGeojson }: { investigationI
         <div style={{ marginTop: 24 }}>
           <div style={{ marginBottom: 12, fontSize: 13, color: "var(--text-secondary)" }}>
             {results.total_returned} result{results.total_returned !== 1 ? "s" : ""}
+            {results.distinct_acquisitions !== results.total_returned && results.total_returned > 0 && (
+              <span> from {results.distinct_acquisitions} acquisition{results.distinct_acquisitions !== 1 ? "s" : ""}
+                {results.unknown_identity > 0 && ` + ${results.unknown_identity} of unknown identity`}</span>
+            )}
             {results.total_matched != null && results.total_matched !== results.total_returned && (
               <span> (of {results.total_matched} matched)</span>
             )}

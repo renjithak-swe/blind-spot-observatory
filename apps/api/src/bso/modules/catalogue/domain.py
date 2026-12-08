@@ -5,6 +5,7 @@ The CatalogueProvider Protocol decouples the rest of the application from STAC.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -46,6 +47,21 @@ class CandidateAsset:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
+_BASELINE_SUFFIX = re.compile(r"_N\d{2}\.\d{2}$")
+
+
+def acquisition_key(props: dict[str, Any]) -> str | None:
+    """One physical acquisition across providers and reprocessings (T03): platform, grid tile and
+    datatake, with the processing baseline removed from the datatake id. Earth Search reports the
+    datatake as `s2:datatake_id`, CDSE as `eopf:datatake_id`; both carry `grid:code` (live trace
+    2026-12-09). Any part missing gives None: unknown identity never merges two items."""
+    platform, grid = props.get("platform"), props.get("grid:code")
+    datatake = props.get("s2:datatake_id") or props.get("eopf:datatake_id")
+    if not (isinstance(platform, str) and isinstance(grid, str) and isinstance(datatake, str)):
+        return None
+    return f"{platform.lower()}|{grid}|{_BASELINE_SUFFIX.sub('', datatake)}"
+
+
 @dataclass(frozen=True)
 class CatalogueCandidate:
     provider_id: str
@@ -62,6 +78,7 @@ class CatalogueCandidate:
     metadata_fields: list[MetadataField]
     provider_metadata: dict[str, Any]  # original STAC item properties
     raw_item: dict[str, Any]           # full original STAC Item JSON
+    acquisition_key: str | None = None  # see acquisition_key(); None = identity unknown
 
 
 @dataclass(frozen=True)

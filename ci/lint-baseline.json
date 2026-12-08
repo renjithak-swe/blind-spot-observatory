@@ -1,7 +1,6 @@
 {
  "ruff": {
   "apps/api/src/bso/modules/catalogue/providers.py|B904": 1,
-  "apps/api/src/bso/modules/reviews/router.py|UP017": 1,
   "apps/api/tests/test_e02_catalogue.py|F821": 1,
   "apps/api/tests/test_e02_catalogue.py|SIM117": 3,
   "apps/api/tests/test_e02_catalogue.py|UP037": 4,

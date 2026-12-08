@@ -344,9 +344,14 @@ export function MapExplorePage() {
 
   // Computed
   const latestAcq = discovery.data?.items?.[0]?.acquired_at;
-  const totalMatched = discovery.data?.total_matched ?? discovery.data?.total_returned ?? 0;
-  const totalReturned = discovery.data?.items?.length ?? 0;
-  const isTruncated = discovery.data != null && totalMatched > totalReturned;
+  const totalReturned = discovery.data?.total_returned ?? 0;
+  const isTruncated = discovery.data?.truncated ?? false;  // server-judged: the total may be unknown
+  // T03: count acquisitions, not products; unknown identity is counted apart, never deduplicated
+  const acqCount = (discovery.data?.distinct_acquisitions ?? 0) + (discovery.data?.unknown_identity ?? 0);
+  const sceneLabel = isTruncated ? `${totalReturned}+ products (more not fetched)`
+    : `${discovery.data?.distinct_acquisitions ?? 0} acquisition${discovery.data?.distinct_acquisitions === 1 ? "" : "s"}`
+      + (totalReturned !== discovery.data?.distinct_acquisitions ? ` · ${totalReturned} products` : "")
+      + (discovery.data?.unknown_identity ? ` · ${discovery.data.unknown_identity} of unknown identity` : "");
 
   const PANEL_INPUT: React.CSSProperties = {
     width: "100%", padding: "12px 14px 12px 38px",
@@ -608,7 +613,7 @@ export function MapExplorePage() {
                   ))}
                 </div>
                 <span style={{ fontSize: 11, color: "#4A6B55" }}>
-                  {totalMatched > 0 ? `${totalMatched}${isTruncated ? "+" : ""} scenes available` : discovery.isFetching ? "Searching…" : discovery.isError ? "Discovery unavailable" : "No scenes found"}
+                  {totalReturned > 0 && acqCount > 0 ? sceneLabel : discovery.isFetching ? "Searching…" : discovery.isError ? "Discovery unavailable" : "No scenes found"}
                 </span>
               </div>
               {aoiCheck.data && ndviCheck && (

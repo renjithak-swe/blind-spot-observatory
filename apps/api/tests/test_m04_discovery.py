@@ -142,3 +142,43 @@ async def test_outcomes_are_distinct_and_no_other_provider_is_tried(provider: An
     r = await _search(collection="landsat")
     assert r.status_code == 422 and r.json()["detail"]["error"] == "collection_not_supported"
     assert {href.split("/")[2] for href, _ in fake.calls} == {"earth-search.aws.element84.com"}
+
+
+# --- T03: acquisition identity, from the live trace of both catalogues (2026-12-09) ---
+
+COP = json.loads((Path(__file__).parent / "fixtures/stac/live_20261209_copernicus_search.json").read_text())
+
+
+def test_the_same_acquisition_has_one_key_across_providers_and_baselines() -> None:
+    from bso.modules.catalogue.domain import acquisition_key
+
+    es = [acquisition_key(f["properties"]) for f in LIVE["features"]]
+    cdse = [acquisition_key(f["properties"]) for f in COP["features"]]
+    assert None not in es and len(set(es)) == 4
+    assert set(es) == set(cdse)  # different item ids and datetimes, same four acquisitions
+    reprocessed = {**LIVE["features"][0]["properties"], "s2:datatake_id": "GS2B_20261128T051149_050810_N05.11"}
+    assert acquisition_key(reprocessed) == es[0]  # baseline is a product difference, not identity
+
+
+def test_a_missing_identity_part_gives_no_key_rather_than_a_merge() -> None:
+    from bso.modules.catalogue.domain import acquisition_key
+
+    for k in ("platform", "grid:code", "s2:datatake_id"):
+        props = dict(LIVE["features"][0]["properties"])
+        props.pop(k)
+        assert acquisition_key(props) is None
+
+
+async def test_duplicates_are_grouped_not_merged(provider: Any) -> None:
+    dup = copy.deepcopy(LIVE["features"][0])
+    dup["id"] = "S2B_T43PGQ_20261128T051710_L2A_reprocessed"
+    dup["properties"]["s2:datatake_id"] = "GS2B_20261128T051149_050810_N05.11"
+    nokey = copy.deepcopy(LIVE["features"][1])
+    nokey["id"] = "no-datatake"
+    del nokey["properties"]["s2:datatake_id"]
+    provider([*LIVE["features"], dup, nokey], page=10)
+    r = (await _search()).json()
+    assert r["total_returned"] == 6  # every product kept
+    assert (r["distinct_acquisitions"], r["unknown_identity"]) == (4, 1)
+    keys = {i["provider_item_id"]: i["acquisition_key"] for i in r["items"]}
+    assert keys[dup["id"]] == keys[LIVE["features"][0]["id"]] and keys["no-datatake"] is None

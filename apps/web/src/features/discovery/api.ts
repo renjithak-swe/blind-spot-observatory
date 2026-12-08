@@ -12,6 +12,7 @@ export interface CandidateItem {
   collection_id: string;
   provider_item_id: string;
   acquired_at: string;
+  acquisition_key: string | null;  // same key = same physical acquisition; null = unknown (T03)
   platform: MetadataField;
   instrument: MetadataField;
   scene_cloud_cover: MetadataField;
@@ -32,6 +33,8 @@ export interface DiscoverySearchResponse {
   truncated: boolean;
   outcome: "complete" | "truncated" | "no_matches";
   cloud_filter: "not_requested" | "provider" | "local";
+  distinct_acquisitions: number;
+  unknown_identity: number;
 }
 
 export interface DiscoverySearchRequest {

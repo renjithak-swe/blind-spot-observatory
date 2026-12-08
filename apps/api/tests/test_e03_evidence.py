@@ -200,6 +200,11 @@ class TestEvidenceRegistration:
         assert isinstance(result.evidence_id, UUID)
         assert result.version_number == 1
         assert result.was_new_version is True
+        from sqlalchemy import text
+        key = (await db_session.execute(text(
+            "SELECT a.identity_key FROM bso.evidence_version v JOIN bso.acquisition a ON a.id = v.acquisition_id"
+            " WHERE v.evidence_id = CAST(:e AS uuid)"), {"e": str(result.evidence_id)})).scalar_one()
+        assert key == "sentinel-2a|MGRS-43PGQ|GS2A_20240328T050651_045776"  # T03, baseline N05.10 removed
 
     async def test_idempotent_re_registration_returns_same_version(self, db_session, investigation_id, providers_cfg):
         from bso.modules.evidence.registration import register_evidence

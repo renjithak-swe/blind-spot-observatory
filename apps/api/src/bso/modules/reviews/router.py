@@ -13,6 +13,7 @@ SQL note: use CAST(:p AS type); never :p::type (asyncpg positional param conflic
 from __future__ import annotations
 
 import logging
+from datetime import UTC
 from typing import Any
 from uuid import UUID
 
@@ -359,8 +360,8 @@ async def record_withdrawal_decision(
         raise policy.not_found()
     await policy.require_contribution(db, actor, row.contribution_id, lock=True)
 
-    from datetime import datetime, timezone
-    completed_at = datetime.now(timezone.utc) if body.containment_status in {"CONTAINED", "FAILED"} else None
+    from datetime import datetime
+    completed_at = datetime.now(UTC) if body.containment_status in {"CONTAINED", "FAILED"} else None
 
     await db.execute(
         text("""

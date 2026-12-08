@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { mockApp } from "./fixtures";
 
 const answer = (n: number) => ({ trace_id: "t", provider: "copernicus", provider_endpoint: "fixture",
-  collection: "sentinel2_l2a", items: [], total_returned: n, total_matched: n });
+  collection: "sentinel2_l2a", items: [], total_returned: n, total_matched: n, truncated: false, distinct_acquisitions: n, unknown_identity: 0 });
 
 test("explore: a superseded discovery answer is cancelled and never shown", async ({ page }) => {
   await mockApp(page, {
@@ -30,10 +30,10 @@ test("explore: a superseded discovery answer is cancelled and never shown", asyn
   await canvas.click({ position: { x: 300, y: 300 } });
   await expect.poll(() => calls).toBe(1);
   await canvas.click({ position: { x: 500, y: 300 } });
-  await expect(page.getByText(/\b3\+? scenes available/)).toBeVisible();
+  await expect(page.getByText(/\b3 acquisitions/)).toBeVisible();
   await page.waitForTimeout(3000);  // past the slow answer
-  await expect(page.getByText(/\b3\+? scenes available/)).toBeVisible();
-  await expect(page.getByText(/\b7\+? scenes available/)).toHaveCount(0);
+  await expect(page.getByText(/\b3 acquisitions/)).toBeVisible();
+  await expect(page.getByText(/\b7 acquisitions/)).toHaveCount(0);
   expect(failed.length).toBe(1);  // the superseded request was cancelled in the browser
   await expect(page.getByTestId("aoi-scale")).toContainText("small enough for NDVI analysis");
 });

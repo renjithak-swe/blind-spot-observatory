@@ -25,6 +25,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bso.modules.catalogue.domain import acquisition_key
+
 log = logging.getLogger(__name__)
 
 
@@ -232,10 +234,10 @@ async def register_evidence(
         acq_result = await db.execute(
             text("""
                 INSERT INTO bso.acquisition
-                    (platform, instrument, acquisition_start, footprint, source_properties)
+                    (platform, instrument, acquisition_start, footprint, source_properties, identity_key)
                 VALUES (:platform, :instrument, :acq_dt,
                         ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON(:footprint), 4326)),
-                        CAST(:props AS jsonb))
+                        CAST(:props AS jsonb), :key)
                 RETURNING id
             """),
             {
@@ -244,14 +246,15 @@ async def register_evidence(
                 "acq_dt": acq_dt,
                 "footprint": footprint_json,
                 "props": json.dumps(candidate.provider_metadata),
+                "key": acquisition_key(candidate.provider_metadata),
             },
         )
     else:
         acq_result = await db.execute(
             text("""
                 INSERT INTO bso.acquisition
-                    (platform, instrument, acquisition_start, source_properties)
-                VALUES (:platform, :instrument, :acq_dt, CAST(:props AS jsonb))
+                    (platform, instrument, acquisition_start, source_properties, identity_key)
+                VALUES (:platform, :instrument, :acq_dt, CAST(:props AS jsonb), :key)
                 RETURNING id
             """),
             {
@@ -259,6 +262,7 @@ async def register_evidence(
                 "instrument": json.dumps(instrument) if isinstance(instrument, list) else instrument,
                 "acq_dt": acq_dt,
                 "props": json.dumps(candidate.provider_metadata),
+                "key": acquisition_key(candidate.provider_metadata),
             },
         )
     acquisition_id = str(acq_result.scalar_one())

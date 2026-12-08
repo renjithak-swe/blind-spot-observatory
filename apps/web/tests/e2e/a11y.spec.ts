@@ -11,7 +11,7 @@ const PLACE = {
 const CHECK = { geometry: {}, area_km2: 4.9, bbox: [0, 0, 0, 0], discovery: { eligible: true, max_km2: 25000 },
   analysis: { sentinel2_ndvi: { eligible: true, max_km2: 25 } } };
 const DISCOVERY = { trace_id: "t", provider: "copernicus", provider_endpoint: "fixture", collection: "sentinel2_l2a",
-  items: [], total_returned: 2, total_matched: 2 };
+  items: [], total_returned: 2, total_matched: 2, truncated: false, distinct_acquisitions: 2, unknown_identity: 0 };
 
 async function unnamedControls(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll("button, a[href], input, select, textarea, [role=button]")]
@@ -37,7 +37,7 @@ test("keyboard only: search a place, choose it, read the area scale", async ({ p
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("aoi-scale")).toContainText("4.9 km²");
-  await expect(page.getByText(/\b2\+? scenes available/)).toBeVisible();
+  await expect(page.getByText(/\b2 acquisitions/)).toBeVisible();
   expect(page.url()).toMatch(/\/map$/);
 });
 

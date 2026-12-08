@@ -31,6 +31,7 @@ from bso.modules.catalogue.domain import (
     MetadataStatus,
     SearchCriteria,
     SearchPage,
+    acquisition_key,
 )
 from bso.modules.catalogue.providers import ProviderConfig
 
@@ -149,6 +150,7 @@ def _normalize_item(
         metadata_fields=[platform_field, instrument_field, cloud_field, intersects_field],
         provider_metadata=props,
         raw_item=item_dict,  # preserve original dict, not pystac re-serialization
+        acquisition_key=acquisition_key(props),
     )
 
 

@@ -149,6 +149,8 @@ test("thumbnails: only the approved origin is requested, with no referrer", asyn
   const rec = await mockApp(page, {
     ...popupApi("x"),
     "GET /api/v1/discovery/providers": [],
+    "POST /api/v1/aoi/validate": { geometry: {}, area_km2: 81.7, bbox: [0, 0, 0, 0], discovery: { eligible: true, max_km2: 25000 },
+      analysis: { sentinel2_ndvi: { eligible: false, max_km2: 25 } } },
     "POST /api/v1/discovery/search": {
       trace_id: "t", provider: "earth_search", provider_endpoint: "fixture", collection: "sentinel2_l2a",
       items, total_returned: items.length,
@@ -184,6 +186,8 @@ test("comparison studio thumbnails: same policy, no rejected requests, no referr
     ...REJECTED.map(([p, href], i) => candidate(p, `S2A_REJECTED_${i}`, href)),
   ];
   const rec = await mockApp(page, {
+    "POST /api/v1/aoi/validate": { geometry: {}, area_km2: 81.7, bbox: [0, 0, 0, 0], discovery: { eligible: true, max_km2: 25000 },
+      analysis: { sentinel2_ndvi: { eligible: false, max_km2: 25 } } },
     "POST /api/v1/discovery/search": {
       trace_id: "t", provider: "copernicus", provider_endpoint: "fixture", collection: "sentinel2_l2a",
       items, total_returned: items.length,
