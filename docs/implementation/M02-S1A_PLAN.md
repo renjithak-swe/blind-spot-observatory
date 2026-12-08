@@ -1,4 +1,6 @@
-# M02-S1A plan: critical application security remediation (awaiting owner approval)
+# M02-S1A plan: critical application security remediation (approved D-S1A-1; implemented 2026-12-08)
+
+> Owner decisions overrode this plan: exact-host thumbnail allowlist (not any https), Playwright only, AST sink guard. See D-S1A-1..3 and [M02-S1A_SECURITY_NOTES.md](M02-S1A_SECURITY_NOTES.md).
 
 **Objective.** Remove the stored XSS C5 and show, with a repeatable check, that no other rendering surface turns stored or provider data into HTML or into a script/navigation URL. Scope: D-S1-2. Order: directly after S1 (D-S1-3).
 

@@ -2,22 +2,22 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` (local, **not pushed**) · **Active:** M02-S1 done locally → **M02-S1A plan awaiting owner approval**
+**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` (local, **not pushed**) · **Active:** M02-S1A done locally → **next slice awaiting owner go** (M03-S0 honest area preview, per the slice plan)
 
-## M02-S1 result
-- Commits: `c652153`, `aa8b085`, `9f5ca0b`, `1477823`, docs `84e43f6`, plus a docs fix-up (see `git log`).
-- `make ci-local` on a clean clone of `1477823` (Node 24.23.0, uv 0.13.13) exits 0. Migration round-trip, 144 API + 23 worker tests, ratchet (ruff 133 / mypy 86 baseline), web build and asset check all pass.
-- Negative tests pass. Judge round (Opus): 1 major + 6 minor, all fixed except push/PR double runs (cost only). Evidence: PROJECT_STATE ledger.
-- Docs: ADR status mapping (D-S1-9, adr/README), credential isolation write-up (D-S1-10), S1A plan.
-- **Not verified:** a real GitHub Actions run (needs an owner push), and actionlint (docker denied, D-S1-11).
+## M02-S1A result
+- Commits `64cbd36` (implementation) and `e918d98` (judge fixes), plus a docs commit (see `git log`).
+- C5 fixed: the popup is built from text nodes (`InvestigationMap.tsx`), and the duplicate-popup handler bug is fixed.
+- Thumbnail policy (`thumbnailPolicy.ts`): only Earth Search's S3 host is allowed. Copernicus is disabled (its URL redirects), so the comparison studio shows "Thumbnail unavailable" for every scene. Residual risks: [M02-S1A_SECURITY_NOTES.md](M02-S1A_SECURITY_NOTES.md).
+- Guards in CI: `make web-security` (AST sink guard, 20 self-test cases, plus 5 `node --test` policy tests) and `make web-e2e` (9 Playwright tests on the real map popup and both thumbnail screens). Every test was shown to fail against the vulnerable code.
+- `make ci-local` on a clean clone of `e918d98`: exit 0. Judge (Opus): 0 blocker, 0 major, 4 minor, all fixed.
 
-## Waiting on the owner
-1. Push when ready (owner runs it with `!`). The repo is private now. **Before any public push or visibility change**, review embedded imagery, assets, fonts, licences and personal data (D-S1-5). Commit B (docs/product mockups) and the fonts are part of this push. After the push, record the run URL and result in PROJECT_STATE. Do not claim CI green before that.
-2. Approve [M02-S1A_PLAN.md](M02-S1A_PLAN.md) and answer its 2 open decisions.
-3. Optional: apply a credential-isolation option ([AGENT_CREDENTIAL_ISOLATION.md](AGENT_CREDENTIAL_ISOLATION.md)). Review the ADR status mapping.
+## Pending (owner-recorded)
+- Remote GitHub Actions run for S1 + S1A, and actionlint. Do not claim remote CI green. After the owner pushes, record the run URL and result.
+- The approval message (D-S1A-1) was cut off mid section 4. Ask the owner whether sections after it exist.
+- Before any public push or visibility change: run the D-S1-5 review (imagery, fonts, licences, personal data).
 
 ## Next action
-After approval, implement M02-S1A in a repo-root session. Run `nvm use` (`.nvmrc`) before `make ci-local`.
+Wait for the owner's go on the next slice (M03-S0 honest area preview: `city-thumbnail.jpg` / H7). Then plan it, get approval and implement in a repo-root session. Run `nvm use` before `make ci-local`. Browser tests need `npx playwright install chromium` once per machine.
 
 ## Still untracked (deliberately)
 `apps/web/public/city-thumbnail.jpg` (Q-14/H7), screenshots, `.agents/`, `.impeccable/`, `challenge/`, `docs/fellowship-research/`, `skills-lock.json`, `.claude/` extras.

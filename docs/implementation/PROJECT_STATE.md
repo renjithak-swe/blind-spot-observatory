@@ -1,6 +1,6 @@
 # BSO project state — M00 ledger
 
-**Status:** M00 engineering baseline **accepted by owner** (D-M00-10). The full DoD is not satisfied and M00 is **not** marked complete. Active: **M02-S1 CI implemented locally (not pushed; GitHub run not yet observed)** → M02-S1A plan awaiting approval. Update in place; never delete ledger rows. Last updated: 2026-12-08.
+**Status:** M00 engineering baseline **accepted by owner** (D-M00-10). The full DoD is not satisfied and M00 is **not** marked complete. Active: M02-S1 accepted by owner (engineering; remote CI + actionlint pending). **M02-S1A implemented locally** (C5 fixed; not pushed) → M03-S0 next per D-S1-3/slice plan, awaiting owner go. Update in place; never delete ledger rows. Last updated: 2026-12-08.
 Capability matrix and defects: [M00_CAPABILITY_INVENTORY.md](M00_CAPABILITY_INVENTORY.md).
 
 ## Repository baseline (to populate in M00)
@@ -13,7 +13,7 @@ Capability matrix and defects: [M00_CAPABILITY_INVENTORY.md](M00_CAPABILITY_INVE
 | Working-tree status | Tracked tree clean after the S1 commits (2026-12-08). Untracked on purpose: `city-thumbnail.jpg` (Q-14/H7), screenshots, `.agents/`, `.impeccable/`, `challenge/`, `docs/fellowship-research/`, `skills-lock.json`, `.claude/` extras |
 | Current migration head / applied revision | Latest file `20261201_0019_limitation_origin.py`; DB `infra-db-1` `alembic_version` = `0019` (read 2026-12-08). `alembic heads` = `0019 (head)`. Empty `bso_test` → head: 19 migrations, exit 0; downgrade base exit 0; re-upgrade exit 0; 35 tables in `bso`; PostGIS 3.4.3 |
 | API / worker / web test results | API 144 passed, worker 23 passed, web typecheck + build exit 0; ruff/mypy fail on pre-existing source (see ledger) |
-| Active module | M02-S1 done locally → M02-S1A plan awaiting approval |
+| Active module | M02-S1A done locally → next slice awaiting owner go |
 
 ## Implementation ledger
 
@@ -76,6 +76,16 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / 9f5ca0b | Judge round (Opus, independent, read-only) on the S1 workflow, scripts and Makefile | — | 0 blocker, 1 major, 6 minor. Fixed in 1477823: scripts not executable in git (major); stale baseline hid new errors (ratchet now fails until lowered); PostGIS check proved nothing (now asserts downgrade drops `bso` and head has tables); ratchet skipped after test failure (`!cancelled()`); main runs cancelled each other; asset regex matched `//host/x.png` and stale exemptions went unnoticed. Renamed-file debt needs a hand edit of the baseline (documented, D-S1-7). Not fixed: push + PR double runs (cost only) | — |
 | 2026-12-08 / 1477823 | `make ci-local` (clean clone, Node 24.23.0) | 0 | All steps 0: round-trip `db head` 35 tables / `db base` schema dropped / `db head`; 144 API + 23 worker passed; ratchet ok; web build; assets ok. Stale-baseline test on a temp clone: plain run 1, `--lower` 0, then 0 with the baseline restored | — |
 | 2026-12-08 / 84e43f6 | re-parse final `ci.yml` (PyYAML) | 0 | `cancel-in-progress` = `${{ github.ref != 'refs/heads/main' }}`; both `if:` = `${{ !cancelled() }}`, intact | — |
+| 2026-12-08 / M02-S1A | `curl -I` of the fixture thumbnail hrefs (no credentials) | 0 | Earth Search S3 → 200 `image/jpeg`, no redirect. CDSE `catalogue…/$value` → 301 to `download.dataspace.copernicus.eu`, `application/octet-stream`, so CDSE thumbnails are disabled | — |
+| 2026-12-08 / 64cbd36 | `npm run test:unit` (node --test, Node 24.23.0) | 0 | 5 policy tests passed (schemes, credentials, ports, malformed/relative, look-alike hosts, unknown/disabled/prototype provider keys) | — |
+| 2026-12-08 / 64cbd36 | `node scripts/check-html-sinks.mjs --self-test` / scan | 0 / 0 | 16 cases; 53 files parsed, 0 sinks. Run against the pre-fix `InvestigationMap.tsx`: exit 1, flags `:143 call .setHTML()` | — |
+| 2026-12-08 / 64cbd36 | `npx playwright test` (Playwright 1.65.2, chromium headless) | 0 | 8 passed. `--repeat-each=5`: 40/40. **Vulnerable variant** (setHTML popup restored + raw thumbnail href): exit 1, 7/8 failed (all 4 XSS, both empty-description cases, thumbnails). The unicode/multiline test passes on both, as it should, since it is not an attack | — |
+| 2026-12-08 / 64cbd36 | `make ci-local` (clean clone) | 0 | All steps 0, including the new `web-security` and `web-e2e`; 144 API + 23 worker tests; ratchet ok | — |
+| 2026-12-08 / 64cbd36 | `npm audit` after adding `@playwright/test` | 1 | Same 3 known advisories (maplibre-gl, vite, esbuild; S2A); no new ones | C4 |
+| 2026-12-08 / 64cbd36 | Judge round (Opus, independent, read-only) on S1A | — | 0 blocker, 0 major, 4 minor; URL-policy probes found no bypass. Fixed in e918d98: guard missed object-literal keys / `Reflect.set`; CI skipped e2e after an earlier failure; comparison-studio thumbnails had no browser test; failed approved image left a blank box. Noted, out of scope: `ComparisonMapView.tsx:13` passes `s3_uri` to TiTiler unchecked (existing TiTiler blocker, M02-S4) | — |
+| 2026-12-08 / e918d98 | sink guard self-test; `playwright test --repeat-each=3`; studio test against the raw-href variant | 0; 0; 1 | 20 cases; 27/27; the studio test fails at the `src` attribute check on the vulnerable variant | — |
+| 2026-12-08 / e918d98 | `make ci-local` (clean clone) | 0 | All steps 0: 144 API + 23 worker, ratchet, web build, assets, `web-security` (20 guard cases, 5 unit tests), `web-e2e` **9 passed** | — |
+| 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
 ## Capability inventory
@@ -108,15 +118,17 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | S1-3 | `9f5ca0b` | `uv sync --locked` |
 | S1-4 | `1477823` | judge-round fixes |
 | S1-5 | `84e43f6` | ADR status mapping, credential write-up, S1A plan, memory updates |
+| S1A-1 | `64cbd36` | C5 fix, thumbnail policy, Playwright + node --test, AST sink guard, CI wiring |
+| S1A-2 | `e918d98` | judge-round fixes |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
 |---|---|---|---|---|---|---|
 | M00 | baseline accepted; screen mapping partial, T25 partial, T36 not run | n/a for baseline | test-DB isolation + git guard judged (2 rounds); hooks live check pending | blocked (Q-06) | blocked (Q-06) | **blocked** |
-| M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4/C5) |
+| M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4; C5 fixed locally in M02-S1A, remote CI pending) |
 
 ## Slice plan (D-M00-13)
-1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), awaiting approval) → 2b. M03-S0 honest area preview (H7) → 3. M02-S2A critical/high deps → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. M03-S0 honest area preview (H7) → 3. M02-S2A critical/high deps → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
 
 ## Q-10 asset audit (apps/web/public/, 2026-12-08)
 | Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |
