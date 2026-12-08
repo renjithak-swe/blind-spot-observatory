@@ -82,7 +82,13 @@ async def world() -> World:
             "withdrawn_consent": await _contribution(s, inv, a["owner_a"], "SUBMITTED", "withdrawn"),
             "withdrawal_requested": await _contribution(s, inv, a["owner_a"], "WITHDRAWAL_REQUESTED", "active"),
             "withdrawn": await _contribution(s, inv, a["owner_a"], "WITHDRAWN", "active"),
+            "restricted": await _contribution(s, inv, a["owner_a"], "RESTRICTED", "active"),
             "legacy": await _contribution(s, legacy, None, "SUBMITTED", "active"),
+            # Owned by a member, not by the investigation owner: owner_a must not see the hidden ones.
+            "editor_draft": await _contribution(s, inv, a["editor"], "DRAFT", "active"),
+            "editor_no_consent": await _contribution(s, inv, a["editor"], "SUBMITTED", None),
+            "editor_withdrawal_requested": await _contribution(s, inv, a["editor"], "WITHDRAWAL_REQUESTED", "active"),
+            "editor_submitted": await _contribution(s, inv, a["editor"], "SUBMITTED", "active"),
         }
     actors: dict[str, Actor | None] = dict(a)
     actors["guest"] = None
@@ -130,7 +136,12 @@ READERS = {
     "withdrawn_consent": {"owner_a", "steward"},
     "withdrawal_requested": {"owner_a", "steward"},
     "withdrawn": {"owner_a", "steward"},
+    "restricted": {"owner_a", "steward"},
     "legacy": {"steward"},
+    "editor_draft": {"editor"},
+    "editor_no_consent": {"editor", "steward"},
+    "editor_withdrawal_requested": {"editor", "steward"},
+    "editor_submitted": {"owner_a", "editor", "viewer", "reviewer", "steward"},
 }
 
 
@@ -179,3 +190,52 @@ async def test_hidden_and_missing_ids_answer_identically(world: World) -> None:
 
 def test_publication_is_fail_closed_until_m09() -> None:
     assert policy.publication_eligible(uuid4()) is False
+
+
+async def test_review_requires_assignment_and_forbids_self_review(world: World) -> None:
+    async with db() as s:
+        assert await policy.require_review(s, world.actors["reviewer"], world.contrib["editor_submitted"]) == "COMMUNITY_REVIEWER"
+        # Give the editor an assignment too: it still may not review its own contribution.
+        await s.execute(text("""INSERT INTO bso.reviewer_assignment (actor_id, investigation_id, reviewer_role)
+                                VALUES (CAST(:a AS uuid), CAST(:i AS uuid), 'PEER')"""),
+                        {"a": str(world.actors["editor"].id), "i": str(world.inv)})
+        assert await _outcome(policy.require_review(s, world.actors["editor"], world.contrib["editor_submitted"])) == 403
+        assert await policy.require_review(s, world.actors["editor"], world.contrib["submitted"]) == "PEER"
+        for who in ("steward", "owner_a", "viewer"):
+            assert await _outcome(policy.require_review(s, world.actors[who], world.contrib["editor_submitted"])) == 403, who
+        # An expired assignment no longer even shows the investigation.
+        assert await _outcome(policy.require_review(s, world.actors["expired_reviewer"], world.contrib["editor_submitted"])) == 404
+        # Not reviewable: a draft is hidden (404); a withdrawal-requested one is not visible to the reviewer (404).
+        assert await _outcome(policy.require_review(s, world.actors["reviewer"], world.contrib["editor_draft"])) == 404
+        assert await _outcome(policy.require_review(s, world.actors["owner_b"], world.contrib["submitted"])) == 404
+
+
+async def test_child_rows_follow_their_investigation(world: World) -> None:
+    async with db() as s:
+        ann = (await s.execute(text("""INSERT INTO bso.annotation (investigation_id, annotation_type, description)
+                                       VALUES (CAST(:i AS uuid), 'WHOLE_DATASET', 'x') RETURNING id"""),
+                               {"i": str(world.inv)})).scalar_one()
+        for who, (read, write, _own) in INV.items():
+            assert await _outcome(policy.require_child(s, world.actors[who], "annotation", ann)) == read, who
+            assert await _outcome(policy.require_child(s, world.actors[who], "annotation", ann, "write")) == write, who
+        assert await _outcome(policy.require_child(s, world.actors["owner_a"], "annotation", uuid4())) == 404
+        with pytest.raises(ValueError):
+            await policy.require_child(s, world.actors["owner_a"], "actor", ann)
+
+
+async def test_child_tables_all_have_investigation_id() -> None:
+    async with db() as s:
+        for t in policy._CHILD_TABLES:
+            ok = (await s.execute(text("""SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'bso' AND table_name = :t AND column_name = 'investigation_id')"""), {"t": t})).scalar_one()
+            assert ok, t
+
+
+async def test_governance_steward_check_reads_the_transaction(world: World) -> None:
+    steward = world.actors["steward"]
+    async with db() as s:
+        await policy.require_steward(s, steward)
+        await s.execute(text("UPDATE bso.role_grant SET revoked_at = now() WHERE actor_id = CAST(:a AS uuid)"), {"a": str(steward.id)})
+        # The Actor snapshot still says steward; the in-transaction check does not trust it.
+        assert await _outcome(policy.require_steward(s, steward)) == 403
+        assert await _outcome(policy.require_steward(s, world.actors["owner_a"])) == 403

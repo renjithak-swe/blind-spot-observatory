@@ -30,7 +30,7 @@ Approved scope: owner batch D-S1A-4. Direction: A19 (provider-independent OIDC, 
 
 ## S2: central policy (`bso/policy.py`)
 Deny by default; one module; transactional.
-- **Visibility predicate.** One SQL fragment, used by every list and lookup: owner, active member, active reviewer assignment (reviewable scope only) or global steward. Totals and pagination are computed after filtering, in SQL.
+- **Visibility predicate.** One SQL fragment, used by every list and lookup: owner, active member, active reviewer assignment (whole investigation, D-M01-5) or global steward. Totals and pagination are computed after filtering, in SQL.
 - **The 404 contract.** Can't see it → 404, identical to a missing id. Can see it but may not act → 403.
 - **Write rule.** Owner or EDITOR. A global steward may take governance actions (review status, withdrawal decisions), not edit content. An assigned reviewer may review only inside the assignment's investigation and window, and the stored role label comes from the assignment (C2).
 - **State changes** (consent, withdrawal, review, status) take `SELECT … FOR UPDATE` on the parent row inside the request transaction.

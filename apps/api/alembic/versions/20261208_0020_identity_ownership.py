@@ -98,6 +98,11 @@ def upgrade() -> None:
         )
     """)
     op.execute("CREATE INDEX idx_reviewer_assignment_actor ON bso.reviewer_assignment (actor_id, investigation_id)")
+    # One active assignment per actor and investigation, so the role label is unambiguous.
+    op.execute("""
+        CREATE UNIQUE INDEX uq_reviewer_assignment_active
+            ON bso.reviewer_assignment (investigation_id, actor_id) WHERE revoked_at IS NULL
+    """)
     op.execute("CREATE INDEX idx_role_grant_actor ON bso.role_grant (actor_id) WHERE revoked_at IS NULL")
     op.execute("""
         CREATE UNIQUE INDEX uq_role_grant_active ON bso.role_grant

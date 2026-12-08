@@ -18,16 +18,18 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from bso.auth import ContributorDep
-from bso.db.session import async_session_factory
+from bso.db.session import DbDep
 from bso.modules.catalogue.providers import ProvidersConfig
-from bso.modules.catalogue.stac_adapter import ProviderError, ProviderTimeoutError, StacCatalogueProvider
+from bso.modules.catalogue.stac_adapter import (
+    ProviderError,
+    ProviderTimeoutError,
+    StacCatalogueProvider,
+)
 from bso.modules.evidence.passport import build_passport
 from bso.modules.evidence.registration import (
     InvestigationNotFound,
-    ProviderItemNotFound,
     register_evidence,
 )
 
@@ -39,19 +41,12 @@ router = APIRouter(tags=["evidence"])
 # Dependencies
 # ---------------------------------------------------------------------------
 
-async def get_db() -> AsyncSession:  # type: ignore[return]
-    async with async_session_factory() as session:
-        async with session.begin():
-            yield session
-
-
 def get_providers_config() -> ProvidersConfig:
     from bso.config import settings
     from bso.modules.catalogue.providers import load_providers
     return load_providers(settings.providers_config_path)
 
 
-DbDep = Annotated[AsyncSession, Depends(get_db)]
 ProvidersDep = Annotated[ProvidersConfig, Depends(get_providers_config)]
 
 

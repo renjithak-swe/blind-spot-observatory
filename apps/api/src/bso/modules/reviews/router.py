@@ -13,16 +13,16 @@ SQL note: use CAST(:p AS type); never :p::type (asyncpg positional param conflic
 from __future__ import annotations
 
 import logging
-from typing import Annotated, Any
+from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bso.auth import ContributorDep, StewardDep
-from bso.db.session import async_session_factory
+from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["reviews"])
@@ -39,13 +39,6 @@ _WITHDRAWAL_REASONS = {
 _STEWARDSHIP_DECISIONS = {"REDACT", "RESTRICT", "DELETE", "DEFER", "REJECT_REQUEST"}
 
 
-async def get_db() -> AsyncSession:  # type: ignore[return]
-    async with async_session_factory() as session:
-        async with session.begin():
-            yield session
-
-
-DbDep = Annotated[AsyncSession, Depends(get_db)]
 
 
 # ---------------------------------------------------------------------------

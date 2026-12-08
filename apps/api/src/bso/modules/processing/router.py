@@ -17,13 +17,12 @@ import logging
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from bso.auth import ContributorDep
-from bso.db.session import async_session_factory
+from bso.db.session import DbDep
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
 log = logging.getLogger(__name__)
@@ -34,13 +33,6 @@ router = APIRouter(tags=["processing"])
 # DB dependency
 # ---------------------------------------------------------------------------
 
-async def get_db() -> AsyncSession:  # type: ignore[return]
-    async with async_session_factory() as session:
-        async with session.begin():
-            yield session
-
-
-DbDep = Annotated[AsyncSession, Depends(get_db)]
 
 
 # ---------------------------------------------------------------------------

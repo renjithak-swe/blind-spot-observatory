@@ -45,7 +45,7 @@ def investigation_visible(i: str = "i") -> str:
     Owner, active member, reviewer inside an active assignment window, or global steward.
     A NULL owner (legacy, quarantined) never equals the actor, so only a steward sees it.
     """
-    return f"""(
+    return f"""COALESCE((
         CAST(:p_steward AS boolean)
         OR {i}.owner_actor_id = CAST(:p_actor AS uuid)
         OR EXISTS (SELECT 1 FROM bso.investigation_membership m
@@ -55,12 +55,13 @@ def investigation_visible(i: str = "i") -> str:
                    WHERE r.investigation_id = {i}.id AND r.actor_id = CAST(:p_actor AS uuid)
                      AND r.revoked_at IS NULL AND r.valid_from <= now()
                      AND (r.valid_until IS NULL OR r.valid_until > now()))
-    )"""
+    ), false)"""
 
 
 # Contribution states hidden from everyone but the owner and a global steward. Withdrawal
 # denies on request, not on decision (ARCHITECTURE §6.3: immediate logical deny).
-_HIDDEN_FROM_OTHERS = "('DRAFT', 'WITHDRAWAL_REQUESTED', 'WITHDRAWN', 'PARTIALLY_WITHDRAWN')"
+# RESTRICTED has no defined audience yet, so it fails closed until M09 defines it.
+_HIDDEN_FROM_OTHERS = "('DRAFT', 'RESTRICTED', 'WITHDRAWAL_REQUESTED', 'WITHDRAWN', 'PARTIALLY_WITHDRAWN')"
 
 
 def contribution_visible(c: str = "c") -> str:
@@ -69,7 +70,7 @@ def contribution_visible(c: str = "c") -> str:
     Owner: always. Global steward: anything but a DRAFT. Anyone else who can see the
     investigation: only non-hidden states with a current ACTIVE consent (latest version).
     """
-    return f"""(
+    return f"""COALESCE((
         {c}.owner_actor_id = CAST(:p_actor AS uuid)
         OR (CAST(:p_steward AS boolean) AND {c}.status <> 'DRAFT')
         OR ({c}.status NOT IN {_HIDDEN_FROM_OTHERS}
@@ -81,7 +82,7 @@ def contribution_visible(c: str = "c") -> str:
                           AND (cr.valid_until IS NULL OR cr.valid_until > now())
                           AND cr.version_number = (SELECT max(version_number) FROM bso.consent_record
                                                    WHERE contribution_id = {c}.id)))
-    )"""
+    ), false)"""
 
 
 Need = Literal["read", "write", "own"]
@@ -93,6 +94,8 @@ async def require_investigation(
     """Raise 404 unless visible; 403 unless the actor may `write` (owner or EDITOR) or `own` it.
 
     `lock` takes FOR UPDATE on the investigation row (state changes under the request transaction).
+    Lock rule: any code that revokes a membership, assignment or grant scoped to an investigation
+    must first take FOR UPDATE on that investigation row, so it serializes with locked writes.
     """
     row = (
         await db.execute(
@@ -159,6 +162,65 @@ async def reviewer_role(db: AsyncSession, actor: Actor, investigation_id: UUID |
     if role is None:
         raise forbidden()
     return str(role)
+
+
+# Tables whose rows belong to exactly one investigation via `investigation_id`.
+_CHILD_TABLES = frozenset({
+    "annotation", "limitation", "claim", "comparison_assessment", "observation_proposal",
+    "processing_job", "processing_experiment", "investigation_question",
+})
+
+
+async def require_child(
+    db: AsyncSession, actor: Principal, table: str, row_id: UUID | str, need: Need = "read", *, lock: bool = False
+) -> UUID:
+    """Access to an investigation-scoped row follows its investigation. 404 if the row is missing
+    or its investigation is hidden. Returns the investigation id."""
+    if table not in _CHILD_TABLES:
+        raise ValueError(f"not an investigation-scoped table: {table}")
+    inv = (
+        await db.execute(text(f"SELECT investigation_id FROM bso.{table} WHERE id = CAST(:id AS uuid)"), {"id": str(row_id)})
+    ).scalar_one_or_none()
+    if inv is None:
+        raise not_found()
+    await require_investigation(db, actor, inv, need, lock=lock)
+    return UUID(str(inv))
+
+
+async def require_steward(db: AsyncSession, actor: Actor) -> None:
+    """Re-read the global STEWARD grant inside the request transaction (the authenticate()
+    snapshot is from another session), for governance actions."""
+    ok = (
+        await db.execute(
+            text("""SELECT EXISTS (SELECT 1 FROM bso.role_grant g JOIN bso.actor a ON a.id = g.actor_id
+                    WHERE g.actor_id = CAST(:a AS uuid) AND g.role = 'STEWARD' AND g.scope_investigation_id IS NULL
+                      AND g.revoked_at IS NULL AND a.status = 'ACTIVE')"""),
+            {"a": str(actor.id)},
+        )
+    ).scalar_one()
+    if not ok:
+        raise forbidden()
+
+
+REVIEWABLE = ("SUBMITTED", "UNDER_REVIEW", "NEEDS_REVISION")
+
+
+async def require_review(db: AsyncSession, actor: Actor, contribution_id: UUID | str) -> str:
+    """Authorize a review of a contribution; returns the reviewer role label from the assignment.
+
+    Locks the contribution row. 404 unless visible; 403 unless the actor holds an active
+    assignment on its investigation, is not its owner (no self-review) and it is reviewable.
+    """
+    inv = await require_contribution(db, actor, contribution_id, lock=True)
+    row = (
+        await db.execute(
+            text("SELECT owner_actor_id, status FROM bso.contribution WHERE id = CAST(:id AS uuid)"),
+            {"id": str(contribution_id)},
+        )
+    ).one()
+    if row.owner_actor_id == actor.id or row.status not in REVIEWABLE:
+        raise forbidden()
+    return await reviewer_role(db, actor, inv)
 
 
 def publication_eligible(*_: object) -> bool:

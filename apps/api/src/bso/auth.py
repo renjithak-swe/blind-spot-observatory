@@ -119,7 +119,15 @@ async def require_steward(actor: Annotated[Actor, Depends(authenticate)]) -> Act
     return actor
 
 
+async def optional_actor(
+    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Actor | None:
+    """For routes open to guests: None without credentials; invalid credentials still get 401."""
+    return None if creds is None else await authenticate(creds)
+
+
 ActorDep = Annotated[Actor, Depends(authenticate)]
+OptionalActorDep = Annotated[Actor | None, Depends(optional_actor)]
 # Any authenticated ACTIVE actor may contribute; resource-level rules live in bso.policy.
 ContributorDep = ActorDep
 StewardDep = Annotated[Actor, Depends(require_steward)]
