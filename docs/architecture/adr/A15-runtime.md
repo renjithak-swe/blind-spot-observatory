@@ -1,6 +1,6 @@
 # A15 runtime
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Proposed (D-S1-4, 2026-12-08). Infra topology, capacity and hosting not finalised. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

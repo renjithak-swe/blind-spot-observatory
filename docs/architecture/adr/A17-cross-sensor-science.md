@@ -1,6 +1,6 @@
 # A17 Cross-sensor science
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Proposed (D-S1-4, 2026-12-08). Harmonisation method (e.g. HLS) unvalidated; the optical-radar subtraction block stays enforced as a scientific invariant. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

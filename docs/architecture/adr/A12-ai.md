@@ -1,6 +1,6 @@
 # A12 AI
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). Optional AI with manual fallback, no write tools, approved; AI provider/model not finalised. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

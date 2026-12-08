@@ -1,6 +1,6 @@
 # A06 raster
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). Internal-only TiTiler, controlled asset resolution and bounded staging approved; remote dynamic COG access and load limits not validated. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

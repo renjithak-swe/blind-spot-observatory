@@ -1,6 +1,6 @@
 # A01 UI
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). React + TS + MapLibre baseline approved; accessible UI still to be validated with participants. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

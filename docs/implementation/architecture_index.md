@@ -9,7 +9,7 @@ Read this at session start. Open only the rows for the current task. For Markdow
 | [Architecture dossier](../architecture/BSO_Fellowship_Architecture_Updated.html) | Latest interactive architecture and decisions (HTML; open only if Markdown lacks it) |
 | [Architecture specification](../architecture/ARCHITECTURE.md) | HLD, LLD, security, science and data design |
 | [API contracts](../architecture/API_CONTRACTS.md) | Target operation contracts |
-| [ADRs](../architecture/adr/README.md) | A01–A18 decisions |
+| [ADRs](../architecture/adr/README.md) | A01–A19 decisions; status mapping D-S1-9 |
 | [Product components](../product/PRODUCT_COMPONENTS.md) | Screen requirements |
 | [Component traceability](../product/COMPONENT_TRACEABILITY.csv) | UI/API/module mappings |
 | [Original feature traceability](../product/ORIGINAL_FEATURE_TRACEABILITY.csv) | Features preserved from original designs |
@@ -42,7 +42,7 @@ Source anchors come from ARCHITECTURE §3 ("Modules and code anchors") and were 
 |---|---|---|---|---|---|---|
 | M00 baseline | §1, §3, §8, §10 | README | — | whole repo; `alembic/versions/` (head 0019) | all | T25, T27, T36 |
 | M01 identity/disclosure | §6.1–6.3 | A09, A10, A18, A19 | §1 (auth ops), §2 Graph/story/withdrawal | `auth.py`, `modules/auth/router.py` | `test_p1c_auth.py` | T09, T25, T31, T32 |
-| M02 compute/ops ([S1 plan](M02-S1_PLAN.md)) | §4.1–4.2 | A07, A15 | §2 AO1/JB0 | `worker/.../{claim,queue}.py`, `.github/workflows/`, `infra/` | `worker/tests/test_e04_claim.py` | T07, T08, T26 |
+| M02 compute/ops ([S1 plan](M02-S1_PLAN.md), [S1A plan](M02-S1A_PLAN.md)) | §4.1–4.2 | A07, A15 | §2 AO1/JB0 | `worker/.../{claim,queue}.py`, `.github/workflows/ci.yml`, `scripts/{lint_ratchet,check_public_assets,check_postgis}.py`, `scripts/ci_local.sh`, `ci/lint-baseline.json`, `infra/` | `worker/tests/test_e04_claim.py` | T07, T08, T26 |
 | M03 place/AOI | §4, §6.1 | A04, A08, A01 | §2 AO1 | `modules/catalogue/`; web `shared/map/`, `features/explore`, `features/discovery` | `test_e02_catalogue.py` | T01, T30, T31 |
 | M04 sources/passport | §4.3, §5.1 | A05, A06 | §2 OB1 | `modules/catalogue/{providers,stac_adapter,asset_check,ssrf}.py`, `modules/evidence/` | `test_e02`, `test_e03_evidence.py`, `worker/tests/test_e04_assets.py` | T02, T03, T22 |
 | M05 calibration/compat | §5.2–5.3, §5.6 | A06, A17 | §2 CP0, Manifest | `worker/.../{ndvi,manifest,assets}.py`, `modules/processing/` | `test_e04_processing_api.py`, `worker/tests/test_e04_ndvi.py` | T04, T05, T33, T34 |
@@ -59,7 +59,7 @@ Source anchors come from ARCHITECTURE §3 ("Modules and code anchors") and were 
 | M16 pilot/ops | §9, §10 | A15, A14 | — | `infra/` | — | T26 |
 | M17 extensions | — | A05 | — | — | — | — |
 
-Test infra: `infra/docker-compose.test.yml`, `Makefile` (`test-db-up`, `test`, `test-db-down`), guards in `apps/api/tests/conftest.py` and `worker/tests/conftest.py`. Hooks: `.claude/settings.json`, `.claude/hooks/{guard_git,trim_docker}.py`. Auth aliases `ContributorDep`/`StewardDep` live in `auth.py`.
+Test infra: `infra/docker-compose.test.yml`, `Makefile` (`test-db-up`, `test`, `test-db-down`; CI targets `migrate-roundtrip`, `ratchet`, `web-check`, `check-assets`, `ci-local`); pins `.python-version`, `.nvmrc`; agent credentials: [AGENT_CREDENTIAL_ISOLATION.md](AGENT_CREDENTIAL_ISOLATION.md), guards in `apps/api/tests/conftest.py` and `worker/tests/conftest.py`. Hooks: `.claude/settings.json`, `.claude/hooks/{guard_git,trim_docker}.py`. Auth aliases `ContributorDep`/`StewardDep` live in `auth.py`.
 Cross-cutting: lifecycle tests `test_e08_lifecycle.py`; schema `test_e01_schema.py`; health `test_health.py`. Web API client: `shared/api/client.ts`.
 
 ## Gotchas

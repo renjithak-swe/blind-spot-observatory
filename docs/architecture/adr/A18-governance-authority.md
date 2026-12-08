@@ -1,6 +1,6 @@
 # A18 Governance authority
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Pending collaborative decision (D-S1-4, 2026-12-08). Reviewer selection, authority, appeals and compensation need co-design; no universal credibility score in any case. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

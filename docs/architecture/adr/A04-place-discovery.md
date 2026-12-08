@@ -1,6 +1,6 @@
 # A04 place discovery
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Proposed (D-S1-4, 2026-12-08). Geocoder broker and provider terms not yet decided. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

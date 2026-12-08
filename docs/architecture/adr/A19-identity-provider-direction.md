@@ -1,6 +1,6 @@
 # A19 identity provider direction (extends A09)
 
-**Status:** Proposed, 2026-12-08 (owner direction Q-09). **The provider is not selected.** Do not deploy an external IdP until a reviewed ADR selects one.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). OIDC direction approved; provider not selected, no external IdP before a reviewed selection ADR. Was: Proposed, 2026-12-08 (owner direction Q-09). **The provider is not selected.** Do not deploy an external IdP until a reviewed ADR selects one.
 
 ## Decision (direction only)
 1. **Provider-independent OIDC.**

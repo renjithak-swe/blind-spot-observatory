@@ -1,6 +1,6 @@
 # A10 disclosure
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). Consent enforcement and withdrawal propagation approved; spatial-privacy policy needs consultation. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

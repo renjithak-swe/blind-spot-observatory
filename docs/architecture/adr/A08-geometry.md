@@ -1,6 +1,6 @@
 # A08 geometry
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Proposed (D-S1-4, 2026-12-08). Grid and equal-area weighting need scientific validation. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

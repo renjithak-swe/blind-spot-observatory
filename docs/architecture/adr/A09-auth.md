@@ -1,6 +1,6 @@
 # A09 auth
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). Provider-independent OIDC (BFF, opaque session) and deny-by-default authz approved; IdP not selected (A19). Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

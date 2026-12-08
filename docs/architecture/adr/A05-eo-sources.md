@@ -1,6 +1,6 @@
 # A05 EO sources
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Proposed (D-S1-4, 2026-12-08). Primary source depends on real asset, calibration and licence checks. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

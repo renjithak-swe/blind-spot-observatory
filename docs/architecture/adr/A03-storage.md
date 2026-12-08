@@ -1,6 +1,6 @@
 # A03 storage
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted (D-S1-4, 2026-12-08). PostgreSQL + PostGIS; JSONB only for snapshots/parameters; binaries in object storage. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

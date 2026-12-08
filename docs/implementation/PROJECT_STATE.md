@@ -1,6 +1,6 @@
 # BSO project state — M00 ledger
 
-**Status:** M00 engineering baseline **accepted by owner** (D-M00-10). The full DoD is not satisfied and M00 is **not** marked complete. Active: M00 transition → M02-S1 plan awaiting approval. Update in place; never delete ledger rows. Last updated: 2026-12-08.
+**Status:** M00 engineering baseline **accepted by owner** (D-M00-10). The full DoD is not satisfied and M00 is **not** marked complete. Active: **M02-S1 CI implemented locally (not pushed; GitHub run not yet observed)** → M02-S1A plan awaiting approval. Update in place; never delete ledger rows. Last updated: 2026-12-08.
 Capability matrix and defects: [M00_CAPABILITY_INVENTORY.md](M00_CAPABILITY_INVENTORY.md).
 
 ## Repository baseline (to populate in M00)
@@ -13,7 +13,7 @@ Capability matrix and defects: [M00_CAPABILITY_INVENTORY.md](M00_CAPABILITY_INVE
 | Working-tree status | Tracked modifications (2026-12-08, uncommitted): CLAUDE.md, Makefile, ci.yml, API/worker test conftests + 13 test files (DSN → settings). New: `infra/docker-compose.test.yml`. Untracked: `docs/`, `.claude/`, `.agents/`, `.impeccable/`, `challenge/`, `infra/.claude/`, `apps/web/public/`, `skills-lock.json`, ~40 screenshots. `docs/.env` ignored by `.gitignore`. See DECISION_LOG Q-05 |
 | Current migration head / applied revision | Latest file `20261201_0019_limitation_origin.py`; DB `infra-db-1` `alembic_version` = `0019` (read 2026-12-08). `alembic heads` = `0019 (head)`. Empty `bso_test` → head: 19 migrations, exit 0; downgrade base exit 0; re-upgrade exit 0; 35 tables in `bso`; PostGIS 3.4.3 |
 | API / worker / web test results | API 144 passed, worker 23 passed, web typecheck + build exit 0; ruff/mypy fail on pre-existing source (see ledger) |
-| Active module | M00 → awaiting approval of M01/M02 plan |
+| Active module | M02-S1 done locally → M02-S1A plan awaiting approval |
 
 ## Implementation ledger
 
@@ -23,7 +23,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 |---|---|---|---|
 | M00 P0 | none | Engineering baseline accepted (D-M00-10); DoD partial; not complete | Inventory + ledger done. Open: Q-01, Q-05 commit, Q-06 (research blocker) |
 | M01 P0 | M00 | Unsafe baseline (C1, H1, H2) | See inventory |
-| M02 P0 | M00 | Partial (H3, H6, C4) | See inventory |
+| M02 P0 | M00 | Partial (H6, C4). H3 (CI install) fixed locally in S1; lint/type debt held by the ratchet | S1: local CI-equivalent green; GitHub run pending an owner push |
 | M03 P0 | M01,M02 | Partial | See inventory |
 | M04 P0 | M03,M02 | Partial (C3) | See inventory |
 | M05 P0 | M04,M02 | Partial (H5) | See inventory |
@@ -67,6 +67,14 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 | after round-2 fixes: guard self-test (37 block / 16 allow); 4 bypass URLs × api/worker/make; `make test-db-up && make test` | 0 | all bypass URLs refused (exit 4/2); 144 + 23 passed; ruff tests 90 (HEAD 91) | — |
 | 2026-12-08 / 6cd5be9 | **live hook check, fresh session in repo root:** `claude -p … --allowedTools "Bash(git push --dry-run no-such-remote-hooktest)"` | 0 | Blocked **before git ran**: `PreToolUse:Bash hook error: […guard_git.py…]: D-06: git push needs explicit owner approval…`. The same session quoted CLAUDE.md D-06 (instructions loaded). Q-03 closed for Linux | — |
 | 2026-12-08 | live hook check: `git push --dry-run no-such-remote-hooktest` | 128 | NOT blocked: this session was launched from the parent folder, so project hooks were never loaded. Re-verify after restarting in the repo root | Q-03 |
+| 2026-12-08 / M02-S1 | hook check in a fresh repo-root session: dry-run push to `no-such-remote-hooktest` | blocked | `PreToolUse:Bash hook error … D-06` before git ran | — |
+| 2026-12-08 / M02-S1 | `scripts/lint_ratchet.py --init` (one-off bootstrap, D-S1-7) | 0 | baseline ruff 133 (src 36 + tests 90 + `scripts/seed_bellandur.py` 7), mypy 86: matches the earlier ledger counts | — |
+| 2026-12-08 / c652153 | `scripts/ci_local.sh` (clean clone, Node 24.23.0, uv 0.13.13) | 1 | **Failed honestly:** alembic needs `JWT_SECRET` (only in the gitignored `.env`), and `tee /dev/stderr` truncated the log. Fixed in aa8b085 | — |
+| 2026-12-08 / aa8b085 | `scripts/ci_local.sh` | 0 | All steps exit 0: `uv sync`, test-db up, migration round-trip (1 head, up/down/up, PostGIS 3.4.3), **144 API + 23 worker passed**, ratchet ok (133/86), `npm ci` + typecheck + build, assets ok (WARNING known-missing `city-thumbnail.jpg`), tracked tree unchanged | — |
+| 2026-12-08 / aa8b085 | negative tests on a temp clone | 1,1,1,1,1,2,2,2 | New ruff error → 1. New mypy error → 1. Substitution (fix F401 in api, add F401 in worker; totals equal) → 1. Missing `/assets/x.png` → 1. pyproject change without lock update: `uv sync --frozen` **0 (does not detect)**, `--locked` 1, so CI switched to `--locked` (9f5ca0b). Ruff crash (bad rule) → 2. Mypy crash (bad python_version) → 2. Node v25 vs `.nvmrc` → `ci_local.sh` 2. Self-test asserts (garbage output, exit-code mismatch, substitution) exit 0 | — |
+| 2026-12-08 / 9f5ca0b | workflow YAML parse (PyYAML) | 0 | Triggers: push `**` / pull_request / workflow_dispatch. `permissions: contents: read`. Actions pinned to SHAs whose `action.yml` inputs were read. **actionlint not run:** the session's permission classifier denied `docker run` | — |
+| 2026-12-08 / 9f5ca0b | Judge round (Opus, independent, read-only) on the S1 workflow, scripts and Makefile | — | 0 blocker, 1 major, 6 minor. Fixed in 1477823: scripts not executable in git (major); stale baseline hid new errors (ratchet now fails until lowered); PostGIS check proved nothing (now asserts downgrade drops `bso` and head has tables); ratchet skipped after test failure (`!cancelled()`); main runs cancelled each other; asset regex matched `//host/x.png` and stale exemptions went unnoticed. Renamed-file debt needs a hand edit of the baseline (documented, D-S1-7). Not fixed: push + PR double runs (cost only) | — |
+| 2026-12-08 / 1477823 | `make ci-local` (clean clone, Node 24.23.0) | 0 | All steps 0: round-trip `db head` 35 tables / `db base` schema dropped / `db head`; 144 API + 23 worker passed; ratchet ok; web build; assets ok. Stale-baseline test on a temp clone: plain run 1, `--lower` 0, then 0 with the baseline restored | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
 ## Capability inventory
@@ -94,6 +102,11 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 |---|---|---|
 | A | `9f80269` | test isolation, Makefile, CI DB env, portable hooks (21 files) |
 | B | `6cd5be9` | docs + project memory (73 files): CLAUDE.md, docs/architecture, docs/implementation, docs/product |
+| S1-1 | `c652153` | M02-S1 CI: workflow, `.python-version`, `.nvmrc`, Makefile CI targets, ratchet + baseline, asset/DB checks, `ci_local.sh`, fonts + OFL, pending docs |
+| S1-2 | `aa8b085` | alembic placeholder `JWT_SECRET`; heads check no longer truncates logs |
+| S1-3 | `9f5ca0b` | `uv sync --locked` |
+| S1-4 | `1477823` | judge-round fixes |
+| S1-5 | (this docs commit; hash in SESSION_HANDOFF) | ADR status mapping, credential write-up, S1A plan, memory updates |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
@@ -102,7 +115,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4/C5) |
 
 ## Slice plan (D-M00-13)
-1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **approved D-S1-1; not started**) → 2a. **M02-S1A** critical app security (C5 + rendering surfaces; plan after S1) → 2b. M03-S0 honest area preview (H7) → 3. M02-S2A critical/high deps → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), awaiting approval) → 2b. M03-S0 honest area preview (H7) → 3. M02-S2A critical/high deps → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
 
 ## Q-10 asset audit (apps/web/public/, 2026-12-08)
 | Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |

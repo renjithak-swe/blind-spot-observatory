@@ -1,6 +1,6 @@
 # A07 queue
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). Postgres lease queue for bounded async processing approved; quotas, lanes and capacity to be measured (infra capacity not finalised). Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 

@@ -1,6 +1,6 @@
 # A02 API
 
-**Status:** Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted (D-S1-4, 2026-12-08). FastAPI modular monolith; extract a service only after a measured bottleneck. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 
