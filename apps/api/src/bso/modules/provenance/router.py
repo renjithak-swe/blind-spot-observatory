@@ -175,7 +175,8 @@ async def trace_claim(claim_id: UUID, db: DbDep, actor: OptionalActorDep) -> Cla
             FROM bso.claim_evidence_link cel
             JOIN bso.evidence_version ev ON ev.id = cel.evidence_version_id
             WHERE cel.claim_id = CAST(:claim_id AS uuid) AND {policy.evidence_version_visible("ev")}
-            ORDER BY cel.relationship_type
+            ORDER BY cel.relationship_type, ev.id
+            LIMIT 500  -- bounded response; one derived-from lookup per link follows
         """),
         {"claim_id": str(claim_id), **policy.params(actor)},
     )).fetchall()

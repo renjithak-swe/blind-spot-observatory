@@ -37,9 +37,12 @@ def downgrade() -> None:
     if dup and os.environ.get("BSO_ALLOW_DESTRUCTIVE_DOWNGRADE") != "1":
         raise RuntimeError(f"refusing to downgrade 0022: {dup} idempotency keys are reused across experiments")
     if dup:
-        # Test databases only: keep the oldest job per key so the global constraint can return.
-        op.execute("""DELETE FROM bso.processing_job j USING bso.processing_job k
-                      WHERE j.idempotency_key = k.idempotency_key AND j.created_at > k.created_at""")
+        # Test databases only. Jobs carry attempts and manifests, so none is deleted: every reuse
+        # after the first (by created_at, then id) gets its job id appended to stay unique.
+        op.execute("""UPDATE bso.processing_job j SET idempotency_key = j.idempotency_key || ':' || j.id
+                      WHERE EXISTS (SELECT 1 FROM bso.processing_job k
+                                    WHERE k.idempotency_key = j.idempotency_key
+                                      AND (k.created_at, k.id) < (j.created_at, j.id))""")
     op.execute("DROP INDEX IF EXISTS bso.idx_processing_job_active_requester")
     op.execute("ALTER TABLE bso.processing_job DROP CONSTRAINT uq_processing_job_experiment_key")
     op.execute("ALTER TABLE bso.processing_job ADD CONSTRAINT processing_job_idempotency_key_key UNIQUE (idempotency_key)")

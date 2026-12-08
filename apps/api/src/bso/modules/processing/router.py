@@ -18,7 +18,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 
 from bso import admission, policy
@@ -48,6 +48,13 @@ class ExperimentInput(BaseModel):
     input_order: int = 0
 
 
+# Operations the platform can run, with the parameter values each accepts (M02-S3 admission).
+# The worker implements sentinel2_ndvi 1.0.0; parameter semantics belong to M05.
+_OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
+    ("sentinel2_ndvi", "1.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
+}
+
+
 class CreateExperimentRequest(BaseModel):
     investigation_id: UUID
     name: str
@@ -58,6 +65,16 @@ class CreateExperimentRequest(BaseModel):
     inputs: list[ExperimentInput] = Field(..., max_length=20)
     aoi_version_id: UUID | None = None
     parent_experiment_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def known_operation(self) -> CreateExperimentRequest:
+        allowed = _OPERATIONS.get((self.operation_name, self.operation_version))
+        if allowed is None:
+            raise ValueError(f"unknown operation; supported: {sorted(f'{n} {v}' for n, v in _OPERATIONS)}")
+        for key, value in self.parameters.items():
+            if key not in allowed or value not in allowed[key]:
+                raise ValueError(f"parameter {key!r} is not accepted with that value for this operation")
+        return self
 
     @field_validator("inputs")
     @classmethod
@@ -227,7 +244,8 @@ async def queue_job(
 
     # Quotas are per actor and global, never per investigation (investigations are free to
     # create). The advisory lock serialises one actor's concurrent requests for the count.
-    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('bso-jobs:' || :a))"), {"a": str(actor.id)})
+    # One global lock: the total cap is checked and the job inserted as one step across actors.
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('bso-jobs'))"))
 
     # Idempotency is per experiment: a key never reveals another experiment's jobs.
     existing = await db.execute(
@@ -254,7 +272,8 @@ async def queue_job(
     active = (await db.execute(text("""
         SELECT count(*) FILTER (WHERE requested_by_actor_id = CAST(:a AS uuid)) AS mine, count(*) AS total
         FROM bso.processing_job WHERE status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT', 'CANCEL_REQUESTED')
-    """), {"a": str(actor.id)})).one()
+          AND created_at > now() - make_interval(hours => CAST(:w AS int))
+    """), {"a": str(actor.id), "w": settings.job_quota_window_hours})).one()
     if active.mine >= settings.max_active_jobs_per_actor:
         raise HTTPException(status_code=429, detail="Too many active jobs for this account",
                             headers={"Retry-After": "60"})

@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     max_upstream_concurrency: int = 4
     max_active_jobs_per_actor: int = 5
     max_active_jobs_total: int = 50
+    # shortcut: until the M02-S5 worker moves jobs on, only jobs queued within this window count
+    # towards quotas, so never-run jobs cannot lock an account (or everyone) out for good.
+    job_quota_window_hours: int = 24
+    provider_deadline_seconds: float = 45.0  # whole provider call, all requests and retries
     max_job_pixels: float = 300_000_000.0  # budget at a nominal 10 m grid; not an effective resolution
 
     @property

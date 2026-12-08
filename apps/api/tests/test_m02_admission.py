@@ -246,6 +246,7 @@ async def test_pixel_budget_unknown_footprint_is_a_full_scene(monkeypatch: pytes
 async def test_job_quota_per_actor_and_total(monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_m01_access import _login
     monkeypatch.setattr(settings, "max_active_jobs_per_actor", 2)
+    monkeypatch.setattr(settings, "max_active_jobs_total", 10**6)  # independent of other tests' jobs
     async with client() as c:
         a = await _login(c, f"q-{id(c)}")
         inv, ver = await _investigation_with_version(a, SMALL_FOOTPRINT)
@@ -289,3 +290,78 @@ async def test_lists_are_paged_with_stable_order() -> None:
         assert set(sum(pages, [])) == made and len(sum(pages, [])) == 5  # disjoint and complete
         for bad in ("limit=0", "limit=501", "offset=-1", "offset=100001"):
             assert (await a.get(f"{url}?{bad}")).status_code == 422, bad
+
+
+# --- S3 review fixes ---------------------------------------------------------------------------
+
+def test_opposite_windings_cannot_cancel_area() -> None:
+    ccw = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]
+    cw = [[[20, 0], [20, 10], [30, 10], [30, 0], [20, 0]]]
+    with pytest.raises(ValueError, match="area"):
+        admission.validate_aoi({"type": "MultiPolygon", "coordinates": [ccw, cw]}, polygonal=True)
+
+
+def test_every_ordinate_must_be_finite() -> None:
+    with pytest.raises(ValueError, match="finite"):
+        admission.validate_aoi({"type": "Point", "coordinates": [1, 1, float("inf")]})
+
+
+def test_ipv6_peers_share_a_bucket_per_64() -> None:
+    from starlette.requests import Request
+    key = lambda host: admission.client_key(Request({"type": "http", "headers": [], "client": (host, 1)}), None)  # noqa: E731
+    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff::9") != key("2001:db8:1:3::1")
+    assert key("192.0.2.1") == "peer:192.0.2.1"
+
+
+async def test_provider_deadline_answers_but_keeps_the_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A provider that never answers: the caller gets 504 at the deadline, and the slot stays held
+    until the thread really ends (threads cannot be killed)."""
+    import threading
+    release = threading.Event()
+    monkeypatch.setattr(settings, "provider_deadline_seconds", 0.2)
+    adapter = stac_adapter.StacCatalogueProvider.__new__(stac_adapter.StacCatalogueProvider)
+    with pytest.raises(stac_adapter.ProviderTimeoutError):
+        await adapter._call(lambda: release.wait(10))
+    assert admission._inflight == 1
+    release.set()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5
+    while admission._inflight and loop.time() < deadline:
+        await asyncio.sleep(0.01)
+    assert admission._inflight == 0
+
+
+@pytest.mark.parametrize("change", [
+    {"operation_name": "rm_rf", "operation_version": "1.0.0"},
+    {"operation_version": "9.9.9"},
+    {"parameters": {"cloud_mask_policy": "anything"}},
+    {"parameters": {"shell": "x"}},
+])
+async def test_unknown_operations_and_parameters_are_refused(change: dict) -> None:
+    from tests.test_m01_access import _login
+    async with client() as c:
+        a = await _login(c, f"op-{id(c)}")
+        inv, ver = await _investigation_with_version(a, SMALL_FOOTPRINT)
+        r = await a.post("/api/v1/processing-experiments", {**_experiment(inv, ver), **change})
+        assert r.status_code == 422, r.text
+        assert await _experiment_count(inv) == 0
+
+
+async def test_jobs_outside_the_quota_window_do_not_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy import text
+
+    from tests.auth_helpers import db
+    from tests.test_m01_access import _login
+    monkeypatch.setattr(settings, "max_active_jobs_per_actor", 1)
+    monkeypatch.setattr(settings, "max_active_jobs_total", 10**6)
+    async with client() as c:
+        a = await _login(c, f"win-{id(c)}")
+        inv, ver = await _investigation_with_version(a, SMALL_FOOTPRINT)
+        exp = (await a.post("/api/v1/processing-experiments", _experiment(inv, ver))).json()["experiment_id"]
+        url = f"/api/v1/processing-experiments/{exp}/jobs"
+        assert (await a.c.post(url, headers={**a.h, "Idempotency-Key": "w1"})).status_code == 202
+        assert (await a.c.post(url, headers={**a.h, "Idempotency-Key": "w2"})).status_code == 429
+        async with db() as s:  # the first job was queued two days ago and never ran
+            await s.execute(text("UPDATE bso.processing_job SET created_at = now() - interval '2 days' "
+                                 "WHERE experiment_id = CAST(:e AS uuid)"), {"e": exp})
+        assert (await a.c.post(url, headers={**a.h, "Idempotency-Key": "w2"})).status_code == 202

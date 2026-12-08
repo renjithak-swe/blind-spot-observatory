@@ -19,6 +19,8 @@ Forwarding headers (X-Forwarded-For, Forwarded) are never read; uvicorn runs wit
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import math
 import time
 from collections.abc import AsyncIterator, Callable
@@ -92,8 +94,10 @@ def _positions(node: Any, depth: int, budget: list[int]) -> None:
     if depth == 0:
         if len(node) not in (2, 3) or not all(isinstance(x, int | float) and not isinstance(x, bool) for x in node):
             raise ValueError("a position is 2 or 3 numbers")
+        if not all(math.isfinite(x) for x in node):  # NaN/Infinity in any ordinate, z included
+            raise ValueError("coordinates must be finite numbers")
         lon, lat = node[0], node[1]
-        if not (-180.0 <= lon <= 180.0) or not (-90.0 <= lat <= 90.0):  # also refuses NaN
+        if not (-180.0 <= lon <= 180.0) or not (-90.0 <= lat <= 90.0):
             raise ValueError("coordinates must be WGS84 longitude/latitude within range")
         budget[0] -= 1
         if budget[0] < 0:
@@ -128,7 +132,12 @@ def validate_aoi(geojson: Any, *, polygonal: bool = False) -> dict[str, Any]:
         raise ValueError(f"aoi is not a valid GeoJSON geometry: {exc}") from exc
     if geom.is_empty or not geom.is_valid:
         raise ValueError("aoi geometry is empty or invalid (for example self-intersecting)")
-    area_km2 = abs(_GEOD.geometry_area_perimeter(geom)[0]) / 1e6
+    # Per part, normalised orientation: a signed sum lets opposite windings cancel to 0 km².
+    from shapely.geometry.polygon import orient
+
+    parts = getattr(geom, "geoms", [geom])
+    area_km2 = sum(abs(_GEOD.geometry_area_perimeter(orient(p) if p.geom_type == "Polygon" else p)[0])
+                   for p in parts) / 1e6
     if not math.isfinite(area_km2) or area_km2 > settings.max_aoi_km2:
         raise ValueError(f"aoi area {area_km2:,.0f} km² exceeds the {settings.max_aoi_km2:,.0f} km² limit")
     return geojson
@@ -202,6 +211,12 @@ def client_key(request: Request, actor_id: Any | None) -> str:
     if actor_id is not None:
         return f"actor:{actor_id}"
     peer = request.client.host if request.client else "unknown"
+    try:  # one IPv6 subscriber holds a whole /64: rotating within it must not reset the bucket
+        ip = ipaddress.ip_address(peer)
+        if ip.version == 6 and ip.ipv4_mapped is None:
+            peer = str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    except ValueError:
+        pass
     return f"peer:{peer}"
 
 
@@ -227,6 +242,21 @@ def peer_rate_limit(name: str, limit: Callable[[], Limit]) -> Any:
                                 headers={"Retry-After": str(math.ceil(wait))})
 
     return Depends(dependency)
+
+
+def hold_until_done(task: asyncio.Future[Any]) -> None:
+    """Keep a slot for a provider thread its caller stopped waiting for (deadline, disconnect):
+    a thread cannot be killed, so the slot frees only when the thread really ends."""
+    global _inflight
+    _inflight += 1
+
+    def release(t: asyncio.Future[Any]) -> None:
+        global _inflight
+        _inflight -= 1
+        if not t.cancelled():
+            t.exception()  # retrieved: the caller already answered
+
+    task.add_done_callback(release)
 
 
 @asynccontextmanager
@@ -262,7 +292,7 @@ async def estimate_job_pixels(db: Any, version_ids: list[Any], aoi_id: Any | Non
 
     rows = (await db.execute(text("""
         SELECT ST_Area(a.footprint::geography) AS footprint_m2,
-               (SELECT ST_Area(ST_Intersection(a.footprint, aoi.geometry)::geography)
+               (SELECT ST_Area(ST_Intersection(ST_MakeValid(a.footprint), ST_MakeValid(aoi.geometry))::geography)
                   FROM bso.area_of_interest aoi WHERE aoi.id = CAST(:aoi AS uuid)) AS clipped_m2
         FROM unnest(CAST(:ids AS uuid[])) AS v(id)
         JOIN bso.evidence_version ev ON ev.id = v.id

@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 import pystac
 import pystac_client
 from pystac_client.conformance import ConformanceClasses
 from pystac_client.exceptions import APIError
+from pystac_client.stac_api_io import StacApiIO
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from requests.exceptions import ReadTimeout
 
@@ -33,6 +35,8 @@ from bso.modules.catalogue.providers import ProviderConfig
 
 log = logging.getLogger(__name__)
 
+
+T = TypeVar("T")
 
 class ProviderError(Exception):
     """Upstream provider returned an error or unexpected response."""
@@ -150,10 +154,26 @@ class StacCatalogueProvider:
         return self._id
 
     def _open_client(self) -> pystac_client.Client:
-        return pystac_client.Client.open(
-            self._config.endpoint,
-            timeout=self._config.timeout_seconds,
-        )
+        # One retry at most (pystac-client defaults to 5 per request), per-request timeout.
+        io = StacApiIO(timeout=self._config.timeout_seconds, max_retries=1)
+        return pystac_client.Client.open(self._config.endpoint, stac_io=io)
+
+    async def _call(self, fn: Callable[[], T]) -> T:
+        """Run a blocking provider call under one overall deadline (M02-S3). The thread cannot be
+        stopped, so if we stop waiting, admission keeps its slot until the thread really ends."""
+        from bso import admission
+        from bso.config import settings
+
+        task = asyncio.ensure_future(asyncio.to_thread(fn))
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), settings.provider_deadline_seconds)
+        except TimeoutError as exc:
+            admission.hold_until_done(task)
+            raise ProviderTimeoutError(
+                f"provider did not answer within {settings.provider_deadline_seconds:g} s") from exc
+        except asyncio.CancelledError:
+            admission.hold_until_done(task)
+            raise
 
     def _wrap_error(self, exc: Exception) -> ProviderError:
         """Map pystac_client / requests exceptions to ProviderError hierarchy."""
@@ -220,7 +240,7 @@ class StacCatalogueProvider:
             except (ReadTimeout, APIError, RequestsConnectionError) as exc:
                 raise self._wrap_error(exc) from exc
 
-        items_raw, total_matched = await asyncio.to_thread(_run)
+        items_raw, total_matched = await self._call(_run)
 
         candidates = [
             _normalize_item(it, self._id, criteria.collection_key, collection_cfg.id, aoi)
@@ -257,7 +277,7 @@ class StacCatalogueProvider:
             except (ReadTimeout, APIError, RequestsConnectionError) as exc:
                 raise self._wrap_error(exc) from exc
 
-        item_dict = await asyncio.to_thread(_run)
+        item_dict = await self._call(_run)
         if item_dict is None:
             raise ProviderError(
                 f"Item {item_id!r} not found in collection {collection_cfg.id!r} on {self._config.endpoint}"
