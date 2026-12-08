@@ -362,7 +362,8 @@ export function DiscoveryPanel({ investigationId, aoiGeojson }: { investigationI
             {results.total_matched != null && results.total_matched !== results.total_returned && (
               <span> (of {results.total_matched} matched)</span>
             )}
-            {results.truncated && <span style={{ color: "var(--color-situated)" }}> · truncated</span>}
+            {results.truncated && <span style={{ color: "var(--color-situated)" }}> · truncated: more scenes exist than were returned; narrow the dates or area</span>}
+            {results.cloud_filter === "local" && <span> · cloud filter applied here to reported values (the provider did not apply it); scenes with unreported cloud cover are kept</span>}
             <span style={{ marginLeft: 8, fontFamily: "var(--font-mono)", fontSize: 11 }}>{results.provider_endpoint}</span>
           </div>
 

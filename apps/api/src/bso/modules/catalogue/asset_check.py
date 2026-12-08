@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urljoin, urlparse, urlunparse
 
 import httpx
@@ -42,7 +42,7 @@ async def check_asset_access(
 
     Non-http/https hrefs (e.g. s3://) return NOT_HTTP_SCHEME without an error.
     """
-    checked_at = datetime.now(tz=timezone.utc).isoformat()
+    checked_at = datetime.now(tz=UTC).isoformat()
 
     base = AssetAccessResult(
         provider_id=provider_id,

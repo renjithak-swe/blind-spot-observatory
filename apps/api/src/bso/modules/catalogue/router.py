@@ -41,7 +41,7 @@ class DatetimeRange(BaseModel):
     end: str = Field(..., description="ISO 8601 end datetime (inclusive)")
 
     @model_validator(mode="after")
-    def admissible_range(self) -> "DatetimeRange":
+    def admissible_range(self) -> DatetimeRange:
         admission.validate_dates(self.start, self.end)  # naive values read as UTC (was a 500)
         return self
 
@@ -105,8 +105,13 @@ class DiscoverySearchResponse(BaseModel):
     collection: str
     items: list[CandidateOut]
     total_returned: int
-    total_matched: int | None      # provider-reported total; null if unsupported
+    total_matched: int | None      # provider-reported total; null if unsupported or not comparable
     truncated: bool                # True when results were capped below total_matched
+    # T02: one machine outcome per answer. Failures are HTTP errors with their own `error` code
+    # (provider_not_configured, provider_disabled, collection_not_supported, provider_timeout,
+    # provider_error); a 200 is complete, truncated or no_matches. No other provider is ever tried.
+    outcome: str
+    cloud_filter: str              # not_requested | provider | local (see SearchPage)
 
 
 # ---------------------------------------------------------------------------
@@ -174,15 +179,20 @@ async def discovery_search(
     trace_id = str(uuid.uuid4())
     log.info("discovery_search trace=%s provider=%s collection=%s", trace_id, body.provider, body.collection)
 
+    if body.provider not in providers.providers:
+        raise HTTPException(status_code=422, detail={
+            "error": "provider_not_configured", "message": f"Unknown provider {body.provider!r}",
+            "available": sorted(providers.providers)})
     try:
         provider_cfg = providers.get(body.provider)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail={"error": "provider_disabled", "message": str(exc)}) from exc
 
     try:
         provider_cfg.collection(body.collection)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail={
+            "error": "collection_not_supported", "message": str(exc)}) from exc
 
     adapter = StacCatalogueProvider(body.provider, provider_cfg)
 
@@ -223,4 +233,6 @@ async def discovery_search(
         total_returned=len(page.items),
         total_matched=page.total_matched,
         truncated=page.truncated,
+        outcome="no_matches" if not page.items and not page.truncated else "truncated" if page.truncated else "complete",
+        cloud_filter=page.cloud_filter,
     )

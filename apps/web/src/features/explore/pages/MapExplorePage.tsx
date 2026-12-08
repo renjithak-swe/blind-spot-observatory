@@ -212,7 +212,7 @@ export function MapExplorePage() {
   const discovery = useQuery<DiscoverySearchResponse, Error>({
     queryKey: ["explore-discovery", bbox],
     queryFn: ({ signal }) => discoveryApi.search({
-      provider: "copernicus", collection: "sentinel2_l2a",
+      provider: "earth_search", collection: "sentinel2_l2a_collection1",  // primary public source, no credentials (M04)
       aoi: bboxToPolygon(bbox!),
       datetime: { start: windowStartIso, end: windowEndIso },
       maxItems: 50,

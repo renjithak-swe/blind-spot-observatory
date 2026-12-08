@@ -142,6 +142,9 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / M03-S2 commit | real-stack journey (`.claude/skills/run-bso/handoff_journey.mjs`: map click -> studio -> save as guest -> reload -> dev sign-in -> restore) | 0 | `/handoff` URL without query; cookie HttpOnly, Lax; draft read back after reload; restored to studio; no request URL carried geometry or a geocoder | — |
 | 2026-12-08 / M03-S3 commit | `npm run typecheck` ; `npm run build` ; `npx playwright test` | 0 ; 0 ; 0 | 26 e2e (new: keyboard-only place -> area flow; accessible names on /map, /handoff, studio) | — |
 | 2026-12-08 / M03-S3 commit | real-stack refine check (map click -> "Use an analysis-sized area") | 0 | server: 226.3 km² discovery only -> 22.4 km² small enough for NDVI | — |
+| 2026-12-09 / M04-S1 commit | `make test` ; `make ratchet` ; `npx playwright test` ; `npm run build` | 0 ; 0 ; 0 ; 0 | 422 API (8 new discovery tests on live-trace items) + 62 worker; ratchet lowered to ruff 42; 27 e2e | — |
+| 2026-12-09 | live STAC trace: Earth Search + configured Copernicus endpoint, T43PGQ, 2026-11-15..30 | — | 4 items each, same platform / grid:code / datatake id; item ids and datetimes differ (18 min); fixtures `live_20261209_*` | — |
+| 2026-12-09 / M04-S1 commit | real discovery via dev API, ≤30% cloud, Jun–Nov 2026 | — | before: 6 returned, truncated, total unknown, filter local; after (query extension): 6 of 6, complete, provider-filtered | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 

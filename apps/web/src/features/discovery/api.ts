@@ -30,6 +30,8 @@ export interface DiscoverySearchResponse {
   total_returned: number;
   total_matched: number | null;
   truncated: boolean;
+  outcome: "complete" | "truncated" | "no_matches";
+  cloud_filter: "not_requested" | "provider" | "local";
 }
 
 export interface DiscoverySearchRequest {

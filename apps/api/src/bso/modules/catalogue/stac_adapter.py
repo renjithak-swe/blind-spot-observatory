@@ -10,8 +10,9 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, TypeVar
+from urllib.parse import urlparse
 
 import pystac
 import pystac_client
@@ -37,6 +38,23 @@ log = logging.getLogger(__name__)
 
 
 T = TypeVar("T")
+
+class _EndpointHostIO(StacApiIO):
+    """Every provider request, including `next` links the provider supplies, must stay on the
+    configured endpoint's host (M04-S1). pystac-client follows links with its own HTTP stack, so
+    the check sits here rather than in the pinned SSRF client."""
+
+    def __init__(self, host: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._host = host
+
+    def request(self, href: str, method: str | None = None, headers: dict[str, str] | None = None,
+                parameters: dict[str, Any] | None = None) -> str:
+        parsed = urlparse(href)
+        if parsed.scheme != "https" or parsed.hostname != self._host:
+            raise ProviderError(f"provider link left the configured endpoint host: {parsed.hostname!r}")
+        return super().request(href, method=method, headers=headers, parameters=parameters)
+
 
 class ProviderError(Exception):
     """Upstream provider returned an error or unexpected response."""
@@ -155,7 +173,8 @@ class StacCatalogueProvider:
 
     def _open_client(self) -> pystac_client.Client:
         # One retry at most (pystac-client defaults to 5 per request), per-request timeout.
-        io = StacApiIO(timeout=self._config.timeout_seconds, max_retries=1)
+        io = _EndpointHostIO(urlparse(self._config.endpoint).hostname or "",
+                             timeout=self._config.timeout_seconds, max_retries=1)
         return pystac_client.Client.open(self._config.endpoint, stac_io=io)
 
     async def _call(self, fn: Callable[[], T]) -> T:
@@ -193,61 +212,76 @@ class StacCatalogueProvider:
         aoi = criteria.aoi
         dt_range = f"{criteria.datetime_start}/{criteria.datetime_end}"
 
-        def _run() -> tuple[list[dict[str, Any]], int | None]:
+        def _run() -> tuple[list[dict[str, Any]], int | None, str]:
             try:
                 client = self._open_client()
                 kwargs: dict[str, Any] = {
                     "collections": [collection_cfg.id],
                     "intersects": aoi,
                     "datetime": dt_range,
+                    "limit": min(limit, 100),  # page size; pages are followed up to max_items
                     "max_items": limit,
                 }
-                # Pass cloud-cover filter only when provider supports CQL2
+                cloud_filter = "not_requested"
                 if criteria.cloud_cover_max is not None:
+                    cloud_filter = "local"
                     if client.conforms_to(ConformanceClasses.FILTER):
                         kwargs["filter"] = {
                             "op": "lte",
                             "args": [{"property": "eo:cloud_cover"}, criteria.cloud_cover_max],
                         }
                         kwargs["filter_lang"] = "cql2-json"
-                    else:
-                        log.info(
-                            "Provider %s does not support CQL2 filter; cloud_cover_max ignored",
-                            self._id,
-                        )
+                        cloud_filter = "provider"
+                    elif client.conforms_to(ConformanceClasses.QUERY):  # e.g. Earth Search (live, 2026-12-09)
+                        kwargs["query"] = {"eo:cloud_cover": {"lte": criteria.cloud_cover_max}}
+                        cloud_filter = "provider"
 
                 def _do_search(kw: dict[str, Any]) -> tuple[list[dict[str, Any]], int | None]:
-                    s = client.search(**kw)
-                    pg = next(s.pages_as_dicts(), None)
-                    return (list(pg.get("features", [])) if pg else [], s.matched())
+                    # The total comes from the first page (numberMatched or context.matched);
+                    # ItemSearch.matched() would cost another upstream request.
+                    items: list[dict[str, Any]] = []
+                    total: int | None = None
+                    for i, pg in enumerate(client.search(**kw).pages_as_dicts()):
+                        if i == 0:
+                            total = pg.get("numberMatched", (pg.get("context") or {}).get("matched"))
+                        items.extend(pg.get("features", []))
+                        if len(items) >= limit:
+                            break
+                    return items[:limit], total
 
                 try:
                     items, total = _do_search(kwargs)
-                except Exception as exc:
-                    # Some providers claim CQL2 conformance but reject the filter at query time
-                    # (e.g. Elasticsearch Q() error). Retry without filter — it's optional.
-                    if "filter" in kwargs:
-                        log.warning(
-                            "Provider %s rejected filter, retrying without it: %s",
-                            self._id, exc,
-                        )
-                        kwargs.pop("filter", None)
-                        kwargs.pop("filter_lang", None)
-                        items, total = _do_search(kwargs)
-                    else:
+                except APIError as exc:
+                    # Some providers claim CQL2 conformance but reject the filter at query time.
+                    # Only that rejection is retried; timeouts and connection errors are not.
+                    if cloud_filter != "provider":
                         raise
-                return items, total
+                    log.warning("Provider %s rejected the cloud filter; applying it locally: %s", self._id, exc)
+                    for k in ("filter", "filter_lang", "query"):
+                        kwargs.pop(k, None)
+                    cloud_filter = "local"
+                    items, total = _do_search(kwargs)
+                return items, total, cloud_filter
             except (ReadTimeout, APIError, RequestsConnectionError) as exc:
                 raise self._wrap_error(exc) from exc
 
-        items_raw, total_matched = await self._call(_run)
+        items_raw, total_matched, cloud_filter = await self._call(_run)
+
+        raw_count = len(items_raw)
+        if cloud_filter == "local":
+            # The same property the provider would filter on; unreported cloud cover is kept (unknown
+            # is not "clear" but also not "cloudy") and stays marked UNKNOWN on the item.
+            items_raw = [it for it in items_raw
+                         if (it.get("properties") or {}).get("eo:cloud_cover") is None
+                         or it["properties"]["eo:cloud_cover"] <= criteria.cloud_cover_max]
+            total_matched = None  # the provider's total counts unfiltered items: not comparable
 
         candidates = [
             _normalize_item(it, self._id, criteria.collection_key, collection_cfg.id, aoi)
             for it in items_raw
         ]
 
-        truncated = (total_matched is None and len(candidates) >= limit) or (
+        truncated = (total_matched is None and raw_count >= limit) or (
             total_matched is not None and len(candidates) < total_matched
         )
 
@@ -258,6 +292,7 @@ class StacCatalogueProvider:
             items=candidates,
             total_matched=total_matched,
             truncated=truncated,
+            cloud_filter=cloud_filter,
         )
 
     async def inspect(self, collection_key: str, item_id: str) -> CatalogueCandidate:
@@ -298,7 +333,7 @@ class StacCatalogueProvider:
                 provider_item_id=item_id,
                 asset_key=asset_key,
                 availability=AssetAvailability.NOT_FOUND,
-                checked_at=datetime.now(tz=timezone.utc).isoformat(),
+                checked_at=datetime.now(tz=UTC).isoformat(),
             )
 
         return await check_asset_access(

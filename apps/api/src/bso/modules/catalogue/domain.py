@@ -92,8 +92,11 @@ class SearchPage:
     provider_endpoint: str
     stac_collection_id: str
     items: list[CatalogueCandidate]
-    total_matched: int | None    # provider-reported total; None if not supported
+    total_matched: int | None    # provider-reported total; None if unsupported or not comparable
     truncated: bool              # True when items < total_matched (or matched unknown)
+    # How a requested cloud-cover filter was applied (M04-S1, never silent):
+    # not_requested | provider | local (provider lacks or rejected CQL2; applied here to reported values)
+    cloud_filter: str = "not_requested"
 
 
 class CatalogueProvider(Protocol):
