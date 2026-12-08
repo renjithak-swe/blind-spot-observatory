@@ -323,13 +323,13 @@ export function ComparisonStudioPage() {
 
   const { data: discovery, isLoading: discLoading } = useQuery({
     queryKey: ["studio-discovery", w, s, e, n],
-    queryFn: () => discoveryApi.search({
+    queryFn: ({ signal }) => discoveryApi.search({  // keyed by area: superseded requests abort (T30)
       provider: "copernicus",
       collection: "sentinel2_l2a",
       aoi: bboxToPolygon(w, s, e, n),
       datetime: { start: windowStart.toISOString(), end: windowEnd.toISOString() },
       maxItems: 20,
-    }),
+    }, signal),
     enabled: selection !== null,
   });
 

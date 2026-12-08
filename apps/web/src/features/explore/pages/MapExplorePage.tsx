@@ -15,6 +15,14 @@ type NominatimResult = PlaceResult;
 const BBOX_HALF = 0.07;
 
 // --- Utils ---
+/** A square of about 90% of `maxKm2` centred on `b`. Only a proposal: the server checks it again. */
+function analysisSquare(b: Bbox, maxKm2: number): Bbox {
+  const lat = (b.s + b.n) / 2, lon = (b.w + b.e) / 2;
+  const halfKm = Math.sqrt(maxKm2 * 0.9) / 2;
+  const dLat = halfKm / 111.32, dLon = halfKm / (111.32 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01));
+  return { w: lon - dLon, s: lat - dLat, e: lon + dLon, n: lat + dLat };
+}
+
 function bboxToPolygon(b: Bbox) {
   return { type: "Polygon" as const, coordinates: [[[b.w, b.s], [b.e, b.s], [b.e, b.n], [b.w, b.n], [b.w, b.s]]] };
 }
@@ -609,6 +617,15 @@ export function MapExplorePage() {
                   {ndviCheck.eligible
                     ? "small enough for NDVI analysis"
                     : `discovery only: NDVI analysis needs an area of at most ${ndviCheck.max_km2} km²`}
+                  {!ndviCheck.eligible && bbox && (
+                    <button
+                      type="button"
+                      onClick={() => selectBbox(analysisSquare(bbox, ndviCheck.max_km2), placeLabel || "Selected area", placeRegion)}
+                      style={{ display: "block", marginTop: 6, padding: "5px 10px", fontSize: 11, fontWeight: 600, borderRadius: 6, border: "1px solid #C8D8C8", background: "#FFFDF8", color: "#1A3A2C", cursor: "pointer", fontFamily: "inherit" }}
+                    >
+                      Use an analysis-sized area at the centre
+                    </button>
+                  )}
                 </div>
               )}
             </div>

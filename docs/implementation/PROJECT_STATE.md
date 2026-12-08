@@ -140,6 +140,8 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / M03-S2 commit | `make test` ; `make ratchet` ; `npm run typecheck` ; `npm run build` ; `npx playwright test` | 0 ; 0 ; 0 ; 0 ; 0 | 414 API (11 new handoff tests: dev seam, OIDC bind/cancel/abandon, CAS, expiry, wrong account, sign-out, cross-site) + 62 worker; 23 e2e | — |
 | 2026-12-08 / M03-S2 commit | mutation: any sign-in binds the draft | 1 (expected) | `test_another_persons_ordinary_sign_in_discards_the_draft` fails | — |
 | 2026-12-08 / M03-S2 commit | real-stack journey (`.claude/skills/run-bso/handoff_journey.mjs`: map click -> studio -> save as guest -> reload -> dev sign-in -> restore) | 0 | `/handoff` URL without query; cookie HttpOnly, Lax; draft read back after reload; restored to studio; no request URL carried geometry or a geocoder | — |
+| 2026-12-08 / M03-S3 commit | `npm run typecheck` ; `npm run build` ; `npx playwright test` | 0 ; 0 ; 0 | 26 e2e (new: keyboard-only place -> area flow; accessible names on /map, /handoff, studio) | — |
+| 2026-12-08 / M03-S3 commit | real-stack refine check (map click -> "Use an analysis-sized area") | 0 | server: 226.3 km² discovery only -> 22.4 km² small enough for NDVI | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 

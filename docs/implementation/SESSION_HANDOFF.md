@@ -32,7 +32,7 @@ Rest of M03:
 
 ## Exact next action
 1. Rest of M03 (accessibility T24, coordinate/bbox entry through `/aoi/validate`).
-3. Then M04 per the batch approval (COG window reads need the SSRF controls in D-F-12 first).
+2. Then M04 per the batch approval (COG window reads need the SSRF controls in D-F-12 first).
 
 ## Dev stack
 - `docker compose -p infra -f infra/docker-compose.yml -f <scratch>/dev-noport.yml up -d`

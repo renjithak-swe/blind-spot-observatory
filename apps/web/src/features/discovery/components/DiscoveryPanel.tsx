@@ -11,6 +11,7 @@ import {
 import { evidenceApi } from "../../evidence/api";
 import { Spinner } from "../../../shared/components/Spinner";
 import { itemThumbnailUrl } from "../thumbnailPolicy";
+import { validateAoi, type AoiCheck } from "../../../shared/api/aoi";
 
 const FALLBACK_BBOX = { w: 77.60, s: 12.88, e: 77.70, n: 12.95 };
 
@@ -174,8 +175,15 @@ export function DiscoveryPanel({ investigationId, aoiGeojson }: { investigationI
     setCollection(Object.keys(providerMap[p]?.collections ?? {})[0] ?? "");
   }
 
+  // Typed bbox -> the server's canonical check first (M03-S1): area and per-method eligibility come
+  // from /aoi/validate; the client mirrors no rule.
+  const [aoiCheck, setAoiCheck] = useState<AoiCheck | null>(null);
   const mutation = useMutation({
-    mutationFn: (req: DiscoverySearchRequest) => discoveryApi.search(req),
+    mutationFn: async (req: DiscoverySearchRequest) => {
+      setAoiCheck(null);
+      setAoiCheck(await validateAoi(req.aoi as unknown as GeoJSON.Polygon));
+      return discoveryApi.search(req);
+    },
   });
 
   function handleSearch(e: React.FormEvent) {
@@ -303,6 +311,14 @@ export function DiscoveryPanel({ investigationId, aoiGeojson }: { investigationI
               </label>
             ))}
           </div>
+          {aoiCheck && (
+            <p data-testid="aoi-check" style={{ margin: "8px 0 0", fontSize: 12, color: "var(--text-secondary)" }}>
+              {aoiCheck.area_km2.toLocaleString(undefined, { maximumFractionDigits: 1 })} km²
+              {Object.entries(aoiCheck.analysis).map(([op, el]) => (
+                <span key={op}> · {op}: {el.eligible ? "small enough for analysis" : `discovery only (analysis needs at most ${el.max_km2} km²)`}</span>
+              ))}
+            </p>
+          )}
         </fieldset>
 
         <div>
