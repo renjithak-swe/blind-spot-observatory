@@ -2,19 +2,26 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `1168cf1` (M02-S5 engine + S4 review fixes)
+**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `61adabb` + the docs commit that closes the batch
 
 ## Active task
-Owner batch (D-S1A-4): M02-S3 ✅ → M02-S4 ✅ (`b1b9450`, `177d3cc`, review fixed in `1168cf1`) → **M02-S5 (`1168cf1`; independent review running)** → `M01_M02_FOUNDATION_REPORT.md` (drafted, uncommitted; placeholders S5_REVIEW and FINAL_CI). Do not start M03+.
+Owner batch D-S1A-4 has **finished**. All slices are done through M02-S5, and the report is `M01_M02_FOUNDATION_REPORT.md`. M01 and M02 are **not complete**; the remaining items are in report §3–§4 and need owner decisions. M03 is not started (batch scope boundary).
 
 ## Last verified result
-At `1168cf1`: `make test` 318 API + 58 worker passed (exit 0); `make ratchet` 0 (ruff 45 / mypy 55); `make compose-check` 0. A real tile rendered through the shipped tiler config in a disposable project.
+`make ci-local` at `61adabb`: clean clone, exit 0, 0 failed steps (318 API + 61 worker, e2e 18, worker image check).
 
 ## Exact next action
-1. Process the S5 review findings. Fix them with commits gated on exit codes, never on a pipe.
-2. Fill §12 S5_REVIEW in the report.
-3. Run `make ci-local` (Node 24.23.0) at the final HEAD, put the result in §14 FINAL_CI, and commit the report plus memory.
-4. Stop: M03 is not started. The recommended first slice is in report §19.
+Wait for the owner. Open owner decisions:
+- OIDC provider;
+- backups and signing;
+- push, then remote CI and actionlint;
+- read-only MinIO user for the tiler;
+- image scanner;
+- Copernicus credentials;
+- ADR approvals (Q-13);
+- epistemic class of derived products.
+
+If approved, the next work is M03-S1 (report §19).
 
 ## Blockers / owner items
 - Remote GitHub Actions and actionlint: pending owner push (D-S1-11). Do not claim remote CI.
