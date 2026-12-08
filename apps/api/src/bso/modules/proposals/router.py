@@ -20,7 +20,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso.auth import ContributorDep, StewardDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep, StewardDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -87,13 +88,8 @@ class UpdateProposalStatusRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.post("/api/v1/proposals", status_code=201)
-async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: ContributorDep) -> dict[str, Any]:
-    inv = (await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(body.investigation_id)},
-    )).fetchone()
-    if inv is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: ActorDep) -> dict[str, Any]:
+    await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     # Validate optional FK references
     if body.originating_limitation_id:
@@ -165,14 +161,9 @@ async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: Contrib
 @router.get("/api/v1/investigations/{investigation_id}/proposals")
 async def list_proposals(
     investigation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[ProposalSummary]:
-    inv = (await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(investigation_id)},
-    )).fetchone()
-    if inv is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, investigation_id, "read")
 
     rows = (await db.execute(
         text("""

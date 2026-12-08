@@ -26,7 +26,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -169,14 +170,9 @@ class LinkClaimToDisagreementRequest(BaseModel):
 async def create_comparison_assessment(
     body: CreateComparisonAssessmentRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
-    inv = await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(body.investigation_id)},
-    )
-    if inv.fetchone() is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     for inp in body.inputs:
         ev = await db.execute(
@@ -245,7 +241,8 @@ async def create_comparison_assessment(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/comparison-assessments/{assessment_id}", response_model=ComparisonAssessmentDetail)
-async def get_comparison_assessment(assessment_id: UUID, db: DbDep) -> ComparisonAssessmentDetail:
+async def get_comparison_assessment(assessment_id: UUID, db: DbDep, actor: OptionalActorDep) -> ComparisonAssessmentDetail:
+    await policy.require_child(db, actor, "comparison_assessment", assessment_id, "read")
     result = await db.execute(
         text("""
             SELECT id, investigation_id, purpose, suitability::text,
@@ -306,14 +303,9 @@ async def get_comparison_assessment(assessment_id: UUID, db: DbDep) -> Compariso
 @router.get("/api/v1/investigations/{investigation_id}/comparison-assessments")
 async def list_comparison_assessments(
     investigation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[ComparisonAssessmentSummary]:
-    inv = await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(investigation_id)},
-    )
-    if inv.fetchone() is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, investigation_id, "read")
 
     rows = await db.execute(
         text("""
@@ -340,8 +332,9 @@ async def create_disagreement(
     assessment_id: UUID,
     body: CreateDisagreementRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
+    await policy.require_child(db, actor, "comparison_assessment", assessment_id, "write")
     ca = await db.execute(
         text("SELECT id FROM bso.comparison_assessment WHERE id = CAST(:id AS uuid)"),
         {"id": str(assessment_id)},
@@ -381,8 +374,9 @@ async def create_disagreement(
 @router.get("/api/v1/comparison-assessments/{assessment_id}/disagreements")
 async def list_disagreements(
     assessment_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[dict[str, Any]]:
+    await policy.require_child(db, actor, "comparison_assessment", assessment_id, "read")
     ca = await db.execute(
         text("SELECT id FROM bso.comparison_assessment WHERE id = CAST(:id AS uuid)"),
         {"id": str(assessment_id)},
@@ -413,7 +407,8 @@ async def list_disagreements(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/disagreements/{disagreement_id}", response_model=DisagreementDetail)
-async def get_disagreement(disagreement_id: UUID, db: DbDep) -> DisagreementDetail:
+async def get_disagreement(disagreement_id: UUID, db: DbDep, actor: OptionalActorDep) -> DisagreementDetail:
+    await policy.require_child(db, actor, "disagreement", disagreement_id, "read")
     result = await db.execute(
         text("""
             SELECT id, comparison_assessment_id, disagreement_type::text, status,
@@ -467,8 +462,12 @@ async def link_claim_to_disagreement(
     disagreement_id: UUID,
     body: LinkClaimToDisagreementRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, str]:
+    inv = await policy.require_child(db, actor, "disagreement", disagreement_id, "write")
+    # The claim must be visible and belong to the same investigation (no cross-investigation links).
+    if await policy.require_child(db, actor, "claim", body.claim_id) != inv:
+        raise HTTPException(status_code=422, detail="claim belongs to another investigation")
     dis = await db.execute(
         text("SELECT id FROM bso.disagreement WHERE id = CAST(:id AS uuid)"),
         {"id": str(disagreement_id)},

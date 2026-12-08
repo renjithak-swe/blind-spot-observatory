@@ -17,11 +17,11 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from bso.auth import ContributorDep, StewardDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep, StewardDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -46,7 +46,10 @@ _STEWARDSHIP_DECISIONS = {"REDACT", "RESTRICT", "DELETE", "DEFER", "REJECT_REQUE
 # ---------------------------------------------------------------------------
 
 class SubmitReviewRequest(BaseModel):
-    reviewer_role: str
+    # The reviewer role is never client-supplied (C2): it comes from the actor's assignment.
+    # extra="forbid" rejects a `reviewer_role` field instead of silently ignoring it.
+    model_config = ConfigDict(extra="forbid")
+
     outcome: str
     rationale: str
 
@@ -126,28 +129,14 @@ class RecordWithdrawalDecisionRequest(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-async def _require_contribution(db: AsyncSession, contribution_id: UUID) -> Any:
-    row = (await db.execute(
-        text("SELECT id FROM bso.contribution WHERE id = CAST(:id AS uuid)"),
-        {"id": str(contribution_id)},
-    )).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Contribution not found")
-    return row
-
-
-# ---------------------------------------------------------------------------
-# POST /api/v1/contributions/{id}/reviews
-# ---------------------------------------------------------------------------
-
 @router.post("/api/v1/contributions/{contribution_id}/reviews", status_code=201)
 async def submit_review(
     contribution_id: UUID,
     body: SubmitReviewRequest,
     db: DbDep,
-    actor: StewardDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
-    await _require_contribution(db, contribution_id)
+    role = await policy.require_review(db, actor, contribution_id)
 
     row = (await db.execute(
         text("""
@@ -157,7 +146,7 @@ async def submit_review(
         """),
         {
             "cid": str(contribution_id),
-            "role": body.reviewer_role,
+            "role": role,
             "outcome": body.outcome,
             "rationale": body.rationale,
             "actor": str(actor.id),
@@ -193,8 +182,9 @@ async def submit_review(
 async def list_reviews(
     contribution_id: UUID,
     db: DbDep,
+    actor: OptionalActorDep,
 ) -> list[ReviewSummary]:
-    await _require_contribution(db, contribution_id)
+    await policy.require_contribution(db, actor, contribution_id)
 
     rows = (await db.execute(
         text("""
@@ -227,9 +217,10 @@ async def update_contribution_status(
     contribution_id: UUID,
     body: UpdateContributionStatusRequest,
     db: DbDep,
-    _: StewardDep,
+    actor: StewardDep,
 ) -> dict[str, str]:
-    await _require_contribution(db, contribution_id)
+    await policy.require_steward(db, actor)
+    await policy.require_contribution(db, actor, contribution_id, lock=True)
 
     await db.execute(
         text("""
@@ -251,9 +242,10 @@ async def request_withdrawal(
     contribution_id: UUID,
     body: RequestWithdrawalRequest,
     db: DbDep,
-    actor: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
-    await _require_contribution(db, contribution_id)
+    # Only the contributor may ask to withdraw their contribution (H2).
+    await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
 
     # Prevent duplicate open requests
     existing = (await db.execute(
@@ -299,7 +291,7 @@ async def request_withdrawal(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/withdrawals/{withdrawal_id}", response_model=WithdrawalDetail)
-async def get_withdrawal(withdrawal_id: UUID, db: DbDep) -> WithdrawalDetail:
+async def get_withdrawal(withdrawal_id: UUID, db: DbDep, actor: OptionalActorDep) -> WithdrawalDetail:
     row = (await db.execute(
         text("""
             SELECT id, contribution_id, requested_at::text, reason_category,
@@ -310,7 +302,9 @@ async def get_withdrawal(withdrawal_id: UUID, db: DbDep) -> WithdrawalDetail:
         {"id": str(withdrawal_id)},
     )).fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="Withdrawal request not found")
+        raise policy.not_found()
+    # Visible only to whoever may see the contribution (its owner, a steward): 404 otherwise.
+    await policy.require_contribution(db, actor, row.contribution_id)
 
     # Count governance dependencies on this contribution
     dep_row = (await db.execute(
@@ -346,12 +340,14 @@ async def record_withdrawal_decision(
     db: DbDep,
     actor: StewardDep,
 ) -> dict[str, Any]:
+    await policy.require_steward(db, actor)
     row = (await db.execute(
-        text("SELECT id, contribution_id FROM bso.withdrawal_request WHERE id = CAST(:id AS uuid)"),
+        text("SELECT id, contribution_id FROM bso.withdrawal_request WHERE id = CAST(:id AS uuid) FOR UPDATE"),
         {"id": str(withdrawal_id)},
     )).fetchone()
     if row is None:
-        raise HTTPException(status_code=404, detail="Withdrawal request not found")
+        raise policy.not_found()
+    await policy.require_contribution(db, actor, row.contribution_id, lock=True)
 
     from datetime import datetime, timezone
     completed_at = datetime.now(timezone.utc) if body.containment_status in {"CONTAINED", "FAILED"} else None

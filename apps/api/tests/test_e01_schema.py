@@ -4,19 +4,19 @@ Requires the disposable test database at head (make test-db-up; BSO_TEST_DATABAS
 Run with: pytest tests/test_e01_schema.py
 """
 
-import pytest
 import asyncpg
+import pytest
+from bso.config import settings as _settings
 from bso_domain.types import (
-    EpistemicCharacter,
-    ReviewStatus,
-    EvidenceKind,
-    IntegrityState,
-    ProcessingJobState,
-    ProcessingAttemptState,
     ComparisonSuitability,
     DisagreementType,
+    EpistemicCharacter,
+    EvidenceKind,
+    IntegrityState,
+    ProcessingAttemptState,
+    ProcessingJobState,
+    ReviewStatus,
 )
-from bso.config import settings as _settings
 
 DSN = _settings.database_url.replace("+asyncpg", "", 1)
 

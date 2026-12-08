@@ -21,7 +21,8 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,10 @@ class CreateContributionRequest(BaseModel):
     epistemic_class: str
     content: dict
     consent: ConsentIn
+    # Consent is required at creation, so a contribution is SUBMITTED by default; submit=false
+    # keeps it a private DRAFT (owner-only). shortcut: no draft -> submitted transition for the
+    # owner yet; M08 (citizen drafts) adds it.
+    submit: bool = True
 
     @field_validator("contribution_type")
     @classmethod
@@ -155,16 +160,6 @@ class EvidenceLinkSummary(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
-async def _require_contribution(db: AsyncSession, contribution_id: UUID) -> Any:
-    row = (await db.execute(
-        text("SELECT id FROM bso.contribution WHERE id = CAST(:id AS uuid)"),
-        {"id": str(contribution_id)},
-    )).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Contribution not found")
-    return row
-
-
 async def _insert_consent(
     db: AsyncSession,
     contribution_id: str,
@@ -220,25 +215,21 @@ async def _insert_consent(
 # ---------------------------------------------------------------------------
 
 @router.post("/api/v1/contributions", status_code=201)
-async def create_contribution(body: CreateContributionRequest, db: DbDep, actor: ContributorDep) -> dict[str, Any]:
-    inv = (await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(body.investigation_id)},
-    )).fetchone()
-    if inv is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+async def create_contribution(body: CreateContributionRequest, db: DbDep, actor: ActorDep) -> dict[str, Any]:
+    await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     import json
     contrib_row = (await db.execute(
         text("""
             INSERT INTO bso.contribution
-                (investigation_id, contribution_type, epistemic_class, content, owner_actor_id)
+                (investigation_id, contribution_type, epistemic_class, content, owner_actor_id, status)
             VALUES (
                 CAST(:inv_id AS uuid),
                 :ctype,
                 CAST(:epi AS bso.epistemic_class),
                 CAST(:content AS jsonb),
-                CAST(:owner AS uuid)
+                CAST(:owner AS uuid),
+                :status
             )
             RETURNING id::text, created_at::text
         """),
@@ -248,6 +239,7 @@ async def create_contribution(body: CreateContributionRequest, db: DbDep, actor:
             "epi": body.epistemic_class,
             "content": json.dumps(body.content),
             "owner": str(actor.id),
+            "status": "SUBMITTED" if body.submit else "DRAFT",
         },
     )).fetchone()
 
@@ -267,28 +259,24 @@ async def create_contribution(body: CreateContributionRequest, db: DbDep, actor:
 @router.get("/api/v1/investigations/{investigation_id}/contributions")
 async def list_contributions(
     investigation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[ContributionSummary]:
-    inv = (await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(investigation_id)},
-    )).fetchone()
-    if inv is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, investigation_id, "read")
 
     import json as _json
 
     rows = (await db.execute(
-        text("""
-            SELECT id, investigation_id, contribution_type,
-                   epistemic_class::text, review_state::text, status,
-                   content, created_at::text
-            FROM bso.contribution
-            WHERE investigation_id = CAST(:inv_id AS uuid)
-              AND status != 'WITHDRAWN'
-            ORDER BY created_at
+        text(f"""
+            SELECT c.id, c.investigation_id, c.contribution_type,
+                   c.epistemic_class::text, c.review_state::text, c.status,
+                   c.content, c.created_at::text
+            FROM bso.contribution c
+            WHERE c.investigation_id = CAST(:inv_id AS uuid)
+              AND c.status != 'WITHDRAWN'
+              AND {policy.contribution_visible("c")}
+            ORDER BY c.created_at
         """),
-        {"inv_id": str(investigation_id)},
+        {"inv_id": str(investigation_id), **policy.params(actor)},
     )).fetchall()
 
     return [
@@ -311,8 +299,10 @@ async def list_contributions(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/contributions/{contribution_id}", response_model=ContributionDetail)
-async def get_contribution(contribution_id: UUID, db: DbDep) -> ContributionDetail:
+async def get_contribution(contribution_id: UUID, db: DbDep, actor: OptionalActorDep) -> ContributionDetail:
     import json as _json
+
+    await policy.require_contribution(db, actor, contribution_id)
 
     row = (await db.execute(
         text("""
@@ -385,9 +375,10 @@ async def add_consent_version(
     contribution_id: UUID,
     body: AddConsentRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
-    await _require_contribution(db, contribution_id)
+    # Consent belongs to the contributor: only the owner adds a version (H2).
+    await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
 
     # Find next version number
     max_ver_row = (await db.execute(
@@ -425,9 +416,9 @@ async def link_evidence(
     contribution_id: UUID,
     body: LinkEvidenceRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, str]:
-    await _require_contribution(db, contribution_id)
+    await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
 
     ev = (await db.execute(
         text("SELECT id FROM bso.evidence_version WHERE id = CAST(:id AS uuid)"),
@@ -466,8 +457,9 @@ async def link_evidence(
 async def list_evidence_links(
     contribution_id: UUID,
     db: DbDep,
+    actor: OptionalActorDep,
 ) -> list[EvidenceLinkSummary]:
-    await _require_contribution(db, contribution_id)
+    await policy.require_contribution(db, actor, contribution_id)
 
     rows = (await db.execute(
         text("""

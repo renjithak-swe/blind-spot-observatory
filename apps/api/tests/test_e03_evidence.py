@@ -12,17 +12,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import pytest
-
-from tests.auth_helpers import dev_token
-
-from bso.modules.catalogue.domain import MetadataStatus
+from bso.config import settings as _settings
 from bso.modules.evidence.passport import _extract_bands, build_passport
 from bso.modules.evidence.registration import _canonical_checksum
-from bso.config import settings as _settings
+
+from tests.auth_helpers import dev_token
 
 FIXTURES = Path(__file__).parent / "fixtures" / "stac"
 
@@ -144,8 +141,8 @@ class TestEvidenceRegistration:
     @pytest.fixture
     async def db_session(self):
         """AsyncSession with NullPool (no connection reuse) + always-rollback."""
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
         from sqlalchemy.pool import NullPool
-        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
         engine = create_async_engine(
             _settings.database_url,
@@ -166,8 +163,8 @@ class TestEvidenceRegistration:
         inv_id = uuid4()
         await db_session.execute(
             text("""
-                INSERT INTO bso.investigation (id, slug, title, status)
-                VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE')
+                INSERT INTO bso.investigation (id, slug, title, status, owner_actor_id)
+                VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE', (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'test'))
             """),
             {"id": str(inv_id), "slug": f"test-{inv_id}", "title": "Test Investigation"},
         )
@@ -250,8 +247,8 @@ class TestEvidenceEndpoints:
 
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from fastapi.testclient import TestClient
         from bso.main import app
+        from fastapi.testclient import TestClient
         with TestClient(app) as client:
             self.client = client
             self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
@@ -270,6 +267,7 @@ class TestEvidenceEndpoints:
 
     def test_register_investigation_not_found_returns_404(self):
         from unittest.mock import AsyncMock
+
         from bso.modules.catalogue.stac_adapter import _normalize_item
         item_dict = _load_item("earth_search_item.json")
         candidate = _normalize_item(item_dict, "earth_search", "sentinel2_l2a_collection1", "sentinel-2-c1-l2a")

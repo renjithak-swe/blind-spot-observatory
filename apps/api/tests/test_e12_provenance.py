@@ -42,8 +42,8 @@ class TestProvenanceEndpoints:
         async with factory() as s:
             async with s.begin():
                 await s.execute(
-                    text("INSERT INTO bso.investigation (id, slug, title, status)"
-                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE')"),
+                    text("INSERT INTO bso.investigation (id, slug, title, status, owner_actor_id)"
+                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE', (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'test'))"),
                     {"id": str(inv_id), "slug": f"e12-{inv_id}", "title": "E12"},
                 )
                 for ev_id, title in [(ev1_id, "S2 ev"), (ev2_id, "L9 ev")]:

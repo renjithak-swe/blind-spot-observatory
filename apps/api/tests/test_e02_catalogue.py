@@ -13,14 +13,13 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
 from bso.modules.catalogue.domain import (
     AssetAvailability,
     MetadataStatus,
     SearchCriteria,
     SearchPage,
 )
-from bso.modules.catalogue.providers import CollectionConfig, ProvidersConfig, ProviderConfig
+from bso.modules.catalogue.providers import CollectionConfig, ProviderConfig, ProvidersConfig
 from bso.modules.catalogue.ssrf import SsrfError, assert_safe_url
 from bso.modules.catalogue.stac_adapter import _normalize_item
 
@@ -231,6 +230,7 @@ class TestSsrfGuard:
     @pytest.mark.asyncio
     async def test_redirect_to_unlisted_host_returns_blocked(self) -> None:
         from unittest.mock import AsyncMock, MagicMock
+
         import httpx
         from bso.modules.catalogue.asset_check import check_asset_access
 
@@ -267,8 +267,8 @@ class TestSsrfGuard:
 class TestAssetCheck:
     def _make_mock_client(self, response: "httpx.Response | None" = None, side_effect: "Any" = None) -> "Any":
         """Return an AsyncMock httpx client that acts as an async context manager."""
-        from unittest.mock import AsyncMock, MagicMock
-        import httpx
+        from unittest.mock import AsyncMock
+
 
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
@@ -281,6 +281,7 @@ class TestAssetCheck:
 
     def _make_response(self, status_code: int) -> "Any":
         from unittest.mock import MagicMock
+
         import httpx
         resp = MagicMock(spec=httpx.Response)
         resp.status_code = status_code
@@ -291,7 +292,6 @@ class TestAssetCheck:
     @pytest.mark.asyncio
     async def test_available_asset(self) -> None:
         from bso.modules.catalogue.asset_check import check_asset_access
-        import httpx
 
         mock_client = self._make_mock_client(response=self._make_response(200))
 
@@ -326,8 +326,8 @@ class TestAssetCheck:
 
     @pytest.mark.asyncio
     async def test_timeout_returns_timeout_status(self) -> None:
-        from bso.modules.catalogue.asset_check import check_asset_access
         import httpx
+        from bso.modules.catalogue.asset_check import check_asset_access
 
         mock_client = self._make_mock_client(side_effect=httpx.TimeoutException("timed out"))
 
@@ -405,9 +405,9 @@ class TestDiscoveryRouter:
         )
 
     def test_unknown_provider_returns_422(self) -> None:
-        from fastapi.testclient import TestClient
         from bso.main import app
         from bso.modules.catalogue.router import get_providers_config
+        from fastapi.testclient import TestClient
 
         app.dependency_overrides[get_providers_config] = lambda: self._make_provider_config()
         client = TestClient(app)
@@ -422,9 +422,9 @@ class TestDiscoveryRouter:
         app.dependency_overrides.clear()
 
     def test_invalid_aoi_returns_422(self) -> None:
-        from fastapi.testclient import TestClient
         from bso.main import app
         from bso.modules.catalogue.router import get_providers_config
+        from fastapi.testclient import TestClient
 
         app.dependency_overrides[get_providers_config] = lambda: self._make_provider_config()
         client = TestClient(app)
@@ -439,9 +439,9 @@ class TestDiscoveryRouter:
         app.dependency_overrides.clear()
 
     def test_unknown_collection_returns_422(self) -> None:
-        from fastapi.testclient import TestClient
         from bso.main import app
         from bso.modules.catalogue.router import get_providers_config
+        from fastapi.testclient import TestClient
 
         app.dependency_overrides[get_providers_config] = lambda: self._make_provider_config()
         client = TestClient(app)
@@ -457,10 +457,10 @@ class TestDiscoveryRouter:
 
     def test_max_items_bounded_by_provider_config(self) -> None:
         """Requesting more items than provider.max_items must be silently capped."""
-        from fastapi.testclient import TestClient
-        from bso.main import app
         import bso.modules.catalogue.router as cat_router
+        from bso.main import app
         from bso.modules.catalogue.router import get_providers_config
+        from fastapi.testclient import TestClient
 
         captured: list[int] = []
 

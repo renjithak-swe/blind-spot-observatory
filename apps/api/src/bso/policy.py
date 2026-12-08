@@ -85,6 +85,51 @@ def contribution_visible(c: str = "c") -> str:
     ), false)"""
 
 
+def limitation_visible(lim: str = "l") -> str:
+    """SQL: the limitation row aliased `lim` belongs to a visible investigation. Limitations with
+    no investigation are served to no one until M04 defines evidence-level visibility."""
+    return f"""COALESCE(EXISTS (SELECT 1 FROM bso.investigation li
+                       WHERE li.id = {lim}.investigation_id AND {investigation_visible("li")}), false)"""
+
+
+def evidence_visible(e: str = "e") -> str:
+    """SQL: the evidence row aliased `e` is linked to at least one investigation the actor can
+    see. Evidence is shared EO metadata, but which investigations use it is not public."""
+    return f"""COALESCE(EXISTS (SELECT 1 FROM bso.investigation_evidence ie JOIN bso.investigation ei ON ei.id = ie.investigation_id
+                       WHERE ie.evidence_id = {e}.id AND {investigation_visible("ei")}), false)"""
+
+
+async def require_evidence(db: AsyncSession, actor: Principal, evidence_id: UUID | str) -> None:
+    ok = (await db.execute(
+        text(f"SELECT 1 FROM bso.evidence e WHERE e.id = CAST(:id AS uuid) AND {evidence_visible('e')}"),
+        {"id": str(evidence_id), **params(actor)},
+    )).first()
+    if ok is None:
+        raise not_found()
+
+
+async def require_evidence_version(db: AsyncSession, actor: Principal, version_id: UUID | str) -> None:
+    ok = (await db.execute(
+        text(f"""SELECT 1 FROM bso.evidence_version v JOIN bso.evidence e ON e.id = v.evidence_id
+                 WHERE v.id = CAST(:id AS uuid) AND {evidence_visible('e')}"""),
+        {"id": str(version_id), **params(actor)},
+    )).first()
+    if ok is None:
+        raise not_found()
+
+
+async def require_evidence_version_in(db: AsyncSession, version_id: UUID | str, investigation_id: UUID | str) -> None:
+    """For links: the evidence version must belong to evidence registered in this investigation
+    (422 otherwise; no cross-investigation links)."""
+    ok = (await db.execute(
+        text("""SELECT 1 FROM bso.evidence_version v JOIN bso.investigation_evidence ie ON ie.evidence_id = v.evidence_id
+                WHERE v.id = CAST(:v AS uuid) AND ie.investigation_id = CAST(:i AS uuid)"""),
+        {"v": str(version_id), "i": str(investigation_id)},
+    )).first()
+    if ok is None:
+        raise HTTPException(status_code=422, detail="evidence version is not part of this investigation")
+
+
 Need = Literal["read", "write", "own"]
 
 
@@ -171,16 +216,26 @@ _CHILD_TABLES = frozenset({
 })
 
 
+# Rows scoped through a parent row.
+_INDIRECT = {
+    "disagreement": """SELECT ca.investigation_id FROM bso.disagreement d
+                       JOIN bso.comparison_assessment ca ON ca.id = d.comparison_assessment_id
+                       WHERE d.id = CAST(:id AS uuid)""",
+}
+
+
 async def require_child(
     db: AsyncSession, actor: Principal, table: str, row_id: UUID | str, need: Need = "read", *, lock: bool = False
 ) -> UUID:
     """Access to an investigation-scoped row follows its investigation. 404 if the row is missing
     or its investigation is hidden. Returns the investigation id."""
-    if table not in _CHILD_TABLES:
+    if table in _CHILD_TABLES:
+        sql = f"SELECT investigation_id FROM bso.{table} WHERE id = CAST(:id AS uuid)"
+    elif table in _INDIRECT:
+        sql = _INDIRECT[table]
+    else:
         raise ValueError(f"not an investigation-scoped table: {table}")
-    inv = (
-        await db.execute(text(f"SELECT investigation_id FROM bso.{table} WHERE id = CAST(:id AS uuid)"), {"id": str(row_id)})
-    ).scalar_one_or_none()
+    inv = (await db.execute(text(sql), {"id": str(row_id)})).scalar_one_or_none()
     if inv is None:
         raise not_found()
     await require_investigation(db, actor, inv, need, lock=lock)

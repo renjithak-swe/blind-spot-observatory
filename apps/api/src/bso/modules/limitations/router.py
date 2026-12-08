@@ -24,7 +24,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -57,7 +58,7 @@ class CreateLimitationRequest(BaseModel):
     limitation_type: str
     category: str
     description: str
-    investigation_id: str | None = None          # optional direct investigation link
+    investigation_id: UUID  # required (M01-S3): access follows the investigation
     affected_area_geojson: dict | None = None   # GeoJSON MultiPolygon
     temporal_start: str | None = None           # ISO 8601
     temporal_end: str | None = None
@@ -159,7 +160,8 @@ class ClaimDetail(ClaimSummary):
 # ---------------------------------------------------------------------------
 
 @router.post("/api/v1/limitations", status_code=201)
-async def create_limitation(body: CreateLimitationRequest, db: DbDep, _: ContributorDep) -> dict[str, Any]:
+async def create_limitation(body: CreateLimitationRequest, db: DbDep, actor: ActorDep) -> dict[str, Any]:
+    await policy.require_investigation(db, actor, body.investigation_id, "write")
     from datetime import datetime
 
     t_start: datetime | None = None
@@ -181,7 +183,7 @@ async def create_limitation(body: CreateLimitationRequest, db: DbDep, _: Contrib
         "te": t_end,
         "det": body.detectability_assessment,
         "meth": body.assessment_method,
-        "inv_id": body.investigation_id,
+        "inv_id": str(body.investigation_id),
         "origin": body.origin_source,
     }
 
@@ -222,7 +224,8 @@ async def create_limitation(body: CreateLimitationRequest, db: DbDep, _: Contrib
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/limitations/{limitation_id}", response_model=LimitationDetail)
-async def get_limitation(limitation_id: UUID, db: DbDep) -> LimitationDetail:
+async def get_limitation(limitation_id: UUID, db: DbDep, actor: OptionalActorDep) -> LimitationDetail:
+    await policy.require_child(db, actor, "limitation", limitation_id, "read")
     result = await db.execute(
         text("""
             SELECT id, limitation_type, category, description,
@@ -257,8 +260,9 @@ async def get_limitation(limitation_id: UUID, db: DbDep) -> LimitationDetail:
 @router.get("/api/v1/limitations/{limitation_id}/evidence-links")
 async def list_evidence_for_limitation(
     limitation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[EvidenceLinkSummary]:
+    await policy.require_child(db, actor, "limitation", limitation_id, "read")
     rows = await db.execute(
         text("""
             SELECT ev.id AS evidence_version_id, e.title AS evidence_title,
@@ -291,8 +295,10 @@ async def link_evidence_to_limitation(
     limitation_id: UUID,
     body: LinkEvidenceToLimitationRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, str]:
+    inv = await policy.require_child(db, actor, "limitation", limitation_id, "write")
+    await policy.require_evidence_version_in(db, body.evidence_version_id, inv)
     lim = await db.execute(
         text("SELECT id FROM bso.limitation WHERE id = CAST(:id AS uuid)"),
         {"id": str(limitation_id)},
@@ -331,7 +337,9 @@ async def link_evidence_to_limitation(
 async def list_limitations_for_version(
     version_id: UUID,
     db: DbDep,
+    actor: OptionalActorDep,
 ) -> list[LimitationLinkSummary]:
+    await policy.require_evidence_version(db, actor, version_id)
     ev = await db.execute(
         text("SELECT id FROM bso.evidence_version WHERE id = CAST(:id AS uuid)"),
         {"id": str(version_id)},
@@ -340,14 +348,14 @@ async def list_limitations_for_version(
         raise HTTPException(status_code=404, detail="Evidence version not found")
 
     rows = await db.execute(
-        text("""
+        text(f"""
             SELECT l.id, l.limitation_type, l.category, l.description, ell.rationale
             FROM bso.evidence_limitation_link ell
             JOIN bso.limitation l ON l.id = ell.limitation_id
-            WHERE ell.evidence_version_id = CAST(:ver_id AS uuid)
+            WHERE ell.evidence_version_id = CAST(:ver_id AS uuid) AND {policy.limitation_visible("l")}
             ORDER BY l.created_at
         """),
-        {"ver_id": str(version_id)},
+        {"ver_id": str(version_id), **policy.params(actor)},
     )
     return [
         LimitationLinkSummary(
@@ -368,17 +376,18 @@ async def list_limitations_for_version(
 @router.get("/api/v1/investigations/{investigation_id}/limitations")
 async def list_investigation_limitations(
     investigation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[LimitationDetail]:
+    await policy.require_investigation(db, actor, investigation_id, "read")
     rows = await db.execute(
-        text("""
+        text(f"""
             SELECT DISTINCT l.id, l.limitation_type, l.category, l.description,
                    l.temporal_start::text, l.temporal_end::text,
                    l.detectability_assessment, l.assessment_method,
                    l.origin_source, ST_AsGeoJSON(l.affected_area) AS affected_area_geojson,
                    l.created_at::text
             FROM bso.limitation l
-            WHERE l.investigation_id = CAST(:inv_id AS uuid)
+            WHERE l.investigation_id = CAST(:inv_id AS uuid) AND {policy.limitation_visible("l")}
             UNION
             SELECT DISTINCT l.id, l.limitation_type, l.category, l.description,
                    l.temporal_start::text, l.temporal_end::text,
@@ -389,10 +398,10 @@ async def list_investigation_limitations(
             JOIN bso.evidence_limitation_link ell ON ell.limitation_id = l.id
             JOIN bso.evidence_version ev ON ev.id = ell.evidence_version_id
             JOIN bso.investigation_evidence ie ON ie.evidence_id = ev.evidence_id
-            WHERE ie.investigation_id = CAST(:inv_id AS uuid)
+            WHERE ie.investigation_id = CAST(:inv_id AS uuid) AND {policy.limitation_visible("l")}
             ORDER BY created_at DESC
         """),
-        {"inv_id": str(investigation_id)},
+        {"inv_id": str(investigation_id), **policy.params(actor)},
     )
     return [
         LimitationDetail(
@@ -421,14 +430,9 @@ async def create_claim(
     investigation_id: UUID,
     body: CreateClaimRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
-    inv = await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(investigation_id)},
-    )
-    if inv.fetchone() is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, investigation_id, "write")
 
     result = await db.execute(
         text("""
@@ -460,14 +464,9 @@ async def create_claim(
 @router.get("/api/v1/investigations/{investigation_id}/claims")
 async def list_claims(
     investigation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[ClaimSummary]:
-    inv = await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(investigation_id)},
-    )
-    if inv.fetchone() is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, investigation_id, "read")
 
     rows = await db.execute(
         text("""
@@ -502,8 +501,10 @@ async def link_evidence_to_claim(
     claim_id: UUID,
     body: ClaimEvidenceLinkRequest,
     db: DbDep,
-    _: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, str]:
+    inv = await policy.require_child(db, actor, "claim", claim_id, "write")
+    await policy.require_evidence_version_in(db, body.evidence_version_id, inv)
     claim = await db.execute(
         text("SELECT id FROM bso.claim WHERE id = CAST(:id AS uuid)"),
         {"id": str(claim_id)},
@@ -545,7 +546,8 @@ async def link_evidence_to_claim(
 # ---------------------------------------------------------------------------
 
 @router.get("/api/v1/claims/{claim_id}", response_model=ClaimDetail)
-async def get_claim(claim_id: UUID, db: DbDep) -> ClaimDetail:
+async def get_claim(claim_id: UUID, db: DbDep, actor: OptionalActorDep) -> ClaimDetail:
+    await policy.require_child(db, actor, "claim", claim_id, "read")
     result = await db.execute(
         text("""
             SELECT id, investigation_id, statement, epistemic_class::text,

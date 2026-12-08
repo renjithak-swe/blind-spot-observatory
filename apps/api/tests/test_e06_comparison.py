@@ -5,10 +5,9 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-
-from tests.auth_helpers import dev_token
 from bso.config import settings as _settings
 
+from tests.auth_helpers import dev_token
 
 _MINIMAL_ASSESSMENT = {
     "purpose": "Cross-sensor NDVI comparison for Bellandur 2024-Q1",
@@ -27,8 +26,8 @@ _MINIMAL_ASSESSMENT = {
 class TestComparisonEndpoints:
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from fastapi.testclient import TestClient
         from bso.main import app
+        from fastapi.testclient import TestClient
         with TestClient(app) as client:
             self.client = client
             self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
@@ -36,9 +35,9 @@ class TestComparisonEndpoints:
 
     @pytest.fixture
     async def seeded(self):
-        from sqlalchemy.pool import NullPool
-        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
         from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from sqlalchemy.pool import NullPool
 
         engine = create_async_engine(
             _settings.database_url,
@@ -54,8 +53,8 @@ class TestComparisonEndpoints:
         async with factory() as s:
             async with s.begin():
                 await s.execute(
-                    text("INSERT INTO bso.investigation (id, slug, title, status)"
-                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE')"),
+                    text("INSERT INTO bso.investigation (id, slug, title, status, owner_actor_id)"
+                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE', (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'test'))"),
                     {"id": str(inv_id), "slug": f"e06-{inv_id}", "title": "E06"},
                 )
                 for ev_id, acq_id, ver_id, ver_num in [

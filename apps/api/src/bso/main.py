@@ -5,18 +5,18 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from bso.db.session import engine
+from bso.modules.annotations.router import router as annotations_router
 from bso.modules.auth.router import router as auth_router
 from bso.modules.catalogue.router import router as catalogue_router
-from bso.modules.evidence.router import router as evidence_router
 from bso.modules.comparison.router import router as comparison_router
 from bso.modules.contributions.router import router as contributions_router
-from bso.modules.proposals.router import router as proposals_router
-from bso.modules.provenance.router import router as provenance_router
-from bso.modules.reviews.router import router as reviews_router
-from bso.modules.annotations.router import router as annotations_router
+from bso.modules.evidence.router import router as evidence_router
 from bso.modules.investigations.router import router as investigations_router
 from bso.modules.limitations.router import router as limitations_router
 from bso.modules.processing.router import router as processing_router
+from bso.modules.proposals.router import router as proposals_router
+from bso.modules.provenance.router import router as provenance_router
+from bso.modules.reviews.router import router as reviews_router
 
 
 @asynccontextmanager

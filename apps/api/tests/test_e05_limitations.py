@@ -42,8 +42,8 @@ class TestLimitationEndpoints:
         async with factory() as s:
             async with s.begin():
                 await s.execute(
-                    text("INSERT INTO bso.investigation (id, slug, title, status)"
-                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE')"),
+                    text("INSERT INTO bso.investigation (id, slug, title, status, owner_actor_id)"
+                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE', (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'test'))"),
                     {"id": str(inv_id), "slug": f"e05-{inv_id}", "title": "E05"},
                 )
                 await s.execute(
@@ -59,6 +59,12 @@ class TestLimitationEndpoints:
                     text("INSERT INTO bso.evidence_version (id, evidence_id, version_number, acquisition_id)"
                          " VALUES (CAST(:id AS uuid), CAST(:ev AS uuid), 1, CAST(:acq AS uuid))"),
                     {"id": str(ver_id), "ev": str(ev_id), "acq": str(acq_id)},
+                )
+                # Evidence is registered in the investigation (links may not cross investigations).
+                await s.execute(
+                    text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)"
+                         " VALUES (CAST(:inv AS uuid), CAST(:ev AS uuid))"),
+                    {"inv": str(inv_id), "ev": str(ev_id)},
                 )
 
         try:
@@ -118,8 +124,9 @@ class TestLimitationEndpoints:
     # Limitation tests
     # ------------------------------------------------------------------
 
-    def test_create_limitation_valid(self):
+    async def test_create_limitation_valid(self, seeded):
         resp = self.client.post("/api/v1/limitations", json={
+            "investigation_id": str(seeded["investigation_id"]),
             "limitation_type": "OCCLUDED",
             "category": "OBSERVATION_AVAILABILITY",
             "description": "Cloud cover >80% over AOI on 2024-03-15",
@@ -158,6 +165,7 @@ class TestLimitationEndpoints:
 
         # Create limitation
         resp = self.client.post("/api/v1/limitations", json={
+            "investigation_id": str(seeded["investigation_id"]),
             "limitation_type": "OCCLUDED",
             "category": "OBSERVATION_AVAILABILITY",
             "description": "Cloud cover test",

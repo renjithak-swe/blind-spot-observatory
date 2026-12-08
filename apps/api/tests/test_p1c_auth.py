@@ -117,18 +117,18 @@ class TestAuthEndpoints:
         )
         assert resp.status_code == 401
 
-    def test_contributor_cannot_submit_review_steward_route(self):
+    def test_review_of_unknown_contribution_is_404_not_403(self):
         from uuid import uuid4
 
         from tests.auth_helpers import dev_token
         token = dev_token(self.client, "contributor")
         resp = self.client.post(
             f"/api/v1/contributions/{uuid4()}/reviews",
-            json={"reviewer_role": "COMMUNITY", "outcome": "ACCEPTED", "rationale": "ok"},
+            json={"outcome": "ACCEPTED", "rationale": "ok"},
             headers={"Authorization": f"Bearer {token}"},
         )
-        # Steward-only route: CONTRIBUTOR gets 403
-        assert resp.status_code == 403
+        # Reviews need an assignment (M01-S3), not a role; an unseen id answers like a missing one.
+        assert resp.status_code == 404
 
     def test_discovery_search_requires_no_auth(self):
         """POST /discovery/search is intentionally open (read-only semantics)."""

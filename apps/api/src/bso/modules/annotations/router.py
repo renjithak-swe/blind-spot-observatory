@@ -20,7 +20,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
 
 log = logging.getLogger(__name__)
@@ -74,14 +75,9 @@ async def create_annotation(
     investigation_id: UUID,
     body: CreateAnnotationRequest,
     db: DbDep,
-    actor: ContributorDep,
+    actor: ActorDep,
 ) -> dict[str, Any]:
-    inv = (await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(investigation_id)},
-    )).fetchone()
-    if inv is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    await policy.require_investigation(db, actor, investigation_id, "write")
 
     from datetime import datetime
     t_start = datetime.fromisoformat(body.temporal_start.replace("Z", "+00:00")) if body.temporal_start else None
@@ -136,8 +132,9 @@ async def create_annotation(
 @router.get("/api/v1/investigations/{investigation_id}/annotations")
 async def list_annotations(
     investigation_id: UUID,
-    db: DbDep,
+    db: DbDep, actor: OptionalActorDep,
 ) -> list[AnnotationSummary]:
+    await policy.require_investigation(db, actor, investigation_id, "read")
     rows = (await db.execute(
         text("""
             SELECT id, annotation_type,

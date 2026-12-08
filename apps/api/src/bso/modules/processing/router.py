@@ -21,7 +21,8 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso.auth import ContributorDep
+from bso import policy
+from bso.auth import ActorDep, ContributorDep
 from bso.db.session import DbDep
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
@@ -108,14 +109,8 @@ class JobDetail(BaseModel):
     response_model=CreateExperimentResponse,
     status_code=201,
 )
-async def create_experiment(body: CreateExperimentRequest, db: DbDep, _: ContributorDep) -> CreateExperimentResponse:
-    # Validate investigation exists
-    inv_row = await db.execute(
-        text("SELECT id FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
-        {"id": str(body.investigation_id)},
-    )
-    if inv_row.fetchone() is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
+    await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     # Validate all evidence versions exist
     for inp in body.inputs:

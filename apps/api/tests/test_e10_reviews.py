@@ -5,10 +5,9 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-
-from tests.auth_helpers import dev_token
 from bso.config import settings as _settings
 
+from tests.auth_helpers import dev_token
 
 _CONSENT = {
     "permitted_purposes": ["DISPLAY"],
@@ -28,18 +27,20 @@ _CONTRIBUTION_BASE = {
 class TestReviewEndpoints:
     @pytest.fixture(autouse=True)
     def _setup(self):
-        from fastapi.testclient import TestClient
         from bso.main import app
+        from fastapi.testclient import TestClient
         with TestClient(app) as client:
             self.client = client
             self.client.headers["Authorization"] = f"Bearer {dev_token(self.client, 'test')}"
+            # Reviews need an assigned reviewer who is not the contributor (M01-S3).
+            self.reviewer = {"Authorization": f"Bearer {dev_token(self.client, 'e10-reviewer')}"}
             yield
 
     @pytest.fixture
     async def seeded(self):
-        from sqlalchemy.pool import NullPool
-        from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
         from sqlalchemy import text
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+        from sqlalchemy.pool import NullPool
 
         engine = create_async_engine(
             _settings.database_url,
@@ -51,9 +52,15 @@ class TestReviewEndpoints:
         async with factory() as s:
             async with s.begin():
                 await s.execute(
-                    text("INSERT INTO bso.investigation (id, slug, title, status)"
-                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE')"),
+                    text("INSERT INTO bso.investigation (id, slug, title, status, owner_actor_id)"
+                         " VALUES (CAST(:id AS uuid), :slug, :title, 'ACTIVE', (SELECT actor_id FROM bso.actor_identity WHERE issuer = 'bso-dev' AND subject = 'test'))"),
                     {"id": str(inv_id), "slug": f"e10-{inv_id}", "title": "E10"},
+                )
+                await s.execute(
+                    text("INSERT INTO bso.reviewer_assignment (actor_id, investigation_id, reviewer_role)"
+                         " SELECT actor_id, CAST(:inv AS uuid), 'DOMAIN_EXPERT' FROM bso.actor_identity"
+                         " WHERE issuer = 'bso-dev' AND subject = 'e10-reviewer'"),
+                    {"inv": str(inv_id)},
                 )
 
         try:
@@ -85,6 +92,10 @@ class TestReviewEndpoints:
                         {"inv": str(inv_id)},
                     )
                     await s.execute(
+                        text("DELETE FROM bso.reviewer_assignment WHERE investigation_id = CAST(:inv AS uuid)"),
+                        {"inv": str(inv_id)},
+                    )
+                    await s.execute(
                         text("DELETE FROM bso.investigation WHERE id = CAST(:inv AS uuid)"),
                         {"inv": str(inv_id)},
                     )
@@ -103,8 +114,7 @@ class TestReviewEndpoints:
         assert resp.status_code == 422
 
     def test_submit_review_unknown_contribution_returns_404(self):
-        resp = self.client.post(f"/api/v1/contributions/{uuid4()}/reviews", json={
-            "reviewer_role": "SCIENTIST",
+        resp = self.client.post(f"/api/v1/contributions/{uuid4()}/reviews", headers=self.reviewer, json={
             "outcome": "ACCEPTED",
             "rationale": "Well evidenced",
         })
@@ -138,16 +148,14 @@ class TestReviewEndpoints:
         contrib_id = c_resp.json()["contribution_id"]
 
         # Submit first review (Needs Revision)
-        r1 = self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", json={
-            "reviewer_role": "DOMAIN_EXPERT",
+        r1 = self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", headers=self.reviewer, json={
             "outcome": "NEEDS_REVISION",
             "rationale": "Location description is too vague",
         })
         assert r1.status_code == 201, r1.text
 
         # Submit second review (Accepted)
-        r2 = self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", json={
-            "reviewer_role": "DOMAIN_EXPERT",
+        r2 = self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", headers=self.reviewer, json={
             "outcome": "ACCEPTED",
             "rationale": "Revised — location clarified",
         })
@@ -170,8 +178,7 @@ class TestReviewEndpoints:
         detail = self.client.get(f"/api/v1/contributions/{contrib_id}").json()
         assert detail["review_state"] == "NOT_REVIEWED"
 
-        self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", json={
-            "reviewer_role": "REVIEWER",
+        self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", headers=self.reviewer, json={
             "outcome": "DISPUTED",
             "rationale": "Disagrees with satellite evidence",
         })
@@ -191,8 +198,7 @@ class TestReviewEndpoints:
         assert c_resp.status_code == 201
         contrib_id = c_resp.json()["contribution_id"]
 
-        r = self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", json={
-            "reviewer_role": "ARTIST",
+        r = self.client.post(f"/api/v1/contributions/{contrib_id}/reviews", headers=self.reviewer, json={
             "outcome": "ACCEPTED",
             "rationale": "Valuable critical perspective; clearly labelled as speculative",
         })
@@ -265,3 +271,26 @@ class TestReviewEndpoints:
         w2 = self.client.post(f"/api/v1/contributions/{contrib_id}/withdrawal",
                                json={"reason_category": "OTHER"})
         assert w2.status_code == 409
+
+
+    async def test_client_supplied_reviewer_role_is_rejected(self, seeded):
+        """C2: the role label is never taken from the request."""
+        c = self.client.post("/api/v1/contributions", json={**_CONTRIBUTION_BASE, "investigation_id": str(seeded["investigation_id"])})
+        assert c.status_code == 201, c.text
+        r = self.client.post(f"/api/v1/contributions/{c.json()['contribution_id']}/reviews", headers=self.reviewer,
+                             json={"reviewer_role": "SCIENTIST", "outcome": "ACCEPTED", "rationale": "x"})
+        assert r.status_code == 422
+
+    async def test_contributor_cannot_review_own_contribution(self, seeded):
+        c = self.client.post("/api/v1/contributions", json={**_CONTRIBUTION_BASE, "investigation_id": str(seeded["investigation_id"])})
+        r = self.client.post(f"/api/v1/contributions/{c.json()['contribution_id']}/reviews",
+                             json={"outcome": "ACCEPTED", "rationale": "self"})
+        assert r.status_code == 403
+
+    async def test_review_role_comes_from_assignment(self, seeded):
+        c = self.client.post("/api/v1/contributions", json={**_CONTRIBUTION_BASE, "investigation_id": str(seeded["investigation_id"])})
+        cid = c.json()["contribution_id"]
+        assert self.client.post(f"/api/v1/contributions/{cid}/reviews", headers=self.reviewer,
+                                json={"outcome": "ACCEPTED", "rationale": "ok"}).status_code == 201
+        reviews = self.client.get(f"/api/v1/contributions/{cid}/reviews").json()
+        assert reviews[0]["reviewer_role"] == "DOMAIN_EXPERT"
