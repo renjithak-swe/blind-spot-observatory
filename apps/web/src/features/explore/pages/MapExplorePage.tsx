@@ -213,16 +213,15 @@ export function MapExplorePage() {
     }),
   });
 
-  // Update map selection overlay — called after selectBbox and after style reload
+  // Selection overlay. The source and layers are added on every "style.load" (initial style and
+  // each basemap switch); after that a selection only updates the data. Guarding on
+  // isStyleLoaded() instead skipped the overlay while basemap tiles were still loading.
+  function selectionData(b: Bbox | null): GeoJSON.Feature | GeoJSON.FeatureCollection {
+    return b ? { type: "Feature", geometry: bboxToPolygon(b), properties: {} } : { type: "FeatureCollection", features: [] };
+  }
+
   function applyMapSelection(map: maplibregl.Map, b: Bbox) {
-    const poly: GeoJSON.Feature = { type: "Feature", geometry: bboxToPolygon(b), properties: {} };
-    if (map.getSource("selection")) {
-      (map.getSource("selection") as maplibregl.GeoJSONSource).setData(poly);
-    } else if (map.isStyleLoaded()) {
-      map.addSource("selection", { type: "geojson", data: poly });
-      map.addLayer({ id: "sel-fill", type: "fill", source: "selection", paint: { "fill-color": "#F5F0E8", "fill-opacity": 0.08 } });
-      map.addLayer({ id: "sel-outline", type: "line", source: "selection", paint: { "line-color": "#F5F0E8", "line-width": 1.8, "line-dasharray": [6, 3] } });
-    }
+    (map.getSource("selection") as maplibregl.GeoJSONSource | undefined)?.setData(selectionData(b));
   }
 
   const selectBbox = useCallback((b: Bbox, label: string, region?: string) => {
@@ -305,6 +304,11 @@ export function MapExplorePage() {
       zoom: 4,
     });
     map.addControl(new maplibregl.ScaleControl(), "bottom-right");
+    map.on("style.load", () => {
+      map.addSource("selection", { type: "geojson", data: selectionData(bboxRef.current) });
+      map.addLayer({ id: "sel-fill", type: "fill", source: "selection", paint: { "fill-color": "#F5F0E8", "fill-opacity": 0.08 } });
+      map.addLayer({ id: "sel-outline", type: "line", source: "selection", paint: { "line-color": "#F5F0E8", "line-width": 1.8, "line-dasharray": [6, 3] } });
+    });
     map.on("click", (e) => {
       const { lng, lat } = e.lngLat;
       const b: Bbox = { w: lng - BBOX_HALF, s: lat - BBOX_HALF, e: lng + BBOX_HALF, n: lat + BBOX_HALF };
@@ -328,12 +332,8 @@ export function MapExplorePage() {
     setMapLayer(layer);
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(MAP_STYLES[layer]);
-    // Re-add selection overlay after style reloads
-    map.once("style.load", () => {
-      const b = bboxRef.current;
-      if (b) applyMapSelection(map, b);
-    });
+    // diff: false forces a full reload, so "style.load" fires and re-adds the selection overlay.
+    map.setStyle(MAP_STYLES[layer], { diff: false });
   }
 
   // Computed

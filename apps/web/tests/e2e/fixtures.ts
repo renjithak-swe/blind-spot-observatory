@@ -2,6 +2,8 @@
 // blocked (the approved thumbnail host is answered locally), /api answered from per-test maps.
 import type { Page } from "@playwright/test";
 
+// Ports of the app servers in playwright.config.ts (preview, dev).
+const APP_PORTS = new Set(["4173", "5174"]);
 export const INV_ID = "00000000-0000-4000-8000-000000000001";
 export const APPROVED_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com";
 // Constant basemap tile hosts in the app (not data-driven); requests to them are blocked here.
@@ -56,7 +58,9 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === "127.0.0.1" || url.hostname === "localhost") {
+    // Only the app's own origin is local; other local ports (e.g. a dev TiTiler on :8080) are
+    // treated as external: recorded and blocked.
+    if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && APP_PORTS.has(url.port)) {
       if (!url.pathname.startsWith("/api/")) return route.fallback();
       const key = `${route.request().method()} ${url.pathname}`;
       if (key in api) return route.fulfill({ json: api[key] });
@@ -72,3 +76,25 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
   return rec;
 }
 
+
+/** Number of near-ivory pixels the element itself renders (decoded in the page; no image library). */
+export async function ivoryPixelCount(page: Page, selector: string): Promise<number> {
+  // Hide every DOM overlay (cards, controls) so only what the map itself drew is counted.
+  const png = (await page.locator(selector).first().screenshot({
+    style: `html, body { background: #000 !important; } body * { visibility: hidden !important; background: transparent !important; } ${selector} { visibility: visible !important; }`,
+  })).toString("base64");
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width; c.height = img.height;
+    const ctx = c.getContext("2d");
+    if (!ctx) throw new Error("no 2d context");
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 225 && d[i + 1] > 220 && d[i + 2] > 205) n++;
+    return n;
+  }, png);
+}

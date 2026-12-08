@@ -2,7 +2,7 @@
 // sources/layers, shows attribution, navigates and handles its interactions with no runtime errors.
 // Synthetic fixtures only; external tile requests are recorded and blocked (see fixtures.ts).
 import { expect, test, type Page } from "@playwright/test";
-import { INV_ID, investigation, mockApp } from "./fixtures";
+import { INV_ID, investigation, ivoryPixelCount, mockApp } from "./fixtures";
 
 /** Collects page errors and console errors, ignoring the blocked-network noise we cause on purpose. */
 function watchErrors(page: Page): string[] {
@@ -17,7 +17,7 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
-test("explore map: init, attribution, navigation, click-to-select AOI", async ({ page }) => {
+test("explore map: init, attribution, navigation, AOI selection survives basemap switch", async ({ page }) => {
   const errors = watchErrors(page);
   const rec = await mockApp(page, {});
   await page.goto("/map");
@@ -27,11 +27,36 @@ test("explore map: init, attribution, navigation, click-to-select AOI", async ({
   expect(rec.external.some((u) => u.includes("server.arcgisonline.com"))).toBe(true); // basemap tiles requested
   const box = await canvas.boundingBox();
   if (!box) throw new Error("no canvas box");
-  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
-  // Selecting an area shows the honest preview card (H7) and draws the selection layer.
+  const centre = { x: box.width / 2, y: box.height / 2 };
+  await page.waitForTimeout(500);
+  const before = await ivoryPixelCount(page, ".maplibregl-canvas");
+
+  // Click selects an area: honest preview card (H7) and an ivory outline drawn on the map.
+  await canvas.click({ position: centre });
   await expect(page.getByRole("img", { name: "No verified imagery for this area yet" })).toBeVisible();
-  await canvas.dragTo(canvas, { sourcePosition: { x: 200, y: 200 }, targetPosition: { x: 260, y: 240 } });
-  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(1200); // fitBounds animation (900 ms)
+  const selected = await ivoryPixelCount(page, ".maplibregl-canvas");
+  expect(selected).toBeGreaterThan(before + 50);
+
+  // Navigation: wheel zoom changes the scale bar; a drag moves the map, so the same pixel picks
+  // different coordinates.
+  const scale = page.locator(".maplibregl-ctrl-scale");
+  const scaleBefore = await scale.textContent();
+  await page.mouse.move(box.x + centre.x, box.y + centre.y);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(() => scale.textContent()).not.toBe(scaleBefore);
+  const coords = page.getByText(/° [NS], [0-9.]+° [EW]/).first();
+  const label1 = await coords.textContent();
+  await canvas.dragTo(canvas, { sourcePosition: { x: centre.x - 120, y: centre.y }, targetPosition: { x: centre.x + 80, y: centre.y + 60 } });
+  await canvas.click({ position: centre });
+  await expect.poll(() => coords.textContent()).not.toBe(label1);
+
+  // Basemap switch reloads the style; the selection overlay must be re-added.
+  await page.waitForTimeout(1200);
+  await page.getByRole("button", { name: "Terrain", exact: true }).click();
+  await page.waitForTimeout(1200);
+  const after = await ivoryPixelCount(page, ".maplibregl-canvas");
+  expect(after).toBeGreaterThan(before + 50);
   expect(errors).toEqual([]);
 });
 
