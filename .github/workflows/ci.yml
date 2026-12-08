@@ -78,7 +78,7 @@ jobs:
       - name: Install Playwright browser (version from package-lock.json)
         if: ${{ !cancelled() }}
         working-directory: apps/web
-        run: npx playwright install --with-deps chromium
+        run: npx --no-install playwright install --with-deps chromium  # fail closed if npm ci did not install it
       - name: Security regressions in a real browser (Playwright)
         if: ${{ !cancelled() }}
         run: make web-e2e
