@@ -310,6 +310,11 @@ def difference_chain(c: httpx.Client, owner: dict[str, str], inv_id: str, aoi_id
           f"{by_date[0][0][:10]} -> {by_date[1][0][:10]}: common {st.get('common_valid_area_m2', 0) / 1e6:.3f} km², "
           f"missing {st.get('missing_area_m2')}, mean diff {(st.get('difference') or {}).get('mean_area_weighted')}")
     stored_matches_manifest("NDVI difference", str(m["output"]["s3_uri"]), str(m["output"]["sha256"]))
+    x, y = tile_xy(77.6675, 12.935, 14)
+    tile = f"/api/v1/processing-experiments/{did}/tiles/14/{x}/{y}.png"
+    t = c.get(tile, headers=owner)
+    check("difference tile: owner PNG (rdbu render rule), guest 404", t.status_code == 200
+          and t.content[:8] == b"\x89PNG\r\n\x1a\n" and c.get(tile).status_code == 404, f"{t.status_code} {len(t.content)} B")
     replay_check(c, owner, exp.json()["experiment_id"], "NDVI 2.0.0 (source reads pinned by ETag)")
     replay_check(c, owner, did, "NDVI difference (products pinned by sha256)")
 

@@ -82,3 +82,45 @@ Commits: `42a5b56` (S1), `f01741e` (S2), `a37573b` + `bc10837` (S3), `b0a5b29` (
 - The preview button follows the job to its final state.
 
 **M04 verdict:** "what must work" and "evidence to retain" are verified locally on the real stack and live catalogues. The release condition is met for access, and calibration is pending in M05.
+
+## M05 — Scientific comparison and processing
+
+Commits: `4ccbb76` (S1), `99d5d50` (S2), `fbf8076` (S3), S4 (this section). Decisions D-M05-1..4.
+
+| DoD criterion | Status | Evidence |
+|---|---|---|
+| Asset-specific scale/offset (incl. pre-adjusted), nodata, native grid, mask policy, common valid area against golden arrays | **Verified** | `sentinel2_ndvi 2.0.0`: calibration from each asset's declared `raster:bands`, applied once. The baseline only cross-checks (raw vs pre-adjusted); missing or conflicting metadata blocks (T04). Golden arrays: raw = pre-adjusted = 0.6, where a double offset would give 1.0; per-reason masks; NaN never 0. AOI polygon by pixel centre; SCL nearest onto the 10 m grid |
+| Server evaluates measurement compatibility; visual comparison separate; numeric subtraction blocked | **Verified** | One rule (`processing/compatibility.py`): same quantity, method profile, CRS, grid and AOI, or refused with every reason. Radar vs optical refused (T05); cross-zone unavailable, no reprojection (T33). Live: two NDVI products allowed; raw scene vs product refused. Visual comparison always allowed, each layer with its own legend |
+| Persist exact evidence/AOI/method versions, grid, masks, environment, output hash, stats; replay or mark missing inputs | **Verified** | Manifest: inputs with band, asset key, calibration and ETag; AOI version; method profile; grid; statistics; software; output sha256. Replay (T34): source reads pinned by ETag, products by sha256. Live, both reproduced with max abs diff 0.0 (60 082 and 59 591 px). A gone input version is ORIGINAL_INPUT_UNAVAILABLE |
+| Area-weighted statistics; scene cloud never used as AOI percent (T33) | **Verified** | Usable coverage = valid area / AOI polygon area. Live Bellandur 23 Nov 2026: AOI 6.010 km², valid 5.959 km², 99.2 %, mean 0.564 |
+| Bounded real comparison | **Verified** | `ndvi_difference 1.0.0`, 29 Oct → 23 Nov 2026 on 43PGQ: common 5.959 km², missing only in the later scene 4.91 ha, mean difference −0.0132. Products staged by the worker parent by sha256; the child has no credentials |
+| Lease fencing and stale staging cleanup (T07) | **Verified** | Fencing: existing worker test. Cleanup: `sweep_stale_products.py`, a dry run unless `--delete`; live, a planted orphan was listed and removed, and the published object was intact |
+| First real Sentinel-2 processing journey in the UI | **Verified** | The form had been mounted nowhere; it is now in the Map tab, and details show method, statistics and not-validated status. `evidence/m05-ndvi-journey.png` |
+
+**Defects found and fixed:**
+- Publication made every output DERIVED_PRODUCT evidence, previews included (D-M04-8).
+- An S3-dropped keep-alive connection was reported as "not a GeoTIFF".
+- `config_hash` ignored the input order of an ordered operation.
+- Bounding-box pixels were counted as "missing".
+- A vacuous replay (zero compared pixels) would have counted as reproduced.
+- The processing form was orphaned and its details box was empty.
+
+**Evidence to retain:**
+- Golden suite: `worker/tests/test_m05_ndvi_method.py`.
+- Method profile: `ndvi_method.METHOD_PROFILES`.
+- Bounded comparison and replay report: `make storage-check` (PROJECT_STATE rows).
+
+**Release condition: not met (reviewer action).** A scientific reviewer must validate the method profile `s2-l2a-ndvi-scl-strict/1`. Open questions for them:
+- excluding negative reflectance removes water;
+- the SCL class list;
+- EMPIRICAL vs INFERRED for computed products.
+
+Cross-zone and unvalidated harmonisation stay unavailable.
+
+**Not done:**
+- Only Earth Search; CDSE s3 assets are refused, not normalised.
+- No radar operation exists, so T05's radar refusal is proven by the rule test only.
+- The evidence list does not yet say "not validated".
+- There is no UI to start a difference or a replay; both are API only, pending M06 Comparison Studio.
+
+**M05 verdict:** engineering DoD verified locally on the real stack. The release condition awaits a scientific reviewer.

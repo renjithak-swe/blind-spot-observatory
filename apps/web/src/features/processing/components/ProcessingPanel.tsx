@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { processingApi, type JobSummary } from "../api";
+import { processingApi, type JobSummary, type Manifest } from "../api";
 import { evidenceApi } from "../../evidence/api";
 import { investigationsApi } from "../../investigations/api";
 import { Spinner } from "../../../shared/components/Spinner";
@@ -79,29 +79,7 @@ function JobCard({ job, investigationId }: { job: JobSummary; investigationId: s
           </div>
           {showManifest && (
             <div style={{ marginTop: 8 }}>
-              {manifest ? (() => {
-                const m = manifest as { operation?: { name?: string; version?: string }; output?: { crs?: string; shape?: [number, number]; s3_uri?: string; sha256?: string }; inputs?: unknown[]; produced_at?: string };
-                return (
-                  <div style={{ fontSize: 12, background: "var(--surface-raised)", padding: "10px 12px", borderRadius: 4, border: "1px solid var(--border)" }}>
-                    {m.operation && <div style={{ marginBottom: 4 }}><strong>Operation:</strong> {m.operation.name} v{m.operation.version}</div>}
-                    {m.produced_at && <div style={{ marginBottom: 4 }}><strong>Produced:</strong> {new Date(m.produced_at).toLocaleString()}</div>}
-                    {m.output && (
-                      <div style={{ marginBottom: 4 }}>
-                        <strong>Output:</strong> {m.output.crs ?? "—"}
-                        {m.output.shape && ` · ${m.output.shape[1]}×${m.output.shape[0]} px`}
-                      </div>
-                    )}
-                    {m.inputs && <div style={{ marginBottom: 4 }}><strong>Inputs:</strong> {m.inputs.length}</div>}
-                    {m.output?.s3_uri && (
-                      <div style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "var(--font-mono)", wordBreak: "break-all", marginTop: 4 }}>
-                        {m.output.s3_uri}
-                      </div>
-                    )}
-                  </div>
-                );
-              })() : (
-                <Spinner label="Loading manifest…" />
-              )}
+              {manifest ? <ManifestSummary m={manifest.manifest} /> : <Spinner label="Loading manifest…" />}
             </div>
           )}
         </div>
@@ -238,7 +216,7 @@ export function ProcessingPanel({ investigationId }: { investigationId: string }
         <SubmitJobForm investigationId={investigationId} onDone={() => setSubmitting(false)} />
       ) : (
         <div style={{ marginBottom: 16 }}>
-          <button className="btn-primary" onClick={() => setSubmitting(true)}>+ Submit job</button>
+          <button className="btn-primary" onClick={() => setSubmitting(true)}>+ Compute NDVI</button>
           <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-muted)" }}>
             A successful job does not imply scientific suitability — review the comparison assessment first.
           </span>
@@ -252,6 +230,38 @@ export function ProcessingPanel({ investigationId }: { investigationId: string }
       {jobs?.map((job) => (
         <JobCard key={job.job_id} job={job} investigationId={investigationId} />
       ))}
+    </div>
+  );
+}
+
+const km2 = (m2?: number) => (m2 === undefined ? "unknown" : m2 < 10_000 ? `${Math.round(m2)} m²` : `${(m2 / 1e6).toFixed(3)} km²`);
+const n3 = (v?: number | null) => (v === undefined || v === null ? "none" : v.toFixed(3));
+
+function ManifestSummary({ m }: { m: Manifest }) {
+  const st = m.method?.statistics;
+  const rp = m.method?.replay;
+  return (
+    <div style={{ fontSize: 12, background: "var(--surface-raised)", padding: "10px 12px", borderRadius: 4, border: "1px solid var(--border)", lineHeight: 1.6 }}>
+      <div><strong>Operation:</strong> {m.operation.name} v{m.operation.version} · produced {new Date(m.produced_at).toLocaleString()}</div>
+      <div><strong>Output:</strong> {m.output.crs} · {m.output.shape[1]}×{m.output.shape[0]} px · inputs {m.inputs.length}</div>
+      {m.method?.profile && (
+        <div><strong>Method profile:</strong> {m.method.profile.id} · <span style={{ color: "#92400E" }}>{m.method.profile.validation === "NOT_VALIDATED" ? "not validated by a scientific reviewer" : m.method.profile.validation}</span></div>
+      )}
+      {st?.aoi_area_m2 !== undefined && (
+        <div><strong>Area:</strong> {km2(st.aoi_area_m2)}; valid {km2(st.valid_area_m2)}; usable coverage {st.usable_coverage == null ? "unknown" : `${(st.usable_coverage * 100).toFixed(1)} %`}
+          {st.excluded_area_m2 && <> · excluded (reasons overlap): {Object.entries(st.excluded_area_m2).map(([k, v]) => `${k.replace(/_/g, " ")} ${km2(v)}`).join(", ")}</>}</div>
+      )}
+      {st?.ndvi !== undefined && (
+        <div><strong>NDVI:</strong> {st.ndvi ? `area-weighted mean ${n3(st.ndvi.mean_area_weighted)} · p10 ${n3(st.ndvi.p10)} · median ${n3(st.ndvi.p50)} · p90 ${n3(st.ndvi.p90)}` : "no valid pixels (not zero)"}</div>
+      )}
+      {st?.common_valid_area_m2 !== undefined && (
+        <div><strong>Difference (later − earlier):</strong> {st.difference ? `mean ${n3(st.difference.mean_area_weighted)} · median ${n3(st.difference.p50)}` : "no common valid pixels"} over {km2(st.common_valid_area_m2)} valid in both
+          {st.missing_area_m2 && <> · missing: {Object.entries(st.missing_area_m2).map(([k, v]) => `${k.replace(/_/g, " ")} ${km2(v)}`).join(", ")}</>}</div>
+      )}
+      {rp && (
+        <div><strong>Replay:</strong> {rp.reproduced ? "reproduced" : "not reproduced"} · max difference {rp.max_abs_difference ?? "n/a"} over {rp.compared_pixels} pixels (tolerance {rp.tolerance}) · statistics {rp.statistics_equal ? "equal" : "differ"}</div>
+      )}
+      <div style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "var(--font-mono)", wordBreak: "break-all", marginTop: 4 }}>{m.output.s3_uri} · sha256 {m.output.sha256.slice(0, 16)}…</div>
     </div>
   );
 }

@@ -8,6 +8,14 @@ import { Spinner } from "../../../shared/components/Spinner";
 
 // Tiles come only from the API (M02-S4): it checks access, picks the stored object and renders it
 // with fixed parameters. The browser never names a raster and never reaches the tiler.
+// What each operation's layer is, said on the layer itself (a preview is not analysis).
+const LAYER_KIND: Record<string, string> = {
+  sentinel2_ndvi: "NDVI",
+  ndvi_difference: "NDVI difference (later − earlier)",
+  source_preview: "Provider true colour, not analysis",
+  replay: "Replay check",
+};
+
 function experimentTileUrl(experimentId: string): string {
   return `${window.location.origin}/api/v1/processing-experiments/${encodeURIComponent(experimentId)}/tiles/{z}/{x}/{y}.png`;
 }
@@ -151,9 +159,7 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
           <LayerRow
             key={job.job_id}
             experimentId={job.experiment_id}
-            label={job.operation_name === "source_preview"
-              ? `${job.experiment_name}: provider true colour, not analysis (${new Date(job.finished_at!).toLocaleDateString()})`
-              : `NDVI · ${job.experiment_name} (${new Date(job.finished_at!).toLocaleDateString()})`}
+            label={`${LAYER_KIND[job.operation_name] ?? job.operation_name} · ${job.experiment_name} (${new Date(job.finished_at!).toLocaleDateString()})`}
             enabled={!!enabled[job.job_id]}
             onToggle={() => toggleLayer(job.job_id)}
             opacity={opacity[job.job_id] ?? 0.8}
@@ -164,7 +170,7 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
 
         {activeLayers.length > 0 && (
           <p style={{ margin: "10px 0 0", fontSize: 11, color: "var(--text-muted)" }}>
-            NDVI layers: colormap rdylgn over −1 to 1. Source previews: the provider's own true-colour image of that evidence version, clipped to the area; no stretch or colour of ours, and no measurement.
+            Each layer keeps its own legend; no shared scale is implied. NDVI: colormap rdylgn over −1 to 1. NDVI difference (later − earlier): colormap rdbu over −0.5 to +0.5, blue = higher later, red = lower later; pixels missing in either date are empty, not 0. Source previews: the provider's own true-colour image, clipped to the area; no stretch or colour of ours, and no measurement. Replays draw with their original's legend.
           </p>
         )}
       </div>

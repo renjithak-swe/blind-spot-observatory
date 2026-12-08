@@ -61,5 +61,33 @@ export const processingApi = {
     apiFetch<JobDetail>(`/api/v1/processing-jobs/${jobId}`),
 
   getManifest: (experimentId: string) =>
-    apiFetch<Record<string, unknown>>(`/api/v1/processing-experiments/${experimentId}/manifest`),
+    apiFetch<ManifestResponse>(`/api/v1/processing-experiments/${experimentId}/manifest`),
 };
+
+type Areas = Record<string, number>;
+
+/** What a published job records (worker manifest.py); `method` is present for M05 methods. */
+export interface Manifest {
+  operation: { name: string; version: string; parameters?: Record<string, unknown> };
+  inputs: string[];
+  produced_at: string;
+  output: { s3_uri: string; sha256: string; crs: string; shape: [number, number] };
+  method?: {
+    profile?: { id: string; validation: string };
+    statistics?: {
+      aoi_area_m2?: number; valid_area_m2?: number; usable_coverage?: number | null; excluded_area_m2?: Areas;
+      ndvi?: { mean_area_weighted: number; p10: number; p50: number; p90: number } | null;
+      common_valid_area_m2?: number; missing_area_m2?: Areas;
+      difference?: { mean_area_weighted: number; p10: number; p50: number; p90: number } | null;
+    };
+    replay?: { reproduced: boolean; max_abs_difference: number | null; compared_pixels: number; tolerance: number;
+               statistics_equal: boolean; original_manifest_id: string };
+  } | null;
+}
+
+export interface ManifestResponse {
+  manifest_id: string;
+  checksum: string;
+  published_at: string;
+  manifest: Manifest;
+}

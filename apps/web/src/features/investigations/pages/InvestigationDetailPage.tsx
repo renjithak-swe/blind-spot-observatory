@@ -15,6 +15,7 @@ import { ContributionForm } from "../../contributions/components/ContributionFor
 import { ProposalList } from "../../proposals/components/ProposalList";
 import { ProposalForm } from "../../proposals/components/ProposalForm";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
+import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
 import { LimitationsPanel } from "../../limitations/components/LimitationsPanel";
 import { AnnotationPanel } from "../../annotations/components/AnnotationPanel";
 import { ComparisonStudio } from "../components/ComparisonStudio";
@@ -385,6 +386,10 @@ export function InvestigationDetailPage() {
               <h2 style={{ fontSize: 16 }}>Spatial view</h2>
               <p>Spatial view of the study area. Toggle layers from completed jobs: NDVI products, and source previews (the provider's own true-colour image of an evidence version, for looking, not measuring).</p>
             </div>
+            <section aria-labelledby="processing-heading" style={{ marginBottom: 24 }}>
+              <h3 id="processing-heading" style={{ fontSize: 14, margin: "0 0 10px" }}>Processing jobs</h3>
+              <ProcessingPanel investigationId={inv.id} />
+            </section>
             <ComparisonMapView investigationId={inv.id} />
           </div>
         )}
