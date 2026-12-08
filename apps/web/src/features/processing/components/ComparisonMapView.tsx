@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { processingApi } from "../api";
 import { investigationsApi } from "../../investigations/api";
@@ -51,14 +51,17 @@ function LayerRow({
     enabled,
   });
 
-  // Publish layer config upward when manifest arrives or enabled changes
-  if (enabled && manifest) {
-    const content = manifest as unknown as ManifestContent;
-    const tileUrl = cogTileUrl(content.output.s3_uri);
-    onLayer({ id: experimentId, tileUrl, opacity, label });
-  } else if (!enabled) {
-    onLayer(null);
-  }
+  // Publish layer config upward when manifest arrives or enabled changes. In an effect, not during
+  // render: a new layer object per render looped parent updates (React error #185, found in S2A).
+  // Opacity is applied by the parent, so it is not a dependency here.
+  useEffect(() => {
+    if (enabled && manifest) {
+      const content = manifest as unknown as ManifestContent;
+      onLayer({ id: experimentId, tileUrl: cogTileUrl(content.output.s3_uri), opacity, label });
+    } else if (!enabled) {
+      onLayer(null);
+    }
+  }, [enabled, manifest, experimentId, label]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid var(--border)" }}>

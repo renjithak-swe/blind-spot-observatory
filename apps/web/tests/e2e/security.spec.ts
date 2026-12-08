@@ -3,78 +3,9 @@
 // No real participant data. Every non-local request is recorded and blocked (or, for the one
 // approved thumbnail host, answered locally), so the tests never reach the internet.
 import { expect, test, type Page } from "@playwright/test";
+import { INV_ID, APPROVED_HOST, nonBasemapHosts, SQUARE, annotation, investigation, mockApp } from "./fixtures";
 
-const INV_ID = "00000000-0000-4000-8000-000000000001";
-const APPROVED_HOST = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com";
-// Constant basemap tile hosts in the app (not data-driven); requests to them are blocked here.
-const BASEMAP_HOSTS = new Set(["tile.openstreetmap.org", "server.arcgisonline.com"]);
-const nonBasemapHosts = (urls: string[]) => [...new Set(urls.map((u) => new URL(u).hostname))].filter((h) => !BASEMAP_HOSTS.has(h));
-const PNG_1PX = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-  "base64",
-);
-
-// Square around the map's default centre (InvestigationMap: [77.6478, 12.9153], zoom 12),
-// large enough to sit under the centre of the map canvas.
-const SQUARE = JSON.stringify({
-  type: "Polygon",
-  coordinates: [[[77.60, 12.87], [77.70, 12.87], [77.70, 12.96], [77.60, 12.96], [77.60, 12.87]]],
-});
-
-interface Recorded { external: string[]; unmocked: string[]; dialogs: string[] }
-
-function annotation(description: string, epistemic_class = "SITUATED") {
-  return {
-    id: "00000000-0000-4000-8000-0000000000a1",
-    annotation_type: "SPATIAL",
-    epistemic_class,
-    description,
-    has_geometry: true,
-    geometry_geojson: SQUARE,
-    temporal_start: null,
-    temporal_end: null,
-    evidence_version_id: null,
-    created_at: "2026-12-01T00:00:00Z",
-  };
-}
-
-const investigation = {
-  id: INV_ID,
-  slug: "synthetic-test",
-  title: "Synthetic test investigation",
-  status: "ACTIVE",
-  created_at: "2026-12-01T00:00:00Z",
-  updated_at: "2026-12-01T00:00:00Z",
-  primary_question: "Synthetic question?",
-  questions: [],
-  aoi: null,
-};
-
-async function mockApp(page: Page, api: Record<string, unknown>): Promise<Recorded> {
-  const rec: Recorded = { external: [], unmocked: [], dialogs: [] };
-  page.on("dialog", (d) => {
-    rec.dialogs.push(`${d.type()}: ${d.message()}`);
-    void d.dismiss();
-  });
-  await page.route("**/*", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.hostname === "127.0.0.1" || url.hostname === "localhost") {
-      if (!url.pathname.startsWith("/api/")) return route.fallback();
-      const key = `${route.request().method()} ${url.pathname}`;
-      if (key in api) return route.fulfill({ json: api[key] });
-      rec.unmocked.push(key);
-      return route.fulfill({ status: 404, json: { detail: "not mocked" } });
-    }
-    rec.external.push(url.href);
-    if (url.hostname === APPROVED_HOST) {
-      return route.fulfill({ contentType: "image/png", body: PNG_1PX });
-    }
-    return route.abort("blockedbyclient");
-  });
-  return rec;
-}
-
-function popupApi(description: string, epistemic_class?: string) {
+export function popupApi(description: string, epistemic_class?: string) {
   return {
     [`GET /api/v1/investigations/${INV_ID}`]: investigation,
     [`GET /api/v1/investigations/${INV_ID}/evidence`]: [],
