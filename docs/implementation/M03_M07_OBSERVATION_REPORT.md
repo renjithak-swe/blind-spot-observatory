@@ -33,3 +33,34 @@ Commits: `7f10554` (S1a), `620241d` (S1b), `39875d2` (S2), `bcfec2d` (S3). Decis
 - An automated accessibility scanner (axe-core) would be a new dependency; not added.
 
 **M03 verdict:** engineering criteria verified locally; T24 partial; release condition open (participants).
+
+## M04 — Sources, evidence and source imagery
+
+Commits: `42a5b56` (S1), `f01741e` (S2), `a37573b` + `bc10837` (S3), `b0a5b29` (S4a), `996541d` (S4b). Decisions D-M04-1..6. Study: [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md).
+
+| DoD criterion | Status | Evidence |
+|---|---|---|
+| Earth Search evaluated by live smoke and fixtures | **Verified** | Live trace of both catalogues saved as fixtures (`live_20261209_*`). Explore, studio and the evidence panel default to Earth Search (no credentials); the Copernicus adapter is kept |
+| Licence, product/baseline, exact source snapshot, asset representation recorded | **Verified** | Passport: licence snapshotted per version from the live collection (0028); baseline; snapshot id and sha256; per-asset scale, offset, nodata and type (absent = UNKNOWN). The passport UI had never matched the API and was fixed. Real journey screenshot `evidence/m04-s4-passport.png` |
+| Provider error, truncated, no matches, unsupported source stay distinct (T02) | **Verified** | Outcome `complete` / `truncated` / `no_matches`; errors `provider_not_configured` / `provider_disabled` / `collection_not_supported` / `provider_timeout` / `provider_error`; each shown in its own words (e2e for 504, 502, 422); no fallback provider |
+| Bounded search, pagination, completeness | **Verified** | Pages followed to the cap; provider `next` links must stay on the endpoint host. Live: CDSE 130/241 in 4 requests, Earth Search 130/243 in 3, all on the configured host |
+| Cloud filter honesty | **Defect found and fixed** | Earth Search ignored the CQL2 filter silently (a "≤30 %" search returned 99 % scenes). It now uses the `query` extension, or filters locally with an unknown total; `cloud_filter` is reported |
+| Duplicate acquisitions do not erase product differences (T03) | **Verified** | One `acquisition_key` rule for discovery and registration (0027). Both catalogues give the same key for the same acquisition; reprocessed baselines are grouped, not merged; unknown identity is counted apart. Recorded deviation from ARCHITECTURE §77 (D-M04-4) |
+| Raster access efficiency study | **Verified, adopted** | Guarded range reads through rasterio `opener=` over the SSRF-pinned client. Pixel hashes equal the `/vsicurl/` and whole-file paths. Real NDVI 25 s (was 225–1417 s); 3.5 MB read instead of 483 MB |
+| Approved staged assets via authorized internal TiTiler | **Verified** | `source_preview 1.0.0`: provider TCI clipped by the worker, fenced, manifest + ETag, read-only tiler key; owner 200, guest 404 (storage-check). Real UI journey: `evidence/m04-s4-source-preview-map.png` |
+| Arbitrary URLs blocked, no remote tiler egress (T22) | **Verified** | Only products-bucket objects rendered, with render parameters fixed per operation. Live: the tiler cannot resolve the internet, reach the metadata IP or fetch via GDAL `/vsicurl/` |
+| Burst panning and resource limits (T22) | **Verified** | 200 concurrent tiles: 200/204/503 only (Retry-After 1), tiler peak 248–450 MB under its 2 GiB cgroup limit, still answering afterwards |
+| No synthetic imagery presented as observation | **Verified** | No bundled images; honest fallbacks; Esri basemap labelled "Mixed dates, not evidence" (e2e) |
+
+**Ledger correction (D-M04-2):** the M03-S3 and M04-S1 e2e rows claimed exit 0 while one test had failed (`tail -1` hid it). Rows corrected; gates now read pass and fail lines and exit codes.
+
+**Recorded for M05 (D-M04-6):**
+- The NDVI form submits two inputs to a one-scene operation, so it always fails with INPUT_COUNT_UNSUPPORTED.
+- Shed tiles are not retried by the map.
+- Evidence version numbers count across investigations.
+
+**Not done:**
+- No automated live-provider smoke in CI (network, by design).
+- The ETag is not a content digest; recorded as a limitation in every manifest input.
+
+**M04 verdict:** DoD criteria verified locally on the real stack and live catalogues. No owner decision is required.

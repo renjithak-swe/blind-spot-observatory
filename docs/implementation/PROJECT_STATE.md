@@ -25,7 +25,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M01 P0 | M00 | Partial: identity, policy, ownership verified (S1–S3); OIDC BFF implemented, verified against a synthetic issuer (S4, D-F-1) | Open: real Auth0 tenant verification (owner), exports/aggregates, consent semantics. Foundation report §3 |
 | M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore — drill verified 0 failed (D-F-2..4, D-F-10, D-F-11, D-F-13) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
 | M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
-| M04 P0 | M03,M02 | In progress: S1 honest discovery (T02), S2 acquisition identity (T03), S3 guarded AOI range reads + study (D-M04-1..3) verified locally; open: S4 staged source previews, Sensor Passport license/baseline/representation, T22 gaps | RASTER_ACCESS_STUDY.md; observation report M04 section pending |
+| M04 P0 | M03,M02 | Engineering verified locally (S1–S4b, D-M04-1..6): T02, T03, raster study adopted, passport, source previews, T22 live | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M04; [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md); open items for M05 in D-M04-6 |
 | M05 P0 | M04,M02 | Partial (H5) | See inventory |
 | M06 P0 | M05 | Missing | See inventory |
 | M07 P0 | M06 | Partial | See inventory |
