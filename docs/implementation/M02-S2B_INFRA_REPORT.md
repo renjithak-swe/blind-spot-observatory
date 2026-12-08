@@ -1,6 +1,6 @@
 # M02-S2B — Infrastructure hardening report
 
-**Date:** 2026-12-08 · **Commits:** `1359882`, `3ed8737`, `8dd8339` (compose `BSO_ENV`), `86fa2f1`, `ff20c16`, review fixes `(next commit)` · **No Kubernetes. No production environment exists, so nothing here is verified against one.**
+**Date:** 2026-12-08 · **Commits:** `1359882`, `3ed8737`, `8dd8339` (compose `BSO_ENV`), `86fa2f1`, `ff20c16`, review fixes `b14a031` · **No Kubernetes. No production environment exists, so nothing here is verified against one.**
 
 ## Configuration: dev / test / prod
 
