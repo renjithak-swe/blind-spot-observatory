@@ -25,6 +25,11 @@ import asyncpg
 
 MANIFEST_SCHEMA_VERSION = "1.0"
 
+# Operations whose output is for looking at, not a measurement: their manifest and object are
+# published (tiles, provenance), but no evidence is created, so they can never be cited, compared or
+# derived from as data (D-M04-8).
+VISUAL_ONLY_OPERATIONS = frozenset({"source_preview"})
+
 
 class StaleLease(Exception):
     """The attempt lost its lease before publishing."""
@@ -103,28 +108,8 @@ async def publish_manifest(
                         "output_bytes": manifest["output"]["bytes"]}),
             json.dumps({"status": "NOT_ASSESSED"}), now)
 
-        # The derived product is new evidence: one version, scoped to this investigation, linked to
-        # every input version it was computed from (invariant 5).
-        ev_id = await conn.fetchval("""
-            INSERT INTO bso.evidence (title, evidence_kind, epistemic_class)
-            VALUES ($1, 'DERIVED_PRODUCT', 'EMPIRICAL') RETURNING id
-        """, f"{op['name']} v{op['version']} output")  # epistemic class of derived products: M05 (D-S5-1)
-        ev_ver_id = await conn.fetchval(
-            "INSERT INTO bso.evidence_version (evidence_id, version_number) VALUES ($1, 1) RETURNING id", ev_id)
-        await conn.execute("""INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)
-                              VALUES ($1, $2) ON CONFLICT DO NOTHING""", investigation_id, ev_id)
-        await conn.execute("""INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id)
-                              VALUES ($1, $2)""", investigation_id, ev_ver_id)
-        for source in manifest["inputs"]:
-            await conn.execute("""
-                INSERT INTO bso.derived_from_link
-                    (derived_evidence_version_id, source_evidence_version_id, derivation_method)
-                VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
-            """, ev_ver_id, uuid.UUID(source), f"{op['name']}@{op['version']}")
-        await conn.execute("""
-            INSERT INTO bso.derived_product (evidence_version_id, processing_manifest_id, product_type)
-            VALUES ($1, $2, $3)
-        """, ev_ver_id, manifest_id, op["name"])
+        if op["name"] not in VISUAL_ONLY_OPERATIONS:
+            await _derived_evidence(conn, investigation_id, manifest_id, manifest)
 
         await conn.execute("""
             UPDATE bso.processing_job
@@ -133,3 +118,30 @@ async def publish_manifest(
             WHERE id = $3
         """, manifest_id, now, job_id)
     return uuid.UUID(str(manifest_id))
+
+
+async def _derived_evidence(conn: asyncpg.Connection, investigation_id: uuid.UUID, manifest_id: Any,
+                            manifest: dict[str, Any]) -> None:
+    op = manifest["operation"]
+    # The derived product is new evidence: one version, scoped to this investigation, linked to
+    # every input version it was computed from (invariant 5).
+    ev_id = await conn.fetchval("""
+        INSERT INTO bso.evidence (title, evidence_kind, epistemic_class)
+        VALUES ($1, 'DERIVED_PRODUCT', 'EMPIRICAL') RETURNING id
+    """, f"{op['name']} v{op['version']} output")  # epistemic class of derived products: M05 (D-S5-1)
+    ev_ver_id = await conn.fetchval(
+        "INSERT INTO bso.evidence_version (evidence_id, version_number) VALUES ($1, 1) RETURNING id", ev_id)
+    await conn.execute("""INSERT INTO bso.investigation_evidence (investigation_id, evidence_id)
+                          VALUES ($1, $2) ON CONFLICT DO NOTHING""", investigation_id, ev_id)
+    await conn.execute("""INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id)
+                          VALUES ($1, $2)""", investigation_id, ev_ver_id)
+    for source in manifest["inputs"]:
+        await conn.execute("""
+            INSERT INTO bso.derived_from_link
+                (derived_evidence_version_id, source_evidence_version_id, derivation_method)
+            VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+        """, ev_ver_id, uuid.UUID(source), f"{op['name']}@{op['version']}")
+    await conn.execute("""
+        INSERT INTO bso.derived_product (evidence_version_id, processing_manifest_id, product_type)
+        VALUES ($1, $2, $3)
+    """, ev_ver_id, manifest_id, op["name"])

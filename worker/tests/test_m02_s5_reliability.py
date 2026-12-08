@@ -447,3 +447,17 @@ async def test_a_hung_renewal_does_not_hang_the_worker(pool, seed, tmp_path, mon
                                               limits=limits(tmp_path, lease_seconds=2, heartbeat_seconds=0.3)), 10)
     assert outcome == "LOST"
     assert await attempts(pool, job) == [(1, "RUNNING", None)]
+
+
+async def test_a_visual_only_operation_publishes_no_evidence(pool, seed, tmp_path) -> None:
+    """source_preview is for looking, not measuring: manifest and object yes, evidence no (D-M04-8)."""
+    job = await seed("source_preview")
+    work = tmp_path / "work"
+    work.mkdir()
+    ops = {("source_preview", "1"): "s5_ops:ok"}
+    assert await run_once(pool, "w1", LocalStorage(tmp_path / "s3"), operations=ops, limits=limits(work)) == "SUCCEEDED"
+    row = await job_row(pool, job)
+    assert await count(pool, "SELECT count(*) FROM bso.derived_product WHERE processing_manifest_id = $1",
+                       row["result_manifest_id"]) == 0
+    assert await count(pool, "SELECT count(*) FROM bso.investigation_evidence WHERE investigation_id = $1",
+                       job.investigation_id) == 1  # only the input

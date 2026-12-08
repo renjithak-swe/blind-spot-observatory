@@ -77,7 +77,7 @@ Commits: `42a5b56` (S1), `f01741e` (S2), `a37573b` + `bc10837` (S3), `b0a5b29` (
 - No release or deployment is authorized in this batch.
 
 **Checks after the review (D-M04-7):**
-- Previews cannot become evidence or comparison inputs: `derived_from` and comparisons take evidence versions only.
+- Previews cannot become evidence: the first version of this claim was false (publication made every output evidence). Fixed in D-M04-8; visual-only operations now publish no evidence.
 - Version listings do not leak across accounts (checked live: B saw only its own version; a guest got 404). Version numbers still reveal how many other registrations of a public item exist.
 - The preview button follows the job to its final state.
 
