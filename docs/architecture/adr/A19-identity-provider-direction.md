@@ -1,6 +1,6 @@
 # A19 identity provider direction (extends A09)
 
-**Status:** Accepted with validation conditions (D-S1-4, 2026-12-08). OIDC direction approved; provider not selected, no external IdP before a reviewed selection ADR. Was: Proposed, 2026-12-08 (owner direction Q-09). **The provider is not selected.** Do not deploy an external IdP until a reviewed ADR selects one.
+**Status:** Accepted with validation conditions (D-F-7, owner 2026-12-08). **Initial provider: Auth0 free tier** (Q-09, D-F-1), Google + GitHub social login, behind the provider-independent BFF (A09). Not an irreversible dependency: BSO keeps (issuer, subject) → actor mapping and all authorisation. Conditions before participant release: free-tier limits, admin count, MFA availability, account recovery, privacy terms and DPA reviewed; real-tenant verification recorded (AUTH0_SETUP.md §9). The community authentication policy remains open. Previous: Accepted with validation conditions (D-S1-4, 2026-12-08). OIDC direction approved; provider not selected, no external IdP before a reviewed selection ADR. Was: Proposed, 2026-12-08 (owner direction Q-09). **The provider is not selected.** Do not deploy an external IdP until a reviewed ADR selects one.
 
 ## Decision (direction only)
 1. **Provider-independent OIDC.**

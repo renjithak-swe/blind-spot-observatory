@@ -1,6 +1,6 @@
 # A14 prototype
 
-**Status:** Proposed (D-S1-4, 2026-12-08). Prototype role depends on participant validation. Was: Proposed architecture baseline; implementation and validation tracked separately.
+**Status:** Accepted for the prototype phase (D-F-7, owner 2026-12-08). Not a decision about the participant-facing product; revisit after participant validation. Previous: Proposed (D-S1-4, 2026-12-08). Prototype role depends on participant validation. Was: Proposed architecture baseline; implementation and validation tracked separately.
 
 ## Options considered
 
