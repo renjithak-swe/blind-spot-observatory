@@ -123,4 +123,6 @@ Cross-zone and unvalidated harmonisation stay unavailable.
 - The evidence list does not yet say "not validated".
 - There is no UI to start a difference or a replay; both are API only, pending M06 Comparison Studio.
 
-**M05 verdict (corrected, D-M05-5):** not yet complete. The engineering DoD rows are verified, except T33 area weighting (partial). The approval's Comparison Studio / Many Eyes Lens experience is in progress as M05-S5. The difference ordering defect is fixed (server orders by acquisition time). The release condition awaits a scientific reviewer.
+| Comparison Studio / Many Eyes Lens experience (approval §7) | **Verified** (D-M05-6) | Map tab: compare two NDVI results with the server's verdict and reasons; difference only when allowed; replay button; side by side, synchronized maps with per-layer side, opacity and legend; pixel inspection (no valid value ≠ 0); shed tiles retried. Live: `evidence/m05-compare-journey.png` |
+
+**M05 verdict (D-M05-5, D-M05-6):** engineering DoD verified locally on the real stack, including the approval's comparison experience. Two items stay open: T33 area weighting at the area's edge is partial and moves to M06's fractional weights; the release condition awaits a scientific reviewer.

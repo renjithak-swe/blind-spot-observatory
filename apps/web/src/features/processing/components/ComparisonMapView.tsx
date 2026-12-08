@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { processingApi } from "../api";
+import { processingApi, type JobSummary, type PointValue } from "../api";
 import { investigationsApi } from "../../investigations/api";
 import { annotationsApi } from "../../annotations/api";
-import { InvestigationMap, type RasterLayer, type AnnotationFeature } from "../../../shared/map/InvestigationMap";
+import { InvestigationMap, type RasterLayer, type AnnotationFeature, type MapView } from "../../../shared/map/InvestigationMap";
+import { experimentTileUrl } from "../../../shared/map/tileProtocol";
 import { Spinner } from "../../../shared/components/Spinner";
 
 // Tiles come only from the API (M02-S4): it checks access, picks the stored object and renders it
@@ -16,10 +17,6 @@ const LAYER_KIND: Record<string, string> = {
   replay: "Replay check",
 };
 
-function experimentTileUrl(experimentId: string): string {
-  return `${window.location.origin}/api/v1/processing-experiments/${encodeURIComponent(experimentId)}/tiles/{z}/{x}/{y}.png`;
-}
-
 function LayerRow({
   experimentId,
   label,
@@ -28,6 +25,8 @@ function LayerRow({
   opacity,
   onOpacity,
   onLayer,
+  side,
+  onSide,
 }: {
   experimentId: string;
   label: string;
@@ -36,6 +35,8 @@ function LayerRow({
   opacity: number;
   onOpacity: (v: number) => void;
   onLayer: (layer: RasterLayer | null) => void;
+  side?: "left" | "right";
+  onSide: (v: "left" | "right") => void;
 }) {
   const { data: manifest, isLoading, error } = useQuery({
     queryKey: ["manifest", experimentId],
@@ -62,6 +63,12 @@ function LayerRow({
         {isLoading && enabled && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--text-muted)" }}>loading…</span>}
         {error && enabled && <span style={{ marginLeft: 6, fontSize: 11, color: "#991B1B" }}>manifest error</span>}
       </label>
+      {enabled && manifest && side && (
+        <select value={side} onChange={(e) => onSide(e.target.value as "left" | "right")} aria-label="Map side" style={{ fontSize: 11 }}>
+          <option value="left">Left map</option>
+          <option value="right">Right map</option>
+        </select>
+      )}
       {enabled && manifest && (
         <input
           type="range"
@@ -127,9 +134,28 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
     });
   }
 
-  const activeLayers: RasterLayer[] = succeededJobs
-    .filter((j) => enabled[j.job_id] && layerMap[j.job_id])
+  // Side by side: two synchronized maps, each layer assigned to one side (Many Eyes Lens).
+  const [split, setSplit] = useState(false);
+  const [side, setSide] = useState<Record<string, "left" | "right">>({});
+  const [view, setView] = useState<MapView | null>(null);
+  const [inspected, setInspected] = useState<{ lng: number; lat: number; rows: Array<{ job: JobSummary; label: string; result: PointValue | null; error?: string }> } | null>(null);
+
+  const activeJobs = succeededJobs.filter((j) => enabled[j.job_id] && layerMap[j.job_id]);
+  const layersFor = (which: "left" | "right" | "all"): RasterLayer[] => activeJobs
+    .filter((j) => which === "all" || (side[j.job_id] ?? "left") === which)
     .map((j) => ({ ...layerMap[j.job_id]!, opacity: opacity[j.job_id] ?? 0.8 }));
+  const activeLayers = layersFor("all");
+
+  // Pixel inspection: the stored value of each visible layer at the clicked point.
+  async function inspect(at: { lng: number; lat: number }) {
+    if (!activeJobs.length) return;
+    const rows = await Promise.all(activeJobs.map(async (job) => {
+      const label = layerMap[job.job_id]!.label;
+      try { return { job, label, result: await processingApi.point(job.experiment_id, at.lng, at.lat) }; }
+      catch (e) { return { job, label, result: null, error: String(e) }; }
+    }));
+    setInspected({ ...at, rows });
+  }
 
   return (
     <div>
@@ -165,8 +191,17 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
             opacity={opacity[job.job_id] ?? 0.8}
             onOpacity={(v) => setOpacity((prev) => ({ ...prev, [job.job_id]: v }))}
             onLayer={(layer) => updateLayer(job.job_id, layer)}
+            side={split ? (side[job.job_id] ?? "left") : undefined}
+            onSide={(v) => setSide((prev) => ({ ...prev, [job.job_id]: v }))}
           />
         ))}
+
+        {succeededJobs.length > 0 && (
+          <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 10, fontSize: 12 }}>
+            <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />
+            Side by side: two synchronized maps, each layer on the side you choose
+          </label>
+        )}
 
         {activeLayers.length > 0 && (
           <p style={{ margin: "10px 0 0", fontSize: 11, color: "var(--text-muted)" }}>
@@ -175,11 +210,57 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
         )}
       </div>
 
-      <InvestigationMap
-        layers={activeLayers}
-        aoiGeojson={inv?.aoi?.geometry_geojson}
-        annotations={spatialAnnotations}
-      />
+      {split ? (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {(["left", "right"] as const).map((which) => (
+            <div key={which} aria-label={`${which} map`}>
+              <InvestigationMap
+                layers={layersFor(which)}
+                aoiGeojson={inv?.aoi?.geometry_geojson}
+                annotations={spatialAnnotations}
+                onMapClick={inspect}
+                view={view}
+                onViewChange={setView}
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <InvestigationMap
+          layers={activeLayers}
+          aoiGeojson={inv?.aoi?.geometry_geojson}
+          annotations={spatialAnnotations}
+          onMapClick={inspect}
+        />
+      )}
+
+      <div aria-live="polite" style={{ marginTop: 8, fontSize: 12 }}>
+        {activeLayers.length > 0 && !inspected && (
+          <p style={{ margin: 0, color: "var(--text-muted)" }}>Click the map to read each visible layer's stored value at that point.</p>
+        )}
+        {inspected && (
+          <table className="data-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+            <caption style={{ textAlign: "left", fontWeight: 600, marginBottom: 4 }}>
+              Values at {inspected.lat.toFixed(5)}, {inspected.lng.toFixed(5)} (the 10 m pixel containing the point)
+            </caption>
+            <thead><tr><th style={{ textAlign: "left" }}>Layer</th><th style={{ textAlign: "left" }}>Value</th></tr></thead>
+            <tbody>
+              {inspected.rows.map(({ job, label, result, error }) => (
+                <tr key={job.job_id}>
+                  <td>{label}</td>
+                  <td style={{ fontFamily: "var(--font-mono)" }}>
+                    {error ? `unavailable (${error})`
+                      : !result!.inside_raster ? "outside this layer"
+                      : result!.value === null ? (job.operation_name === "source_preview" ? "no value (a picture, not a measurement)" : "no valid value: excluded by the mask or outside the area, not 0")
+                      : job.operation_name === "source_preview" ? "a picture, not a measurement"
+                      : result!.value.toFixed(4)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 }

@@ -36,3 +36,45 @@ test("Map tab: Compute NDVI submits one scene to sentinel2_ndvi 2.0.0 over the a
     parameters: { cloud_mask_policy: "strict" }, inputs: [{ evidence_version_id: VER, input_order: 0 }] });
   expect((sent[0] as { inputs: unknown[] }).inputs).toHaveLength(1);
 });
+
+// M05-S5: two NDVI results → the server's compatibility verdict → difference only when allowed.
+const job = (n: number, op = "sentinel2_ndvi") => ({
+  job_id: `00000000-0000-4000-8000-00000000000${n}`, status: "SUCCEEDED", created_at: "2026-12-09T00:00:00Z",
+  started_at: null, finished_at: "2026-12-09T00:01:00Z", error_code: null,
+  experiment_id: `00000000-0000-4000-8000-0000000000f${n}`, experiment_name: `NDVI ${n}`, operation_name: op,
+  operation_version: op === "sentinel2_ndvi" ? "2.0.0" : "1.0.0", aoi_version_id: AOI.id,
+  product_version_id: `00000000-0000-4000-8000-0000000000d${n}` });
+
+for (const [allowed, reasons] of [[true, []], [false, ["computed on different grids"]]] as const) {
+  test(`Compare two NDVI results: difference ${allowed ? "offered" : "refused with the server's reasons"}`, async ({ page }) => {
+    await mockApp(page, {
+      ...popupApi("x"),
+      [`GET /api/v1/investigations/${INV_ID}`]: { ...investigation, aoi: AOI },
+      [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [job(1), job(2), job(3, "source_preview")],
+      [`GET /api/v1/evidence-versions/${job(1).product_version_id}/compatibility/${job(2).product_version_id}`]: {
+        quantitative: { allowed, reasons }, visual: { allowed: true, how: "side by side" } },
+    });
+    const sent: unknown[] = [];
+    await page.route("**/api/v1/processing-experiments", async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: 422, json: { detail: "stopped by the test" } });
+    });
+    await page.goto(`/investigations/${INV_ID}`);
+    await page.getByRole("button", { name: /^Map/ }).click();
+    await page.getByRole("button", { name: "+ Compare two NDVI results" }).click();
+    await expect(page.getByLabel("First result").locator("option")).toHaveCount(3);  // a preview is not an NDVI result
+    await page.getByLabel("First result").selectOption(job(1).job_id);
+    await page.getByLabel("Second result").selectOption(job(2).job_id);
+    const submit = page.getByRole("button", { name: "Compute difference" });
+    if (!allowed) {
+      await expect(page.getByRole("status")).toContainText("computed on different grids");
+      await expect(submit).toBeDisabled();
+      return;
+    }
+    await expect(page.getByRole("status")).toContainText("Numeric difference allowed");
+    await submit.click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ operation_name: "ndvi_difference", operation_version: "1.0.0", aoi_version_id: AOI.id,
+      inputs: [{ evidence_version_id: job(1).product_version_id }, { evidence_version_id: job(2).product_version_id }] });
+  });
+}

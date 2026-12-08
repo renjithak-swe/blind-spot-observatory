@@ -13,7 +13,9 @@ Pass Python datetime for timestamptz, Python list for text[].
 
 from __future__ import annotations
 
+import json
 import logging
+import math
 import re
 from typing import Annotated, Any
 from uuid import UUID
@@ -442,7 +444,10 @@ async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: Opti
                    pj.started_at::text, pj.finished_at::text,
                    pj.error_code,
                    pe.id AS experiment_id, pe.name AS experiment_name,
-                   pe.operation_name, pe.operation_version
+                   pe.operation_name, pe.operation_version, pe.aoi_version_id::text AS aoi_version_id,
+                   (SELECT dp.evidence_version_id::text FROM bso.derived_product dp
+                      JOIN bso.processing_manifest m ON m.id = dp.processing_manifest_id
+                     WHERE m.processing_job_id = pj.id LIMIT 1) AS product_version_id
             FROM bso.processing_job pj
             JOIN bso.processing_experiment pe ON pe.id = pj.experiment_id
             WHERE pe.investigation_id = CAST(:inv AS uuid)
@@ -463,6 +468,8 @@ async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: Opti
             "experiment_name": r.experiment_name,
             "operation_name": r.operation_name,
             "operation_version": r.operation_version,
+            "aoi_version_id": r.aoi_version_id,
+            "product_version_id": r.product_version_id,  # the DERIVED_PRODUCT evidence it published, if any
         }
         for r in rows.fetchall()
     ]
@@ -588,6 +595,46 @@ async def get_tile(
         log.warning("tiler answered %s for an experiment tile", resp.status_code)
         raise HTTPException(status_code=502, detail="Raster unavailable")
     return Response(content=resp.content, media_type="image/png", headers=headers)
+
+
+@router.get(
+    "/api/v1/processing-experiments/{experiment_id}/point/{lon}/{lat}",
+    dependencies=[admission.rate_limit("tiles", lambda: admission.Limit(
+        settings.tiles_per_minute, settings.tiles_per_minute // 4))],
+)
+async def get_point(
+    experiment_id: UUID,
+    lon: Annotated[float, Path(ge=-180, le=180)],
+    lat: Annotated[float, Path(ge=-85.06, le=85.06)],
+    actor: OptionalActorDep,
+) -> dict[str, Any]:
+    """Pixel inspection: the published product's value at one point. None means no valid value
+    there (masked, outside the area, or outside the raster): never read as zero (invariant 1)."""
+    async with async_session_factory() as db:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with db.begin():
+            await policy.require_child(db, actor, "processing_experiment", experiment_id)
+            manifest = (await _latest_manifest(db, experiment_id)).manifest_content
+            uri = _product_uri(manifest)
+    if not settings.tiler_url:
+        raise HTTPException(status_code=503, detail="Raster tiles are not configured")
+    global _tiles_inflight
+    if _tiles_inflight >= settings.max_tiler_concurrency:
+        raise HTTPException(status_code=503, detail="Raster tiles are busy; retry shortly", headers={"Retry-After": "1"})
+    _tiles_inflight += 1
+    try:
+        resp = await fetch_tile(f"{settings.tiler_url.rstrip('/')}/cog/point/{lon},{lat}", {"url": uri})
+    finally:
+        _tiles_inflight -= 1
+    answer: dict[str, Any] = {"lon": lon, "lat": lat, "inside_raster": False, "value": None}
+    if resp.status_code == 500 and "outside dataset bounds" in resp.text:
+        return answer
+    if resp.status_code != 200:
+        log.warning("tiler answered %s for a point query", resp.status_code)
+        raise HTTPException(status_code=502, detail="Raster unavailable")
+    values = json.loads(resp.text).get("values") or [None]  # json.loads accepts the tiler's NaN
+    v = values[0]
+    answer.update(inside_raster=True, value=float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None)
+    return answer
 
 
 _tiles_inflight = 0

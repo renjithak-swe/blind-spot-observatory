@@ -174,3 +174,25 @@ async def test_render_parameters_follow_the_operation_never_the_request(tiler: l
             tiler.clear()
             assert (await a.c.get(f"/api/v1/processing-experiments/{exp}/tiles/1/0/0.png", headers=a.h)).status_code == 502
             assert tiler == []
+
+
+async def test_point_inspection_reports_missing_as_none_not_zero(tiler: list, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with client() as c:
+        a = await _login(c, f"pt-{uuid4().hex[:6]}")
+        exp = await _published(a)
+        url = f"/api/v1/processing-experiments/{exp}/point/77.66/12.93"
+        assert (await c.get(url)).status_code == 404  # hidden from guests
+
+        def answer(status: int, body: str) -> Any:
+            async def fake(u: str, params: dict[str, str]) -> httpx.Response:
+                return httpx.Response(status, text=body)
+            return fake
+        monkeypatch.setattr(processing, "fetch_tile", answer(200, '{"values":[0.41]}'))
+        assert (await a.c.get(url, headers=a.h)).json() == {"lon": 77.66, "lat": 12.93, "inside_raster": True, "value": 0.41}
+        monkeypatch.setattr(processing, "fetch_tile", answer(200, '{"values":[NaN]}'))
+        assert (await a.c.get(url, headers=a.h)).json()["value"] is None
+        monkeypatch.setattr(processing, "fetch_tile", answer(500, '{"detail":"Point is outside dataset bounds"}'))
+        assert (await a.c.get(url, headers=a.h)).json()["inside_raster"] is False
+        monkeypatch.setattr(processing, "fetch_tile", answer(500, "boom"))
+        assert (await a.c.get(url, headers=a.h)).status_code == 502
+        assert (await a.c.get(url.replace("12.93", "95"), headers=a.h)).status_code == 422

@@ -16,9 +16,16 @@ function statusStyle(s: string): React.CSSProperties {
   return { ...STATUS_STYLE[s] ?? {}, fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 4 };
 }
 
+// Mirrors the API's _REPLAYABLE; the server refuses anything else.
+const REPLAYABLE = new Set(["sentinel2_ndvi 2.0.0", "ndvi_difference 1.0.0"]);
+
 function JobCard({ job, investigationId }: { job: JobSummary; investigationId: string }) {
   const [showManifest, setShowManifest] = useState(false);
   const qc = useQueryClient();
+  const replay = useMutation({
+    mutationFn: async () => processingApi.queueJob((await processingApi.replay(job.experiment_id)).experiment_id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["processing-jobs", investigationId] }),
+  });
 
   const isActive = job.status === "QUEUED" || job.status === "RUNNING";
 
@@ -73,10 +80,21 @@ function JobCard({ job, investigationId }: { job: JobSummary; investigationId: s
             >
               {showManifest ? "Hide details" : "View details"}
             </button>
+            {REPLAYABLE.has(`${job.operation_name} ${job.operation_version}`) && (
+              <button
+                onClick={() => replay.mutate()}
+                disabled={replay.isPending || replay.isSuccess}
+                title="Recompute from the exact recorded inputs and compare with this result"
+                style={{ fontSize: 12, background: "none", border: "1px solid var(--border)", borderRadius: 4, padding: "3px 8px", cursor: "pointer", color: "var(--text-secondary)" }}
+              >
+                {replay.isSuccess ? "Replay queued" : replay.isPending ? "Queuing replay…" : "Replay"}
+              </button>
+            )}
             <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
               Use the Map tab to overlay this result. SUCCEEDED ≠ scientifically suitable — review the comparison assessment first.
             </span>
           </div>
+          {replay.error && <div className="error-box" style={{ marginTop: 6 }}>{String(replay.error)}</div>}
           {showManifest && (
             <div style={{ marginTop: 8 }}>
               {manifest ? <ManifestSummary m={manifest.manifest} /> : <Spinner label="Loading manifest…" />}
@@ -198,8 +216,105 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
   );
 }
 
+function CompareProductsForm({ investigationId, jobs, onDone }: { investigationId: string; jobs: JobSummary[]; onDone: () => void }) {
+  const qc = useQueryClient();
+  // Only published NDVI products can be differenced; the server decides compatibility and order.
+  const products = jobs.filter((j) => j.status === "SUCCEEDED" && j.operation_name === "sentinel2_ndvi" && j.product_version_id);
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const ja = products.find((j) => j.job_id === a);
+  const jb = products.find((j) => j.job_id === b);
+
+  const { data: verdict, error: verdictError } = useQuery({
+    queryKey: ["compatibility", ja?.product_version_id, jb?.product_version_id],
+    queryFn: () => processingApi.compatibility(ja!.product_version_id!, jb!.product_version_id!),
+    enabled: !!ja && !!jb && a !== b,
+  });
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const exp = await processingApi.createExperiment({
+        investigation_id: investigationId,
+        name: `NDVI difference: ${ja!.experiment_name} / ${jb!.experiment_name}`.slice(0, 200),
+        operation_name: "ndvi_difference",
+        operation_version: "1.0.0",
+        parameters: {},
+        aoi_version_id: ja!.aoi_version_id!,
+        // The server orders the two by source acquisition time; roles here are not trusted.
+        inputs: [
+          { evidence_version_id: ja!.product_version_id!, input_role: "earlier", input_order: 0 },
+          { evidence_version_id: jb!.product_version_id!, input_role: "later", input_order: 1 },
+        ],
+      });
+      return processingApi.queueJob(exp.experiment_id);
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["processing-jobs", investigationId] }); onDone(); },
+  });
+
+  const pick = (value: string, set: (v: string) => void, label: string) => (
+    <label className="form-label">
+      {label}
+      <select className="form-select" value={value} onChange={(e) => set(e.target.value)}>
+        <option value="">— select an NDVI result —</option>
+        {products.map((j) => (
+          <option key={j.job_id} value={j.job_id}>{j.experiment_name} · {new Date(j.finished_at!).toLocaleDateString()}</option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <form
+      onSubmit={(e) => { e.preventDefault(); if (verdict?.quantitative.allowed) mutation.mutate(); }}
+      style={{ background: "var(--surface-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "var(--spacing-lg)", marginBottom: "var(--spacing-lg)" }}
+    >
+      <h3 style={{ margin: "0 0 14px", fontSize: 14, fontWeight: 700 }}>Compare two NDVI results</h3>
+      {products.length < 2 && (
+        <p style={{ fontSize: 12, color: "var(--text-muted)" }}>Two finished NDVI results over the same area are needed.</p>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+        {pick(a, setA, "First result")}
+        {pick(b, setB, "Second result")}
+      </div>
+      {a && a === b && <p style={{ fontSize: 12, color: "#92400E" }}>Pick two different results.</p>}
+      {verdictError && <div className="error-box" style={{ marginBottom: 10 }}>{String(verdictError)}</div>}
+      {verdict && (
+        <div role="status" style={{ marginBottom: 12, padding: 10, fontSize: 12, borderRadius: 4, border: "1px solid var(--border)", background: "var(--surface-bg)", lineHeight: 1.6 }}>
+          {verdict.quantitative.allowed ? (
+            <span style={{ fontWeight: 600 }}>Numeric difference allowed: same quantity, method, grid and area.</span>
+          ) : (
+            <>
+              <span style={{ fontWeight: 600, color: "#92400E" }}>Numeric difference refused:</span>
+              <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                {verdict.quantitative.reasons.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+            </>
+          )}
+          <div style={{ color: "var(--text-secondary)" }}>Visual comparison is always possible: {verdict.visual.how}.</div>
+          {verdict.quantitative.allowed && (
+            <div style={{ color: "var(--text-secondary)" }}>
+              Computes later − earlier over pixels valid on both dates inside the area; the server decides which is earlier from
+              each scene's acquisition time. Missing area is reported per date, never as 0. Not validated by a scientific reviewer.
+            </div>
+          )}
+        </div>
+      )}
+      {mutation.error && <div className="error-box" style={{ marginBottom: 10 }}>{String(mutation.error)}</div>}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="submit" className="btn-primary" disabled={mutation.isPending || !verdict?.quantitative.allowed}>
+          {mutation.isPending ? "Submitting…" : "Compute difference"}
+        </button>
+        <button type="button" onClick={onDone} style={{ padding: "7px 14px", fontSize: 13, background: "none", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", cursor: "pointer", color: "var(--text-secondary)" }}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function ProcessingPanel({ investigationId }: { investigationId: string }) {
   const [submitting, setSubmitting] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   const { data: jobs, isLoading, error } = useQuery({
     queryKey: ["processing-jobs", investigationId],
@@ -214,9 +329,12 @@ export function ProcessingPanel({ investigationId }: { investigationId: string }
     <div>
       {submitting ? (
         <SubmitJobForm investigationId={investigationId} onDone={() => setSubmitting(false)} />
+      ) : comparing ? (
+        <CompareProductsForm investigationId={investigationId} jobs={jobs ?? []} onDone={() => setComparing(false)} />
       ) : (
         <div style={{ marginBottom: 16 }}>
           <button className="btn-primary" onClick={() => setSubmitting(true)}>+ Compute NDVI</button>
+          <button className="btn-primary" style={{ marginLeft: 8 }} onClick={() => setComparing(true)}>+ Compare two NDVI results</button>
           <span style={{ marginLeft: 10, fontSize: 12, color: "var(--text-muted)" }}>
             A successful job does not imply scientific suitability — review the comparison assessment first.
           </span>

@@ -98,6 +98,7 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/evidence-versions/{version_id}/compatibility/{other_version_id}"): "visible",
     ("POST", "/api/v1/processing-experiments/{experiment_id}/replay"): "write",
     ("GET", "/api/v1/processing-experiments/{experiment_id}/tiles/{z}/{x}/{y}.png"): "visible",
+    ("GET", "/api/v1/processing-experiments/{experiment_id}/point/{lon}/{lat}"): "visible",
     ("GET", "/api/v1/processing-jobs/{job_id}"): "visible",
     ("POST", "/api/v1/processing-jobs/{job_id}/cancel"): "write",
     ("POST", "/api/v1/proposals"): "write",
@@ -239,7 +240,7 @@ _PARAM_IDS = {"investigation_id": "inv", "claim_id": "claim", "assessment_id": "
 def _url(path: str, ids: dict[str, str]) -> str:
     for param, key in _PARAM_IDS.items():
         path = path.replace("{" + param + "}", ids[key])
-    path = path.replace("{z}/{x}/{y}", "0/0/0")
+    path = path.replace("{z}/{x}/{y}", "0/0/0").replace("{lon}/{lat}", "77.6/12.9")
     assert "{" not in path, path
     return path
 
@@ -279,7 +280,7 @@ async def test_owner_and_viewer_can_read(scene: Any) -> None:
             expected = 404 if (who == "viewer" and path == "/api/v1/withdrawals/{withdrawal_id}") else 200
             if path.endswith("/sensor-passport"):
                 expected = 422  # authorized; the raw-SQL version has no catalogue snapshot
-            if path.endswith(("/manifest", ".png")):  # authorized; the job never ran. Not the hidden-object 404:
+            if path.endswith(("/manifest", ".png", "/{lat}")):  # authorized; the job never ran. Not the hidden-object 404:
                 assert r.status_code == 404 and r.json()["detail"] != "Not Found", (who, r.text)
                 continue
             assert r.status_code == expected, (who, path, r.status_code, r.text[:200])

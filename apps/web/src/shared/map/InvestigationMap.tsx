@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { registerTileProtocol } from "./tileProtocol";
+
+registerTileProtocol();
 
 export interface RasterLayer {
   id: string;
@@ -25,7 +28,14 @@ interface Props {
   annotations?: AnnotationFeature[];
   interactive?: boolean;
   height?: number;
+  /** A click on the map that did not hit an annotation (pixel inspection). */
+  onMapClick?: (lngLat: { lng: number; lat: number }) => void;
+  /** Synchronized views: the shared camera, and the callback when the user moves this map. */
+  view?: MapView | null;
+  onViewChange?: (view: MapView) => void;
 }
+
+export interface MapView { center: [number, number]; zoom: number }
 
 const EPISTEMIC_COLORS: Record<string, string> = {
   EMPIRICAL:   "#1D4ED8",
@@ -171,6 +181,9 @@ export function InvestigationMap({
   annotations = [],
   interactive = true,
   height,
+  onMapClick,
+  view,
+  onViewChange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -181,6 +194,10 @@ export function InvestigationMap({
   aoiRef.current = aoiGeojson;
   const annotationsRef = useRef(annotations);
   annotationsRef.current = annotations;
+  const clickRef = useRef(onMapClick);
+  clickRef.current = onMapClick;
+  const viewChangeRef = useRef(onViewChange);
+  viewChangeRef.current = onViewChange;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -219,11 +236,16 @@ export function InvestigationMap({
       map.getLayer("annotations-fill") ? map.queryRenderedFeatures(point, { layers: ["annotations-fill"] })[0] : undefined;
     map.on("click", (e) => {
       const props = annotationAt(e.point)?.properties;
-      if (!props) return;
+      if (!props) { clickRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat }); return; }
       new maplibregl.Popup()
         .setLngLat(e.lngLat)
         .setDOMContent(annotationPopupContent(props))
         .addTo(map);
+    });
+    map.on("moveend", (e) => {
+      if (!(e as { originalEvent?: unknown }).originalEvent) return;  // our own jumpTo: do not echo
+      const c = map.getCenter();
+      viewChangeRef.current?.({ center: [c.lng, c.lat], zoom: map.getZoom() });
     });
     map.on("mousemove", (e) => {
       map.getCanvas().style.cursor = annotationAt(e.point) ? "pointer" : "";
@@ -249,6 +271,15 @@ export function InvestigationMap({
   useEffect(() => {
     if (mapRef.current) syncLayers(mapRef.current, layers, addedLayers.current);
   }, [layers]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !view) return;
+    const c = map.getCenter();
+    if (Math.abs(c.lng - view.center[0]) > 1e-9 || Math.abs(c.lat - view.center[1]) > 1e-9 || map.getZoom() !== view.zoom) {
+      map.jumpTo({ center: view.center, zoom: view.zoom });
+    }
+  }, [view]);
 
   useEffect(() => {
     const map = mapRef.current;

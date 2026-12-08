@@ -11,7 +11,16 @@ export interface JobSummary {
   experiment_name: string;
   operation_name: string;
   operation_version: string;
+  aoi_version_id: string | null;
+  product_version_id: string | null;  // the DERIVED_PRODUCT evidence version it published, if any
 }
+
+export interface Compatibility {
+  visual: { allowed: boolean; how: string };
+  quantitative: { allowed: boolean; reasons: string[] };
+}
+
+export interface PointValue { lon: number; lat: number; inside_raster: boolean; value: number | null }
 
 export interface JobDetail extends JobSummary {
   attempt_count: number;
@@ -59,6 +68,16 @@ export const processingApi = {
 
   getJob: (jobId: string) =>
     apiFetch<JobDetail>(`/api/v1/processing-jobs/${jobId}`),
+
+  replay: (experimentId: string) =>
+    apiFetch<{ experiment_id: string; config_hash: string }>(
+      `/api/v1/processing-experiments/${experimentId}/replay`, { method: "POST" }),
+
+  compatibility: (versionId: string, otherVersionId: string) =>
+    apiFetch<Compatibility>(`/api/v1/evidence-versions/${versionId}/compatibility/${otherVersionId}`),
+
+  point: (experimentId: string, lng: number, lat: number) =>
+    apiFetch<PointValue>(`/api/v1/processing-experiments/${experimentId}/point/${lng.toFixed(6)}/${lat.toFixed(6)}`),
 
   getManifest: (experimentId: string) =>
     apiFetch<ManifestResponse>(`/api/v1/processing-experiments/${experimentId}/manifest`),
