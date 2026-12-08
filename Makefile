@@ -1,4 +1,4 @@
-.PHONY: up down migrate test test-db-up test-db-down lint typecheck fmt build
+.PHONY: up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check ci-python ci-web ci-local
 
 COMPOSE = docker compose -f infra/docker-compose.yml
 
@@ -30,6 +30,34 @@ test-db-down:
 test:
 	cd apps/api && uv run --frozen pytest tests -q
 	cd worker && PYTHONPATH=src uv run --frozen pytest tests -q
+
+# CI steps: .github/workflows/ci.yml and scripts/ci_local.sh call only these targets.
+ALEMBIC = cd apps/api && DATABASE_URL="$$BSO_TEST_DATABASE_URL" PYTHONPATH=src uv run --frozen alembic
+
+migrate-roundtrip:
+	@$(CHECK_TEST_DB) "$$BSO_TEST_DATABASE_URL"
+	$(ALEMBIC) heads | tee /dev/stderr | grep -c '(head)' | grep -qx 1
+	$(ALEMBIC) upgrade head
+	$(ALEMBIC) downgrade base
+	$(ALEMBIC) upgrade head
+	uv run --frozen python scripts/check_postgis.py "$$BSO_TEST_DATABASE_URL"
+
+ratchet:
+	uv run --frozen python scripts/lint_ratchet.py --self-test
+	uv run --frozen python scripts/lint_ratchet.py
+
+check-assets:
+	python3 scripts/check_public_assets.py
+
+web-check:
+	cd apps/web && npm ci && npm run typecheck && npm run build
+
+ci-python: migrate-roundtrip test ratchet
+
+ci-web: web-check check-assets
+
+ci-local:
+	scripts/ci_local.sh
 
 lint:
 	uv run --package bso-api ruff check apps/api/src worker/src packages/domain/src

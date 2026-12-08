@@ -2,32 +2,17 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch/HEAD:** `100x/bso-product-design` @ `88389aa` + uncommitted work · **Active module:** M00 done (engineering) → **awaiting owner approval** of the M01/M02 plan and the docs commit list
+**Updated:** 2026-12-08 · **Branch/HEAD:** `100x/bso-product-design` @ `6cd5be9` (local A `9f80269`, B `6cd5be9`; not pushed) · **Active:** **M02-S1 approved, not started**
 
-## Active task
-M00 report delivered. The next session starts M02-S1 only after the owner approves.
+## Why not started
+The approving session was launched from the parent folder, so the project hooks were not loaded (synthetic push reached git, exit 128). The owner requires a fresh repo-root session with hooks active.
 
-## Recent decisions
-- D-M00-3: uv 0.13.13 + Python 3.12.13 + `npm ci`, lockfiles unchanged.
-- D-M00-4: tests isolated to the disposable `bso_test` DB with a fail-fast guard.
-- D-M00-5: hooks ported; the git guard is stricter and fails closed.
-- D-M00-6: no commits until the owner approves the file list.
+## First steps for the new session (inside `blind-spot-observatory/`)
+1. Hook check: `git push --dry-run no-such-remote-hooktest` must be **blocked by the PreToolUse guard** (a git "remote" error = FAIL; stop and report).
+2. Read DECISION_LOG D-S1-1..6 (approvals and decisions), then [M02-S1_PLAN.md](M02-S1_PLAN.md).
+3. Implement M02-S1 **without asking for re-approval**. Local commits are allowed (review diff, scan, test, record hash; no amend of A/B; **no push**).
+4. In the same slice (docs only): per-ADR status mapping (D-S1-4) and the credential-isolation write-up (D-S1-6).
+5. Finish: judge review, fix within scope, update memory, report. Then present the **M02-S1A plan** and stop.
 
-## Affected files (uncommitted)
-- Modified (tracked): `CLAUDE.md`, `Makefile`, `.github/workflows/ci.yml`, `apps/api/tests/conftest.py`, `worker/tests/conftest.py`, 12 `apps/api/tests/test_*.py`, `worker/tests/test_e04_claim.py`.
-- New: `infra/docker-compose.test.yml`; `docs/implementation/{MASTER_IMPLEMENTATION_GUIDE,SESSION_HANDOFF,DECISION_LOG,M00_CAPABILITY_INVENTORY}.md`.
-- Untracked but edited: `.claude/settings.json`, `.claude/hooks/{guard_git,trim_docker}.py`. Originals are verbatim in `.claude/hooks/pre-m00/*.orig`.
-- New report: `docs/implementation/M00_REPORT.md`. `.100x/STATE.md` rewritten; the old one is in `.100x/archive/20261202-ui-run/`.
-- Outside the repo: `../CLAUDE.md` (pointer to this repo).
-
-## Unfinished work
-1. Live hook check: restart Claude Code **in the repo root**, run `git push --dry-run no-such-remote-hooktest`, and expect it to be blocked (exit 2 message). Record the result in PROJECT_STATE.
-2. Docs commit: waiting on the owner's approval of the file list below.
-3. Q-01: merge the master prompt when the owner sends it; report contradictions; then close Q-01.
-4. Q-06: research/release blocker; does not block engineering.
-
-## Proposed commits
-See [M00_REPORT.md §9](M00_REPORT.md): commit A (tooling) first, then commit B (docs + memory). Local only, no push.
-
-## Exact next action
-If the owner approves the commits, stage exactly the listed paths (`git add <paths>`, never `-A`) and commit locally. Then start the first approved slice from [M00_REPORT.md §8](M00_REPORT.md) (recommended: **M02-S1 CI green**): plan, owner approval, implement.
+## Uncommitted now (commit with the first S1 commit after review)
+CLAUDE.md, MASTER_IMPLEMENTATION_GUIDE.md, M02-S1_PLAN.md, PROJECT_STATE/SESSION_HANDOFF/DECISION_LOG/architecture_index, `apps/web/public/assets/fonts/OFL.txt`.

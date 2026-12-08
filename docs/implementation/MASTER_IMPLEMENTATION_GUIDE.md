@@ -53,6 +53,7 @@ A capability may carry one status class plus the last two as flags. M00 inventor
 
 ## G6. Module order (MP§6, ROADMAP, owner sequence 2026-12-08)
 - Module scope: ROADMAP table + DoD. Current slice sequence: PROJECT_STATE §Slice plan.
+- Kept from the ROADMAP handoff: produce an **ADR + threat model** for identity/disclosure, queue and tile egress during M01/M02. After M01/M02, build **one vertical slice M03→M07** with real bounded evidence before M08/M09/M11, and the rest only after validation.
 - M15 (AI) is optional and never blocks manual participation.
 - M17 is conditional on demonstrated need.
 - Do not implement all P2.
@@ -100,6 +101,7 @@ A capability may carry one status class plus the last two as flags. M00 inventor
 - **Governance:** build the mechanisms (review, clarification, disagreement, appeal, withdrawal). Never invent policies, reviewer appointments, approvals or ethics clearance; record them as collaborative release gates.
 - **Release restriction (owner, 2026-12-08):** no public deployment while any of these remain:
   - known critical authorization defects
+  - critical application security defects (e.g. C5 stored XSS)
   - unrestricted TiTiler
   - applicable critical dependency vulnerabilities
   

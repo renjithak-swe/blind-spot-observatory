@@ -65,6 +65,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 | after fixes: guard self-test (27 block / 9 allow cases); `make test-db-down && make test-db-up && make test` | 0 | 144 + 23 passed; ruff on tests still 91 (= HEAD) | — |
 | 2026-12-08 | Judge round 2 (Opus, independent, read-only) on the post-fix diff | — | 2 major + 4 minor, all fixed: `%64atabase` / userinfo URL tricks (API now parses with SQLAlchemy `make_url`; worker decodes the query and refuses `@`, `/`); guard word-joining (`pu""sh`, `p\ush`, `$'\x70ush'`), `$var push`, `send-pack`, `gh api` implicit POST / graphql, case-insensitive config keys; `.git/` writes via Edit/Write now guarded; non-string input fails closed; `logs -tf`; Makefile uses the same SQLAlchemy check. False positives cut (per-command segments; `stash push`, `--get` allowed) | — |
 | 2026-12-08 | after round-2 fixes: guard self-test (37 block / 16 allow); 4 bypass URLs × api/worker/make; `make test-db-up && make test` | 0 | all bypass URLs refused (exit 4/2); 144 + 23 passed; ruff tests 90 (HEAD 91) | — |
+| 2026-12-08 / 6cd5be9 | **live hook check, fresh session in repo root:** `claude -p … --allowedTools "Bash(git push --dry-run no-such-remote-hooktest)"` | 0 | Blocked **before git ran**: `PreToolUse:Bash hook error: […guard_git.py…]: D-06: git push needs explicit owner approval…`. The same session quoted CLAUDE.md D-06 (instructions loaded). Q-03 closed for Linux | — |
 | 2026-12-08 | live hook check: `git push --dry-run no-such-remote-hooktest` | 128 | NOT blocked: this session was launched from the parent folder, so project hooks were never loaded. Re-verify after restarting in the repo root | Q-03 |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -92,7 +93,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | Commit | Hash | Contents |
 |---|---|---|
 | A | `9f80269` | test isolation, Makefile, CI DB env, portable hooks (21 files) |
-| B | see next row once created | docs + project memory |
+| B | `6cd5be9` | docs + project memory (73 files): CLAUDE.md, docs/architecture, docs/implementation, docs/product |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
@@ -101,7 +102,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4/C5) |
 
 ## Slice plan (D-M00-13)
-1. M00 transition (this session) → 2. **M02-S1 CI** → 3. M02-S2A critical/high deps (+C5 proposed) → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **approved D-S1-1; not started**) → 2a. **M02-S1A** critical app security (C5 + rendering surfaces; plan after S1) → 2b. M03-S0 honest area preview (H7) → 3. M02-S2A critical/high deps → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
 
 ## Q-10 asset audit (apps/web/public/, 2026-12-08)
 | Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |
@@ -109,7 +110,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | `assets/fonts/playfair-display-{latin,latin-ext,italic-latin,italic-latin-ext}.woff2` | 21–39 KB each | `src/index.css:7-31` | runtime dependency (design system) | SIL OFL 1.1, © 2017 The Playfair Display Project Authors (font `name` table); `OFL.txt` fetched from google/fonts | no | **commit** with `OFL.txt` (in M02-S1) |
 | `assets/fonts/OFL.txt` | 4 KB | — | licence | required by OFL to accompany the fonts | no | **commit** |
 | `city-thumbnail.jpg` | 782 KB, 1358×784, no metadata | `WelcomePage.tsx:82`, `MapExplorePage.tsx:488,576` | product design asset, used as a fake per-place preview (H7) | **unknown** (Q-14) | unknown | **do not commit** until provenance is known; replace the map usages honestly (M03) |
-No build dependency (Vite builds without `public/`), no test fixtures, no generated output. Clean-clone gap: `npm run build` succeeds, but the app 404s at runtime. M02-S1 adds a CI check that every absolute asset path referenced in `src/` exists in `public/`.
+Reverse check (every root-absolute asset path in tracked `src/` + `index.html`): the 4 fonts + `city-thumbnail.jpg` only; `index.html` links no favicon (browser `/favicon.ico` 404, cosmetic; deferred F19). No build dependency (Vite builds without `public/`), no test fixtures, no generated output. Clean-clone gap: `npm run build` succeeds, but the app 404s at runtime. M02-S1 adds a CI check that every absolute asset path referenced in `src/` exists in `public/`.
 
 ## Environment (verified 2026-12-08)
 - Run tests: `make test-db-up && make test` (disposable `bso-test` compose project, port 55432, tmpfs). `make test-db-down` removes it. The dev DB is never used: the conftest guard requires a `*_test` DB.

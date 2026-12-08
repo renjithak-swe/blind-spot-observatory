@@ -42,7 +42,7 @@ Source anchors come from ARCHITECTURE §3 ("Modules and code anchors") and were 
 |---|---|---|---|---|---|---|
 | M00 baseline | §1, §3, §8, §10 | README | — | whole repo; `alembic/versions/` (head 0019) | all | T25, T27, T36 |
 | M01 identity/disclosure | §6.1–6.3 | A09, A10, A18, A19 | §1 (auth ops), §2 Graph/story/withdrawal | `auth.py`, `modules/auth/router.py` | `test_p1c_auth.py` | T09, T25, T31, T32 |
-| M02 compute/ops | §4.1–4.2 | A07, A15 | §2 AO1/JB0 | `worker/.../{claim,queue}.py`, `.github/workflows/`, `infra/` | `worker/tests/test_e04_claim.py` | T07, T08, T26 |
+| M02 compute/ops ([S1 plan](M02-S1_PLAN.md)) | §4.1–4.2 | A07, A15 | §2 AO1/JB0 | `worker/.../{claim,queue}.py`, `.github/workflows/`, `infra/` | `worker/tests/test_e04_claim.py` | T07, T08, T26 |
 | M03 place/AOI | §4, §6.1 | A04, A08, A01 | §2 AO1 | `modules/catalogue/`; web `shared/map/`, `features/explore`, `features/discovery` | `test_e02_catalogue.py` | T01, T30, T31 |
 | M04 sources/passport | §4.3, §5.1 | A05, A06 | §2 OB1 | `modules/catalogue/{providers,stac_adapter,asset_check,ssrf}.py`, `modules/evidence/` | `test_e02`, `test_e03_evidence.py`, `worker/tests/test_e04_assets.py` | T02, T03, T22 |
 | M05 calibration/compat | §5.2–5.3, §5.6 | A06, A17 | §2 CP0, Manifest | `worker/.../{ndvi,manifest,assets}.py`, `modules/processing/` | `test_e04_processing_api.py`, `worker/tests/test_e04_ndvi.py` | T04, T05, T33, T34 |

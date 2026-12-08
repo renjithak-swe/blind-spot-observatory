@@ -1,74 +1,72 @@
 name: CI
 
+# Steps call Makefile targets only, so scripts/ci_local.sh runs the same commands.
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  api:
-    name: API — lint, typecheck, test
+  python:
+    name: API + worker — migrations, tests, lint/type ratchet
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
+        # Same image and credentials as infra/docker-compose.test.yml (disposable test DB, no secret).
         image: postgis/postgis:16-3.4-alpine
         env:
           POSTGRES_DB: bso_test
-          POSTGRES_USER: bso
-          POSTGRES_PASSWORD: bso_dev
+          POSTGRES_USER: bso_test
+          POSTGRES_PASSWORD: bso_test_only
         ports:
-          - 5432:5432
+          - 55432:5432
         options: >-
-          --health-cmd "pg_isready -U bso -d bso_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
+          --health-cmd "pg_isready -U bso_test -d bso_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      BSO_TEST_DATABASE_URL: postgresql+asyncpg://bso_test:bso_test_only@127.0.0.1:55432/bso_test
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: "latest"
-
-      - name: Set up Python
-        run: uv python install 3.12
-
-      - name: Install dependencies
-        run: uv sync --package bso-api
-
-      - name: Lint
-        run: uv run ruff check apps/api/src packages/domain/src
-
-      - name: Typecheck
-        run: uv run mypy apps/api/src packages/domain/src
-
-      - name: Run migrations
-        env:
-          DATABASE_URL: postgresql+asyncpg://bso:bso_dev@localhost:5432/bso_test
-        run: |
-          cd apps/api
-          uv run alembic upgrade head
-
-      - name: Test
-        env:
-          BSO_TEST_DATABASE_URL: postgresql+asyncpg://bso:bso_dev@localhost:5432/bso_test
-        run: uv run --package bso-api pytest apps/api/tests
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+      - name: Install (lockfile-exact)
+        run: uv sync --frozen --all-packages --all-extras
+      - name: Migration round-trip
+        run: make migrate-roundtrip
+      - name: Tests (API + worker)
+        run: make test
+      - name: Lint/type ratchet
+        run: make ratchet
 
   web:
-    name: Web — typecheck, build
+    name: Web — typecheck, build, assets
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
-      - run: npm ci
-        working-directory: apps/web
-      - run: npm run typecheck
-        working-directory: apps/web
-      - run: npm run build
-        working-directory: apps/web
+      - name: Install, typecheck, build
+        run: make web-check
+      - name: Referenced assets exist
+        run: make check-assets

@@ -55,7 +55,7 @@ Detail: MASTER_IMPLEMENTATION_GUIDE G7 (science), G8 (AI), G9 (security/privacy)
 - No hardcoded secrets. No arbitrary user-controlled paths or shell execution. No SSRF without allowlist.
 - AI must never become an alternative authorisation mechanism.
 - Never claim a test passed unless it was actually executed and exited 0.
-- Never push, publish the app or change repo visibility without explicit owner authorization. No public deployment while critical authz defects, unrestricted TiTiler or applicable critical dependency vulnerabilities remain.
+- Never push, publish the app or change repo visibility without explicit owner authorization. No public deployment while critical authz defects, critical application security defects (e.g. C5 XSS), unrestricted TiTiler or applicable critical dependency vulnerabilities remain.
 - Do not send user email to any external service.
 
 ## Code quality (non-negotiable)
