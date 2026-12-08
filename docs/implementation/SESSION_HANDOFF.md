@@ -2,7 +2,7 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `61adabb` + the docs commit that closes the batch
+**Updated:** 2026-12-08 · **Branch:** `100x/bso-product-design` · **HEAD:** `688db89` (batch closed)
 
 ## Active task
 Owner batch D-S1A-4 has **finished**. All slices are done through M02-S5, and the report is `M01_M02_FOUNDATION_REPORT.md`. M01 and M02 are **not complete**; the remaining items are in report §3–§4 and need owner decisions. M03 is not started (batch scope boundary).
