@@ -55,7 +55,6 @@
   "apps/api/src/bso/modules/limitations/router.py|type-arg": 2,
   "apps/api/src/bso/modules/limitations/router.py|union-attr": 4,
   "apps/api/src/bso/modules/processing/router.py|type-arg": 1,
-  "apps/api/src/bso/modules/processing/router.py|union-attr": 2,
   "apps/api/src/bso/modules/proposals/router.py|type-arg": 4,
   "apps/api/src/bso/modules/proposals/router.py|union-attr": 2,
   "apps/api/src/bso/modules/provenance/router.py|type-arg": 4,

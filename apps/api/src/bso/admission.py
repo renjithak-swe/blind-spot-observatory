@@ -246,6 +246,52 @@ async def upstream_slot() -> AsyncIterator[None]:
 
 
 # ---------------------------------------------------------------------------
+# Processing budget
+# ---------------------------------------------------------------------------
+
+# A full Sentinel-2 tile (109.8 km square), rounded up: the size assumed for an input whose
+# footprint is unknown. Unknown is never small (invariant 1).
+FULL_SCENE_M2 = 110_000.0 ** 2
+NOMINAL_GRID_M = 10.0  # budget grid only; not an effective resolution (invariant 9)
+
+
+async def estimate_job_pixels(db: Any, version_ids: list[Any], aoi_id: Any | None) -> float:
+    """Upper-bound pixel count for an experiment: per input, the AOI clipped to the footprint
+    when both are known, else whichever is known, else a full scene. Geodesic areas (PostGIS)."""
+    from sqlalchemy import text
+
+    rows = (await db.execute(text("""
+        SELECT ST_Area(a.footprint::geography) AS footprint_m2,
+               (SELECT ST_Area(ST_Intersection(a.footprint, aoi.geometry)::geography)
+                  FROM bso.area_of_interest aoi WHERE aoi.id = CAST(:aoi AS uuid)) AS clipped_m2
+        FROM unnest(CAST(:ids AS uuid[])) AS v(id)
+        JOIN bso.evidence_version ev ON ev.id = v.id
+        LEFT JOIN bso.acquisition a ON a.id = ev.acquisition_id
+    """), {"ids": [str(i) for i in version_ids], "aoi": str(aoi_id) if aoi_id else None})).fetchall()
+    aoi_m2 = None
+    if aoi_id:
+        aoi_m2 = (await db.execute(text(
+            "SELECT ST_Area(geometry::geography) FROM bso.area_of_interest WHERE id = CAST(:a AS uuid)"
+        ), {"a": str(aoi_id)})).scalar_one_or_none()
+    total = 0.0
+    for r in rows:
+        if r.footprint_m2 is not None and r.clipped_m2 is not None:
+            area = r.clipped_m2
+        else:
+            known = [x for x in (r.footprint_m2, aoi_m2) if x is not None]
+            area = min(known) if known else FULL_SCENE_M2
+        total += area / NOMINAL_GRID_M ** 2
+    return total + (len(version_ids) - len(rows)) * FULL_SCENE_M2 / NOMINAL_GRID_M ** 2
+
+
+def require_pixel_budget(pixels: float) -> None:
+    if pixels > settings.max_job_pixels:
+        raise HTTPException(status_code=422, detail=(
+            f"estimated {pixels:,.0f} pixels at a nominal {NOMINAL_GRID_M:g} m grid exceed the "
+            f"{settings.max_job_pixels:,.0f}-pixel budget; set a smaller AOI or fewer inputs"))
+
+
+# ---------------------------------------------------------------------------
 # Pagination
 # ---------------------------------------------------------------------------
 

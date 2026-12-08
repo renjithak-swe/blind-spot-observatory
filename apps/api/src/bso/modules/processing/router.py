@@ -18,11 +18,12 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 
-from bso import policy
+from bso import admission, policy
 from bso.auth import ActorDep, OptionalActorDep
+from bso.config import settings
 from bso.db.session import DbDep
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
@@ -53,7 +54,7 @@ class CreateExperimentRequest(BaseModel):
     operation_name: str
     operation_version: str
     parameters: dict[str, Any] = {}
-    inputs: list[ExperimentInput]
+    inputs: list[ExperimentInput] = Field(..., max_length=20)
     aoi_version_id: UUID | None = None
     parent_experiment_id: UUID | None = None
 
@@ -147,6 +148,10 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
     )).first() is None:
         raise HTTPException(status_code=422, detail="aoi_version_id is not part of this investigation")
 
+    # Compute budget before anything is written (M02-S3).
+    admission.require_pixel_budget(await admission.estimate_job_pixels(
+        db, [i.evidence_version_id for i in body.inputs], body.aoi_version_id))
+
     exp_result = await db.execute(
         text("""
             INSERT INTO bso.processing_experiment
@@ -204,7 +209,7 @@ async def queue_job(
     experiment_id: UUID,
     db: DbDep,
     actor: ActorDep,
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=200)] = None,
 ) -> QueueJobResponse:
     await policy.require_child(db, actor, "processing_experiment", experiment_id, "write")
     if not idempotency_key:
@@ -219,14 +224,18 @@ async def queue_job(
 
     req_fp = request_fingerprint({"experiment_id": str(experiment_id)})
 
-    # Idempotency: same key already exists?
+    # Quotas are per actor and global, never per investigation (investigations are free to
+    # create). The advisory lock serialises one actor's concurrent requests for the count.
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('bso-jobs:' || :a))"), {"a": str(actor.id)})
+
+    # Idempotency is per experiment: a key never reveals another experiment's jobs.
     existing = await db.execute(
         text("""
             SELECT id, status::text, request_fingerprint
             FROM bso.processing_job
-            WHERE idempotency_key = :ikey
+            WHERE experiment_id = CAST(:exp_id AS uuid) AND idempotency_key = :ikey
         """),
-        {"ikey": idempotency_key},
+        {"exp_id": str(experiment_id), "ikey": idempotency_key},
     )
     existing_row = existing.fetchone()
     if existing_row is not None:
@@ -241,20 +250,35 @@ async def queue_job(
             was_existing=True,
         )
 
+    active = (await db.execute(text("""
+        SELECT count(*) FILTER (WHERE requested_by_actor_id = CAST(:a AS uuid)) AS mine, count(*) AS total
+        FROM bso.processing_job WHERE status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT', 'CANCEL_REQUESTED')
+    """), {"a": str(actor.id)})).one()
+    if active.mine >= settings.max_active_jobs_per_actor:
+        raise HTTPException(status_code=429, detail="Too many active jobs for this account",
+                            headers={"Retry-After": "60"})
+    if active.total >= settings.max_active_jobs_total:
+        raise HTTPException(status_code=503, detail="Processing queue is full; retry later",
+                            headers={"Retry-After": "60"})
+
     job_result = await db.execute(
         text("""
             INSERT INTO bso.processing_job
-                (experiment_id, idempotency_key, request_fingerprint, status)
-            VALUES (CAST(:exp_id AS uuid), :ikey, :fp, 'QUEUED')
+                (experiment_id, idempotency_key, request_fingerprint, status, requested_by_actor_id)
+            VALUES (CAST(:exp_id AS uuid), :ikey, :fp, 'QUEUED', CAST(:actor AS uuid))
+            ON CONFLICT (experiment_id, idempotency_key) DO NOTHING
             RETURNING id, status::text
         """),
         {
             "exp_id": str(experiment_id),
             "ikey": idempotency_key,
             "fp": req_fp,
+            "actor": str(actor.id),
         },
     )
     row = job_result.fetchone()
+    if row is None:  # a concurrent request with the same key won the insert
+        raise HTTPException(status_code=409, detail="Idempotency-Key is already in use; retry to read the job")
     return QueueJobResponse(job_id=str(row.id), status=row.status, was_existing=False)
 
 

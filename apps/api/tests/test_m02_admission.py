@@ -187,3 +187,90 @@ async def test_saturated_provider_path_sheds_load_at_once(monkeypatch: pytest.Mo
         gate.set()
         assert [x.status_code for x in await asyncio.gather(*held)] == [502] * settings.max_upstream_concurrency
     assert admission._inflight == 0  # slots released on error
+
+
+# --- processing admission (database) -----------------------------------------------------------
+
+async def _investigation_with_version(api: Any, footprint_wkt: str | None) -> tuple[str, str]:
+    from uuid import uuid4
+
+    from sqlalchemy import text
+
+    from tests.auth_helpers import db
+    r = await api.post("/api/v1/investigations", {"slug": f"adm-{uuid4().hex[:10]}", "title": "adm"})
+    inv = r.json()["investigation_id"]
+    async with db() as s:
+        ev = (await s.execute(text("""INSERT INTO bso.evidence (title, evidence_kind, epistemic_class)
+            VALUES ('adm', 'SOURCE_OBSERVATION', 'EMPIRICAL') RETURNING id"""))).scalar_one()
+        acq = (await s.execute(text("""INSERT INTO bso.acquisition (footprint)
+            VALUES (ST_Multi(ST_GeomFromText(CAST(:w AS text), 4326))) RETURNING id"""), {"w": footprint_wkt})).scalar_one()
+        ver = (await s.execute(text("""INSERT INTO bso.evidence_version (evidence_id, version_number, acquisition_id)
+            VALUES (:e, 1, :a) RETURNING id"""), {"e": ev, "a": acq})).scalar_one()
+        await s.execute(text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id) VALUES (CAST(:i AS uuid), :e)"),
+                        {"i": inv, "e": ev})
+        await s.execute(text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id) VALUES (CAST(:i AS uuid), :v)"),
+                        {"i": inv, "v": ver})
+    return inv, str(ver)
+
+
+def _experiment(inv: str, ver: str, aoi: str | None = None) -> dict[str, Any]:
+    return {"investigation_id": inv, "name": "ndvi", "operation_name": "sentinel2_ndvi", "operation_version": "1.0.0",
+            "inputs": [{"evidence_version_id": ver, "input_role": "source"}], "aoi_version_id": aoi}
+
+
+SMALL_FOOTPRINT = "POLYGON((77.6 12.9, 77.61 12.9, 77.61 12.91, 77.6 12.91, 77.6 12.9))"  # ~1.2 km²
+
+
+async def _experiment_count(inv: str) -> int:
+    from sqlalchemy import text
+
+    from tests.auth_helpers import db
+    async with db() as s:
+        return (await s.execute(text("SELECT count(*) FROM bso.processing_experiment WHERE investigation_id = CAST(:i AS uuid)"),
+                                {"i": inv})).scalar_one()
+
+
+async def test_pixel_budget_unknown_footprint_is_a_full_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_m01_access import _login
+    monkeypatch.setattr(settings, "max_job_pixels", 100_000_000.0)  # below one full scene (121 M)
+    async with client() as c:
+        a = await _login(c, f"px-{id(c)}")
+        inv, ver = await _investigation_with_version(a, None)
+        r = await a.post("/api/v1/processing-experiments", _experiment(inv, ver))
+        assert r.status_code == 422 and "pixel" in r.json()["detail"], r.text
+        assert await _experiment_count(inv) == 0  # rejected before any insert
+        inv2, ver2 = await _investigation_with_version(a, SMALL_FOOTPRINT)
+        assert (await a.post("/api/v1/processing-experiments", _experiment(inv2, ver2))).status_code == 201
+
+
+async def test_job_quota_per_actor_and_total(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_m01_access import _login
+    monkeypatch.setattr(settings, "max_active_jobs_per_actor", 2)
+    async with client() as c:
+        a = await _login(c, f"q-{id(c)}")
+        inv, ver = await _investigation_with_version(a, SMALL_FOOTPRINT)
+        exp = (await a.post("/api/v1/processing-experiments", _experiment(inv, ver))).json()["experiment_id"]
+        url = f"/api/v1/processing-experiments/{exp}/jobs"
+        codes = [(await a.c.post(url, headers={**a.h, "Idempotency-Key": f"k{i}"})).status_code for i in range(3)]
+        assert codes == [202, 202, 429]
+        # a replay of an admitted key is not new work: still answered
+        assert (await a.c.post(url, headers={**a.h, "Idempotency-Key": "k0"})).json()["was_existing"] is True
+        monkeypatch.setattr(settings, "max_active_jobs_per_actor", 100)
+        monkeypatch.setattr(settings, "max_active_jobs_total", 0)
+        r = await a.c.post(url, headers={**a.h, "Idempotency-Key": "k9"})
+        assert r.status_code == 503 and r.headers["Retry-After"]
+
+
+async def test_idempotency_key_is_scoped_to_the_experiment() -> None:
+    """Two users choosing the same key never collide, and neither learns about the other."""
+    from tests.test_m01_access import _login
+    async with client() as c:
+        a, b = await _login(c, f"ia-{id(c)}"), await _login(c, f"ib-{id(c)}")
+        jobs = []
+        for api in (a, b):
+            inv, ver = await _investigation_with_version(api, SMALL_FOOTPRINT)
+            exp = (await api.post("/api/v1/processing-experiments", _experiment(inv, ver))).json()["experiment_id"]
+            r = await api.c.post(f"/api/v1/processing-experiments/{exp}/jobs", headers={**api.h, "Idempotency-Key": "shared"})
+            assert r.status_code == 202 and r.json()["was_existing"] is False, r.text
+            jobs.append(r.json()["job_id"])
+        assert jobs[0] != jobs[1]
