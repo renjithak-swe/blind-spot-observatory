@@ -254,3 +254,45 @@ def test_source_preview_needs_an_area_and_an_8_bit_rgb_asset(monkeypatch: pytest
     with pytest.raises(OperationError) as err:  # CDSE TCI is s3:// JPEG2000: not fetchable here
         source_preview({**base, "aoi": aoi, "inputs": [{"version_id": "v", "assets": {"TCI_10m": "s3://eodata/x.jp2"}}]}, tmp_path)
     assert err.value.code == "INPUT_NOT_FETCHABLE"
+
+
+def _dropping(first_ok: int, drops: int) -> httpx.Client:
+    """Serves `first_ok` requests, then drops the next `drops` connections, then serves again."""
+    client, seen = _server()
+    inner = client._transport.handler  # type: ignore[attr-defined]
+    count = {"n": 0}
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        count["n"] += 1
+        if first_ok < count["n"] <= first_ok + drops:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.", request=req)
+        return inner(req)
+
+    client._transport.handler = handle  # type: ignore[attr-defined]
+    return client
+
+
+def test_a_dropped_kept_alive_connection_is_retried_once_then_reported_as_retryable() -> None:
+    """S3 closing an idle connection surfaced as INPUT_NOT_GEOTIFF (M05-S1): it is a transport
+    failure, retried once, and recorded as the reader's failure if it persists."""
+    with (_reader(URL, [HOST], max_bytes=len(DATA), client=_dropping(1, 1)) as r,
+          rasterio.open(URL, driver="GTiff", opener=opener_for(r, URL)) as ds):
+        assert ds.width > 0  # the first header read was dropped once and retried
+    # Persistent drops: whatever rasterio raises across its C layer, the operation reports the
+    # reader's recorded failure, retryable, never "not a GeoTIFF".
+    from bso_worker import ops
+    from bso_worker.errors import OperationError
+    from bso_worker.rangefile import RangeReader as Real
+
+    def reader(url: str, hosts: list[str], *, max_bytes: int) -> Real:
+        return Real(url, hosts, max_bytes=max_bytes, client=_dropping(1, 100))
+
+    import bso_worker.rangefile as rf
+    real, rf.RangeReader = rf.RangeReader, reader  # type: ignore[assignment,misc]
+    try:
+        with pytest.raises(OperationError) as err:
+            ops._read_guarded({"allowed_hosts": [HOST], "max_download_bytes": len(DATA)}, [URL],
+                              lambda op: rasterio.open(URL, driver="GTiff", opener=op[0]))
+    finally:
+        rf.RangeReader = real  # type: ignore[misc]
+    assert err.value.code == "INPUT_DOWNLOAD_RETRYABLE" and err.value.retryable

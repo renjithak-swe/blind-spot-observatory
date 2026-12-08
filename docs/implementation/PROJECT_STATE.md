@@ -26,7 +26,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore — drill verified 0 failed (D-F-2..4, D-F-10, D-F-11, D-F-13) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
 | M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
 | M04 P0 | M03,M02 | Engineering verified locally (S1–S4b, D-M04-1..6): T02, T03, raster study adopted, passport, source previews, T22 live | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M04; [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md); open items for M05 in D-M04-6 |
-| M05 P0 | M04,M02 | Partial (H5) | See inventory |
+| M05 P0 | M04,M02 | In progress: S1 (NDVI 2.0.0 calibration, masks, area stats; D-M05-1) | Next: comparison op (T05), replay (T34), T07 recheck |
 | M06 P0 | M05 | Missing | See inventory |
 | M07 P0 | M06 | Partial | See inventory |
 | M08 P0 | M01,M07 | Partial | See inventory |
@@ -155,6 +155,8 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-09 / M04-S4b commit | `make test` ; ratchet ; build ; e2e | 0 ; 0 ; 0 ; 0 | 429 API (render params per operation, unknown op 502) + 74 worker (preview copies the RGB window unchanged; AOI and 8-bit RGB required; s3 TCI not fetchable); 32 e2e passed (basemap "not evidence") | — |
 | 2026-12-09 / M04-S4b commit | `make storage-check` (shipped compose, real worker, Earth Search) | 0 | 0 failed in 146 s: NDVI SUCCEEDED 25 s; tiler no egress ×3; cgroup limit 2 GiB; 200-tile burst 200/204/503 only, peak 248 MB, answers after; source preview SUCCEEDED 20 s, manifest names TCI + ETag, owner PNG 200, guest 404 | — |
 | 2026-12-09 / M04-S4b commit | real UI journey (dev stack): register scene → Source preview → job SUCCEEDED 12 s → Map layer | 0 | real Sentinel-2 true colour of Bellandur on the map, labelled "provider true colour, not analysis"; `evidence/m04-s4-source-preview-map.png` | — |
+| 2026-12-09 / M05-S1 commit | `make test` ; ratchet ; build ; e2e | 0 ; 0 ; 0 ; 0 | 430 API + 87 worker (golden arrays: raw = pre-adjusted = 0.6, double offset would give 1.0; missing/conflicting metadata blocks ×7; per-reason masks; area stats over polygon; dropped connection retried once, then INPUT_DOWNLOAD_RETRYABLE); 33 e2e | — |
+| 2026-12-09 / M05-S1 commit | `make storage-check` (real worker, Earth Search, NDVI 2.0.0) | 0 | 0 failed in 129 s: SUCCEEDED 30 s; calibration (−0.1, raw) per band, nir/red/scl ETags; AOI 6.010 km², valid 5.959 km², coverage 0.992, area-weighted mean 0.564; excluded nodata 300 m², zero denominator 400 m², negative reflectance 49 100 m² | — |
 | 2026-12-09 / `8dc0225` | clean-clone `make ci-local` (Node 24.23.0) | 0 | 0 failed steps: 430 API + 74 worker + 33 e2e; migrations 0026–0028 apply from scratch | — |
 | 2026-12-09 / M04 review commit | `make test` ; ratchet ; e2e ; `make storage-check` | 0 ; 0 ; 0 ; 0 | 430 API (passport contract) + 74 worker; 33 e2e passed (passport rendered from the contract fixture; fails against the pre-fix component); storage-check 0 failed, NDVI and preview objects match their manifest sha256 | — |
 | 2026-12-09 | live cross-account version visibility (dev API) | — | account B sees only its own version (v6 of 6); guest 404 | — |

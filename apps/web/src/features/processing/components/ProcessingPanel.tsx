@@ -119,10 +119,8 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
   });
 
   const [name, setName] = useState("");
-  const [ev1, setEv1] = useState("");
-  const [ev1Version, setEv1Version] = useState("");
-  const [ev2, setEv2] = useState("");
-  const [ev2Version, setEv2Version] = useState("");
+  const [ev, setEv] = useState("");
+  const [version, setVersion] = useState("");
 
   const { data: investigation } = useQuery({
     queryKey: ["investigation", investigationId],
@@ -130,30 +128,24 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
   });
   const aoi = investigation?.aoi ?? null;
 
-  const { data: versions1 } = useQuery({
-    queryKey: ["evidence-versions", ev1],
-    queryFn: () => evidenceApi.versions(ev1),
-    enabled: !!ev1,
-  });
-  const { data: versions2 } = useQuery({
-    queryKey: ["evidence-versions", ev2],
-    queryFn: () => evidenceApi.versions(ev2),
-    enabled: !!ev2,
+  const { data: versions } = useQuery({
+    queryKey: ["evidence-versions", ev],
+    queryFn: () => evidenceApi.versions(ev),
+    enabled: !!ev,
   });
 
+  // sentinel2_ndvi 2.0.0 takes one scene (M05). Comparing two scenes is a separate step, after both
+  // products exist, so that incompatible grids or properties can be refused there.
   const mutation = useMutation({
     mutationFn: async () => {
       const exp = await processingApi.createExperiment({
         investigation_id: investigationId,
         name: name.trim(),
         operation_name: "sentinel2_ndvi",
-        operation_version: "1.0.0",
-        parameters: {},
+        operation_version: "2.0.0",
+        parameters: { cloud_mask_policy: "strict" },
         aoi_version_id: aoi!.id,
-        inputs: [
-          { evidence_version_id: ev1Version, input_role: "NIR_RED", input_order: 0 },
-          { evidence_version_id: ev2Version, input_role: "NIR_RED", input_order: 1 },
-        ],
+        inputs: [{ evidence_version_id: version, input_role: "SCENE", input_order: 0 }],
       });
       return processingApi.queueJob(exp.experiment_id);
     },
@@ -163,64 +155,54 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
     },
   });
 
-  const canSubmit = name.trim() && ev1Version && ev2Version && ev1Version !== ev2Version && aoi;
+  const canSubmit = name.trim() && version && aoi;
 
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); if (canSubmit) mutation.mutate(); }}
       style={{ background: "var(--surface-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-md)", padding: "var(--spacing-lg)", marginBottom: "var(--spacing-lg)" }}
     >
-      <h3 style={{ margin: "0 0 14px", fontSize: 14, fontWeight: 700 }}>Submit NDVI comparison job</h3>
+      <h3 style={{ margin: "0 0 14px", fontSize: 14, fontWeight: 700 }}>Compute NDVI for one scene</h3>
 
       <label className="form-label" style={{ marginBottom: 12 }}>
         Job name
-        <input className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sentinel-2 vs Landsat NDVI Jan 2024" required autoFocus />
+        <input className="form-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Bellandur NDVI 23 Nov 2026" required autoFocus />
       </label>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
-        {([
-          { label: "First evidence", ev: ev1, setEv: setEv1, version: ev1Version, setVersion: setEv1Version, versions: versions1 },
-          { label: "Second evidence", ev: ev2, setEv: setEv2, version: ev2Version, setVersion: setEv2Version, versions: versions2 },
-        ] as const).map(({ label, ev, setEv, version, setVersion, versions }) => (
-          <div key={label} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-secondary)" }}>{label}</span>
-            <select className="form-select" value={ev} onChange={(e) => { setEv(e.target.value); setVersion(""); }}>
-              <option value="">— select evidence —</option>
-              {evidenceList?.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 }}>
+        <label className="form-label">
+          Scene (source observation)
+          <select className="form-select" value={ev} onChange={(e) => { setEv(e.target.value); setVersion(""); }}>
+            <option value="">— select evidence —</option>
+            {evidenceList?.filter((e) => e.evidence_kind === "SOURCE_OBSERVATION").map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}
+          </select>
+        </label>
+        {ev && (
+          <label className="form-label">
+            Version
+            <select className="form-select" value={version} onChange={(e) => setVersion(e.target.value)}>
+              <option value="">— select version —</option>
+              {versions?.map((v) => (
+                <option key={v.id} value={v.id}>Version {v.version_number} · {new Date(v.created_at).toLocaleDateString()}</option>
+              ))}
             </select>
-            {ev && (
-              <select className="form-select" value={version} onChange={(e) => setVersion(e.target.value)}>
-                <option value="">— select version —</option>
-                {versions?.map((v) => (
-                  <option key={v.id} value={v.id}>Version {v.version_number} · {new Date(v.created_at).toLocaleDateString()}</option>
-                ))}
-              </select>
-            )}
-          </div>
-        ))}
+          </label>
+        )}
       </div>
-
-      {ev1Version && ev2Version && ev1Version === ev2Version && (
-        <p style={{ fontSize: 12, color: "#991B1B", margin: "0 0 10px" }}>Select two different evidence versions.</p>
-      )}
 
       <div style={{ marginBottom: 12, padding: 10, fontSize: 12, color: "var(--text-secondary)", background: "var(--surface-bg)", borderRadius: 4, border: "1px solid var(--border)" }}>
         <div style={{ marginBottom: 6, fontWeight: 600, color: "var(--text-primary)" }}>What will run</div>
         <div style={{ lineHeight: 1.6 }}>
-          Operation: <code>sentinel2_ndvi v1.0.0</code><br />
+          Operation: <code>sentinel2_ndvi v2.0.0</code>, profile <code>s2-l2a-ndvi-scl-strict/1</code><br />
           Analysis area: {aoi ? (
-            <span style={{ color: "var(--text-primary)" }}>investigation area, version {aoi.version_number}</span>
+            <span style={{ color: "var(--text-primary)" }}>investigation area polygon, version {aoi.version_number}</span>
           ) : (
             <span style={{ color: "#92400E" }}>none set. Set a small investigation area first; the server checks its size.</span>
           )}<br />
-          Algorithm: per-pixel NDVI = (B8 − B4) / (B8 + B4) for each input, then computes the signed difference.<br />
-          Inputs: {ev1Version && ev2Version ? (
-            <span style={{ color: "var(--text-primary)" }}>2 evidence versions selected</span>
-          ) : (
-            <span style={{ color: "#92400E" }}>{ev1Version || ev2Version ? "1 of 2 versions selected" : "no versions selected yet"}</span>
-          )}<br />
-          Nodata: pixels with invalid reflectance (outside −0.5 to 1.5) are masked and excluded from the difference product.<br />
-          <span style={{ fontWeight: 600, color: "#92400E" }}>SUCCEEDED ≠ scientifically suitable — always review the comparison assessment after the job completes.</span>
+          Calibration: reflectance = DN × scale + offset, as the source declares for each band, applied once. If the declaration is missing or does not fit the processing baseline, the job fails rather than guessing.<br />
+          Excluded pixels (each counted by reason, never set to 0): source nodata; scene classification cloud, cloud shadow, cirrus, saturated or no data; negative reflectance; zero denominator.<br />
+          Reported: NDVI raster, valid area and usable coverage of the area, area-weighted mean and percentiles.<br />
+          <span style={{ fontWeight: 600, color: "#92400E" }}>Not validated: the method profile awaits scientific review. SUCCEEDED ≠ scientifically suitable.</span>
         </div>
       </div>
 

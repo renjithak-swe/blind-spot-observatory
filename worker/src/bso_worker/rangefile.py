@@ -64,7 +64,8 @@ class RangeReader:
             raise
 
     # -- HTTP --------------------------------------------------------------------------------
-    def _get(self, url: str, start: int, end: int, etag: str | None) -> tuple[httpx.Response, bytes]:
+    def _get(self, url: str, start: int, end: int, etag: str | None,
+             retried: bool = False) -> tuple[httpx.Response, bytes]:
         """Streamed: the status is checked before any body byte is read, and no more than the
         requested range or the budget is ever held (a server ignoring Range cannot fill memory)."""
         headers = {"Range": f"bytes={start}-{end}"}
@@ -90,6 +91,12 @@ class RangeReader:
             if _caused_by_ssrf(exc):
                 raise DownloadError(f"Blocked at connect: {exc}") from exc
             raise DownloadRetryableError(f"Network error: {exc}") from exc
+        except httpx.RemoteProtocolError as exc:
+            # Servers drop idle kept-alive connections (S3 did, M05-S1); the client then reconnects.
+            # A ranged GET pinned by If-Match is safe to repeat, once.
+            if retried:
+                raise DownloadRetryableError(f"Network error: {exc}") from exc
+            return self._get(url, start, end, etag, retried=True)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             raise DownloadRetryableError(f"Network error: {exc}") from exc
 

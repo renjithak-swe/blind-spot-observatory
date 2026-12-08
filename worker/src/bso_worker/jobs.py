@@ -56,7 +56,8 @@ RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a 
 
 # Production registry: only operations that really run. Tests pass their own registry.
 OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi",
-                                              ("source_preview", "1.0.0"): "bso_worker.ops:source_preview"}
+                                              ("source_preview", "1.0.0"): "bso_worker.ops:source_preview",
+                                              ("sentinel2_ndvi", "2.0.0"): "bso_worker.ops:sentinel2_ndvi_v2"}
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,12 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
                COALESCE((SELECT jsonb_object_agg(a.asset_key, a.canonical_href)
                          FROM bso.evidence_asset a
                          WHERE a.evidence_version_id = i.evidence_version_id AND a.canonical_href IS NOT NULL),
-                        '{}'::jsonb) AS assets
+                        '{}'::jsonb) AS assets,
+               -- each asset's declared first raster band (scale, offset, nodata): calibration input (M05)
+               COALESCE((SELECT jsonb_object_agg(e.key, e.value->'raster:bands'->0)
+                         FROM jsonb_each(COALESCE(s.metadata->'assets', '{}'::jsonb)) e
+                         WHERE jsonb_typeof(e.value->'raster:bands') = 'array'),
+                        '{}'::jsonb) AS representation
         FROM bso.processing_experiment_input i
         JOIN bso.evidence_version v ON v.id = i.evidence_version_id
         LEFT JOIN bso.catalogue_item_snapshot s ON s.id = v.source_snapshot_id
@@ -148,7 +154,9 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
         "parameters": claim.parameter_set,
         "inputs": [{"version_id": str(r["evidence_version_id"]), "role": r["input_role"], "order": r["input_order"],
                     "processing_baseline": r["processing_baseline"],
-                    "assets": json.loads(r["assets"]) if isinstance(r["assets"], str) else dict(r["assets"])}
+                    "assets": json.loads(r["assets"]) if isinstance(r["assets"], str) else dict(r["assets"]),
+                    "representation": json.loads(r["representation"]) if isinstance(r["representation"], str)
+                    else dict(r["representation"])}
                    for r in rows],
         "aoi": aoi,
         "allowed_hosts": limits.allowed_hosts,
@@ -300,7 +308,7 @@ async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
             output_shape=(int(result["shape"][0]), int(result["shape"][1])), output_bytes=size,
             worker_id=claim.worker_id, job_id=claim.job_id, attempt_id=claim.attempt_id,
             aoi_version_id=claim.aoi_version_id, input_details=list(result.get("input_details") or []),
-            software={**_software(), **dict(result.get("software") or {})})
+            software={**_software(), **dict(result.get("software") or {})}, method=result.get("method"))
         manifest_path = workdir / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, sort_keys=True))
         msha, msize = _sha256(manifest_path)

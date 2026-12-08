@@ -187,8 +187,8 @@ def real_chain() -> dict[str, str]:
     check("register evidence", reg.status_code in (200, 201), reg.text[:200])
     exp = c.post("/api/v1/processing-experiments", headers=owner, json={
         "investigation_id": inv_id, "name": "Storage check NDVI", "operation_name": "sentinel2_ndvi",
-        "operation_version": "1.0.0", "inputs": [{"evidence_version_id": reg.json()["evidence_version_id"],
-                                                  "input_role": "scene"}],
+        "operation_version": "2.0.0", "parameters": {"cloud_mask_policy": "strict"},
+        "inputs": [{"evidence_version_id": reg.json()["evidence_version_id"], "input_role": "scene"}],
         "aoi_version_id": aoi.json()["aoi_id"]})
     check("create experiment", exp.status_code == 201, exp.text[:200])
     exp_id = exp.json()["experiment_id"]
@@ -209,6 +209,20 @@ def real_chain() -> dict[str, str]:
     uri, sha = str(out.get("s3_uri", "")), str(out.get("sha256", ""))
     check("manifest names a products-bucket object under jobs/", uri.startswith("s3://bso-products/jobs/"), uri)
     stored_matches_manifest("NDVI", uri, sha)
+    method = manifest.get("method") or {}
+    stats = method.get("statistics") or {}
+    cal = [d.get("calibration") or {} for d in manifest.get("input_details") or []]
+    check("NDVI 2.0.0: calibration declared by the source, applied once, recorded per band",
+          [d.get("band") for d in manifest.get("input_details") or []] == ["nir", "red", "scl"]
+          and all(x.get("scale") == 0.0001 and x.get("representation") in ("raw", "pre_adjusted") for x in cal[:2])
+          and all(d.get("etag") for d in manifest.get("input_details") or []),
+          f"{[(x.get('offset'), x.get('representation')) for x in cal[:2]]}")
+    check("NDVI 2.0.0: area statistics over the AOI polygon, unvalidated profile",
+          stats.get("aoi_area_m2", 0) > 0 and 0 <= (stats.get("usable_coverage") or 0) <= 1.01
+          and method.get("profile", {}).get("validation") == "NOT_VALIDATED",
+          f"AOI {stats.get('aoi_area_m2', 0) / 1e6:.3f} km², valid {stats.get('valid_area_m2', 0) / 1e6:.3f} km², "
+          f"coverage {stats.get('usable_coverage')}, mean {(stats.get('ndvi') or {}).get('mean_area_weighted')}, "
+          f"excluded {stats.get('excluded_area_m2')}")
     x, y = tile_xy(77.6675, 12.935, 13)
     path = f"/api/v1/processing-experiments/{exp_id}/tiles/13/{x}/{y}.png"
     t = c.get(path, headers=owner)

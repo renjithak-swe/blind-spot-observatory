@@ -193,3 +193,93 @@ def source_preview(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
     read[0].update({"band": "visual", "version_id": scene["version_id"]})
     return {"path": out.name, **info, "input_details": read, "software": _software(),
             "kind": "source_preview"}
+
+
+_SCL_KEYS = ("scl", "SCL", "SCL_20m")
+
+
+def _ring_area(ring: list[list[float]]) -> float:
+    x = [p[0] for p in ring]
+    y = [p[1] for p in ring]
+    return 0.5 * abs(sum(x[i] * y[i + 1] - x[i + 1] * y[i] for i in range(len(ring) - 1)))
+
+
+def polygon_area(geom: dict[str, Any]) -> float:
+    """Area of a (Multi)Polygon in its own planar units: exterior rings minus holes."""
+    polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+    return sum(_ring_area(p[0]) - sum(_ring_area(h) for h in p[1:]) for p in polys)
+
+
+def ndvi_masked(paths: tuple[str, str, str], openers: list[Any], aoi: dict[str, Any], cals: tuple[Any, Any],
+                profile: dict[str, Any], out_path: Path) -> dict[str, Any]:
+    """NDVI over the AOI polygon on the 10 m grid, with the SCL mask resampled by nearest neighbour,
+    written as float32 (NaN = excluded), plus area statistics."""
+    import rasterio
+    import rasterio.errors
+    from rasterio.enums import Resampling
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform_geom
+    from rasterio.windows import Window, from_bounds
+
+    from bso_worker.ndvi_method import ndvi_with_masks, statistics
+
+    try:
+        nir_ds, red_ds, scl_ds = [rasterio.open(p, driver="GTiff", opener=o) for p, o in zip(paths, openers, strict=True)]
+    except rasterio.errors.RasterioIOError as exc:
+        raise OperationError("INPUT_NOT_GEOTIFF", "a band asset is not a GeoTIFF", retryable=False) from exc
+    with nir_ds as nir, red_ds as red, scl_ds as scl:
+        if (nir.crs, nir.transform, nir.shape) != (red.crs, red.transform, red.shape) or scl.crs != nir.crs:
+            raise OperationError("INPUT_GRID_MISMATCH", "red, NIR and SCL are not on one grid", retryable=False)
+        if not nir.crs.is_projected or nir.crs.linear_units not in ("metre", "meter"):
+            raise OperationError("INPUT_GRID_UNSUPPORTED", f"{nir.crs} is not a metric projected grid", retryable=False)
+        geom = transform_geom("EPSG:4326", nir.crs, aoi)
+        xs, ys = zip(*(pt for poly in (geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]])
+                       for ring in poly for pt in ring), strict=True)
+        window = from_bounds(min(xs), min(ys), max(xs), max(ys), transform=nir.transform)
+        window = window.round_offsets().round_lengths().intersection(Window(0, 0, nir.width, nir.height))
+        transform = nir.window_transform(window)
+        shape = (int(window.height), int(window.width))
+        inside = geometry_mask([geom], out_shape=shape, transform=transform, invert=True)  # pixel centre rule
+        nir_dn, red_dn = nir.read(1, window=window), red.read(1, window=window)
+        # The same ground window on the 20 m grid, read onto the 10 m pixels: categorical, so nearest.
+        scl_window = from_bounds(*rasterio.windows.bounds(window, nir.transform), transform=scl.transform)
+        scl_arr = scl.read(1, window=scl_window, out_shape=shape, resampling=Resampling.nearest)
+        ndvi, masks = ndvi_with_masks(nir_dn, red_dn, cals[0], cals[1], inside, scl_arr, profile)
+        stats = statistics(ndvi, masks, inside, scl_arr, pixel_area_m2=abs(transform.a * transform.e),
+                           aoi_area_m2=polygon_area(geom))
+        out_profile = {"driver": "GTiff", "dtype": "float32", "count": 1, "nodata": float("nan"),
+                       "width": shape[1], "height": shape[0], "crs": nir.crs, "transform": transform,
+                       "tiled": True, "blockxsize": 256, "blockysize": 256, "compress": "deflate"}
+        with rasterio.open(out_path, "w", **out_profile) as out:
+            out.write(ndvi, 1)
+        return {"crs": str(nir.crs), "shape": list(shape), "grid": list(transform)[:6], "statistics": stats}
+
+
+def sentinel2_ndvi_v2(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """sentinel2_ndvi 2.0.0 (M05): see ndvi_method for calibration, masks and statistics."""
+    from bso_worker.ndvi_method import METHOD_PROFILES, calibration
+
+    scene = _one_scene(spec, "sentinel2_ndvi 2.0.0")
+    if spec.get("aoi") is None:
+        raise OperationError("AOI_REQUIRED", "NDVI statistics are computed over an area; set one", retryable=False)
+    policy = spec["parameters"].get("cloud_mask_policy", "strict")
+    profile = METHOD_PROFILES.get(policy)
+    if profile is None:
+        raise OperationError("PARAMETER_UNSUPPORTED", f"cloud_mask_policy {policy!r}", retryable=False)
+    keys = [next((k for k in ks if k in scene["assets"]), ks[0]) for ks in (_NIR_KEYS, _RED_KEYS, _SCL_KEYS)]
+    hrefs = [_band_href(scene["assets"], ks, band)
+             for ks, band in ((_NIR_KEYS, "NIR"), (_RED_KEYS, "red"), (_SCL_KEYS, "SCL"))]
+    declared = scene.get("representation") or {}
+    baseline = scene.get("processing_baseline")
+    cals = (calibration(declared.get(keys[0]), baseline, "NIR"), calibration(declared.get(keys[1]), baseline, "red"))
+    out = workdir / "output.tif"
+    info, read = _read_guarded(spec, hrefs, lambda op: ndvi_masked(
+        (hrefs[0], hrefs[1], hrefs[2]), op, spec["aoi"], cals, profile, out))
+    for item, band, cal in zip(read, ("nir", "red", "scl"), (*cals, None), strict=True):
+        item.update({"band": band, "asset_key": keys[("nir", "red", "scl").index(band)],
+                     "version_id": scene["version_id"], "processing_baseline": baseline,
+                     "calibration": cal.as_dict() if cal else {"categorical": True, "resampling": "nearest"}})
+    return {"path": out.name, "crs": info["crs"], "shape": info["shape"], "input_details": read,
+            "software": _software(),
+            "method": {"profile": profile, "grid": {"crs": info["crs"], "transform": info["grid"]},
+                       "statistics": info["statistics"]}}

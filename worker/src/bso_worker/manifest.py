@@ -44,7 +44,7 @@ def build_manifest(*, operation_name: str, operation_version: str, parameters: d
                    output_crs: str, output_shape: tuple[int, int], output_bytes: int, worker_id: str,
                    job_id: uuid.UUID, attempt_id: uuid.UUID, aoi_version_id: uuid.UUID | None = None,
                    input_details: list[dict[str, Any]] | None = None,
-                   software: dict[str, str] | None = None) -> dict[str, Any]:
+                   software: dict[str, str] | None = None, method: dict[str, Any] | None = None) -> dict[str, Any]:
     """Everything needed to identify the exact inputs and method (invariant 5)."""
     return {
         "schema_version": MANIFEST_SCHEMA_VERSION,
@@ -53,6 +53,7 @@ def build_manifest(*, operation_name: str, operation_version: str, parameters: d
         "input_details": input_details or [],  # each input's href and object version (ETag) as read
         "aoi_version_id": str(aoi_version_id) if aoi_version_id else None,
         "software": software or {},
+        "method": method,  # profile, grid and statistics for methods that report them (M05)
         "output": {"s3_uri": output_s3_uri, "sha256": output_checksum, "bytes": output_bytes,
                    "crs": output_crs, "shape": list(output_shape)},
         "job_id": str(job_id),

@@ -55,6 +55,8 @@ class ExperimentInput(BaseModel):
 # source_preview 1.0.0 (M04-S4): the provider's true-colour asset clipped to the area; not analysis.
 _OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
     ("sentinel2_ndvi", "1.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
+    # 2.0.0 (M05): declared calibration, AOI polygon, SCL mask, area statistics (worker ndvi_method).
+    ("sentinel2_ndvi", "2.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
     ("source_preview", "1.0.0"): {},
 }
 
