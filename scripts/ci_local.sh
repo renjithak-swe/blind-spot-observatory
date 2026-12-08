@@ -39,6 +39,7 @@ step make test
 step make ratchet
 step make compose-check
 step make worker-image-check
+step make image-scan
 step make web-check
 step make check-assets
 step make web-security

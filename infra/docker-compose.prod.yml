@@ -1,8 +1,9 @@
 # Production override (M02-S2B). Use with docker-compose.yml:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file prod.env config -q
 # The project name below keeps production off the dev project ("infra") and its volumes.
-# Storage: S3_ACCESS_KEY/S3_SECRET_KEY must be a scoped MinIO user (not the root user); create it
-# once with `mc admin user add` plus a policy limited to the bso-products bucket (see the S2B report).
+# Storage: storage-init (infra/storage-init.sh) creates two scoped MinIO identities from the
+# variables below: the worker may put/get under bso-products/jobs/, the tiler may only get there.
+# Neither is the root user, and neither may delete.
 # Every secret is required (${VAR:?}): a missing one stops compose before anything starts, and the
 # API and worker refuse development defaults themselves (BSO_ENV=production). Copy prod.env.example.
 # Not verified against a provisioned production environment: none exists (see PROJECT_STATE).
@@ -32,9 +33,10 @@ services:
       BSO_ENV: production
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
-      # migrate loads the API settings, which refuse the development storage keys
-      OBJECT_STORAGE_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      OBJECT_STORAGE_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      # migrate loads the API settings, which refuse the development storage keys. The API uses no
+      # storage credential; it gets the read-only tiler identity, never the worker's.
+      OBJECT_STORAGE_ACCESS_KEY: ${TILER_S3_ACCESS_KEY:?set TILER_S3_ACCESS_KEY}
+      OBJECT_STORAGE_SECRET_KEY: ${TILER_S3_SECRET_KEY:?set TILER_S3_SECRET_KEY}
 
   api:
     <<: *readonly
@@ -45,8 +47,8 @@ services:
       DEV_STEWARDS: ""
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
-      OBJECT_STORAGE_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      OBJECT_STORAGE_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      OBJECT_STORAGE_ACCESS_KEY: ${TILER_S3_ACCESS_KEY:?set TILER_S3_ACCESS_KEY}
+      OBJECT_STORAGE_SECRET_KEY: ${TILER_S3_SECRET_KEY:?set TILER_S3_SECRET_KEY}
       # M01-S4: OIDC BFF. Production sign-in exists only through the provider.
       OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID}
@@ -59,8 +61,8 @@ services:
     environment:
       BSO_ENV: production
       DATABASE_URL: ${WORKER_DATABASE_URL:?set WORKER_DATABASE_URL}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      S3_ACCESS_KEY: ${WORKER_S3_ACCESS_KEY:?set WORKER_S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${WORKER_S3_SECRET_KEY:?set WORKER_S3_SECRET_KEY}
 
   storage:
     <<: *contained
@@ -75,6 +77,10 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      TILER_S3_ACCESS_KEY: ${TILER_S3_ACCESS_KEY:?set TILER_S3_ACCESS_KEY}
+      TILER_S3_SECRET_KEY: ${TILER_S3_SECRET_KEY:?set TILER_S3_SECRET_KEY}
+      WORKER_S3_ACCESS_KEY: ${WORKER_S3_ACCESS_KEY:?set WORKER_S3_ACCESS_KEY}
+      WORKER_S3_SECRET_KEY: ${WORKER_S3_SECRET_KEY:?set WORKER_S3_SECRET_KEY}
 
   tiler:
     # Base hardening (cap_drop ALL, no-new-privileges, pids) already applies; the tiles network
@@ -82,5 +88,5 @@ services:
     mem_limit: 2g
     ports: !reset []
     environment:
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+      AWS_ACCESS_KEY_ID: ${TILER_S3_ACCESS_KEY:?set TILER_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${TILER_S3_SECRET_KEY:?set TILER_S3_SECRET_KEY}

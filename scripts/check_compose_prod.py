@@ -12,7 +12,8 @@ import sys
 
 FILES = ["-f", "infra/docker-compose.yml", "-f", "infra/docker-compose.prod.yml"]
 DEV_VALUES = ("bso_dev", "change-me", "test-only", "localhost")
-REQUIRED = ["POSTGRES_PASSWORD", "JWT_SECRET", "S3_ACCESS_KEY", "S3_SECRET_KEY", "MINIO_ROOT_USER",
+REQUIRED = ["POSTGRES_PASSWORD", "JWT_SECRET", "WORKER_S3_ACCESS_KEY", "WORKER_S3_SECRET_KEY",
+            "TILER_S3_ACCESS_KEY", "TILER_S3_SECRET_KEY", "MINIO_ROOT_USER",
             "MINIO_ROOT_PASSWORD", "DATABASE_URL", "WORKER_DATABASE_URL",
             "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "PUBLIC_BASE_URL"]
 
@@ -54,6 +55,12 @@ def main() -> int:
                 errors.append(f"{name}: root filesystem is writable")
             if "ALL" not in (svc.get("cap_drop") or []):
                 errors.append(f"{name}: capabilities not dropped")
+    # Owner item 3: tiler read-only root with a bounded tmpfs; tiler and worker hold different keys.
+    tiler, worker = cfg["services"]["tiler"], cfg["services"]["worker"]
+    if not tiler.get("read_only") or not any("size=" in str(t) for t in (tiler.get("tmpfs") or [])):
+        errors.append("tiler: root filesystem is writable or its tmpfs is unbounded")
+    if (tiler.get("environment") or {}).get("AWS_ACCESS_KEY_ID") == (worker.get("environment") or {}).get("S3_ACCESS_KEY"):
+        errors.append("tiler and worker share a storage identity")
     # M02-S4: the tiler sits only on internal networks (no egress) and the API can reach it.
     tiler_nets = set((cfg["services"]["tiler"].get("networks") or {}).keys())
     nets = cfg.get("networks") or {}

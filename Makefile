@@ -1,4 +1,4 @@
-.PHONY: compose-check up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check web-security web-e2e ci-python ci-web ci-local
+.PHONY: storage-check backup-drill image-scan compose-check up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check web-security web-e2e ci-python ci-web ci-local
 
 COMPOSE = docker compose -f infra/docker-compose.yml
 
@@ -79,6 +79,19 @@ compose-check:
 	uv run --frozen python scripts/check_compose_prod.py
 
 # M02-S5 review B1: the worker image must import its raster stack as it runs in production.
+# Owner item 3: real MinIO permissions, read-only TiTiler and a real Earth Search NDVI -> tile chain
+# (disposable project bso-storagecheck; needs network to Earth Search; not part of ci-local).
+storage-check:
+	uv run --frozen python scripts/storage_check.py
+
+# Owner item 2: backup -> post-backup withdrawal -> isolated restore (gate closed) -> reconcile.
+backup-drill:
+	uv run --frozen python scripts/backup.py drill
+
+# Owner item 4: Trivy (pinned, sha256-checked) over every compose image and the built app images.
+image-scan:
+	uv run --frozen python scripts/image_scan.py --build
+
 worker-image-check:
 	docker build -q -f worker/Dockerfile -t bso-ci-worker . >/dev/null
 	docker run --rm --read-only --tmpfs /tmp:size=64m --user 10001 --network none bso-ci-worker \

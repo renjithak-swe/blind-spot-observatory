@@ -1,0 +1,9 @@
+# Override for disposable checks only: scripts/storage_check.py and scripts/backup.py (projects
+# bso-storagecheck, bso-drill-*; removed with
+# `down -v` at the end). Moves the API to a port that cannot clash with the dev stack and
+# publishes nothing else.
+services:
+  api:
+    ports: !override ["127.0.0.1:18000:8000"]
+  storage:
+    ports: !reset []

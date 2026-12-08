@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Real-stack storage and raster check (owner item 3, M02 foundation closure).
+
+Runs the shipped dev compose in a disposable project (bso-storagecheck, `down -v` at the end):
+1. MinIO identities: the tiler may only read bso-products/jobs/*; the worker may put/get there
+   but not delete, and neither reaches another bucket. Each permission is exercised for real.
+2. The tiler container: read-only root, writable bounded /tmp.
+3. The real chain: investigation + AOI -> Earth Search discovery -> evidence registration ->
+   NDVI experiment -> the real worker fetches the band COGs, computes, uploads with its scoped
+   key and publishes under the fence -> the manifest names the object -> the object's bytes match
+   the manifest checksum -> the owner gets PNG tiles through the API (tiler reads with its
+   read-only key); a guest and another account get 404.
+
+Needs Docker and outbound https to Earth Search (public, no credentials). Prints one line per
+check and exits 1 on any failure. Not part of ci-local (network, minutes, ~400 MB of downloads).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPOSE: list[str] = []
+
+
+def use_project(project: str) -> None:
+    """Point every compose call at `project` (dev compose + the isolated-port override)."""
+    COMPOSE[:] = ["docker", "compose", "-p", project, "-f", str(ROOT / "infra/docker-compose.yml"),
+                  "-f", str(ROOT / "infra/docker-compose.isolated.yml"), "--profile", "storage", "--profile", "tiler"]
+
+
+use_project("bso-storagecheck")
+API = "http://127.0.0.1:18000"
+# Bellandur Lake, Bengaluru: about 2.7 x 2.2 km, well inside the pixel budget.
+AOI = {"type": "Polygon", "coordinates": [[[77.655, 12.925], [77.68, 12.925], [77.68, 12.945],
+                                           [77.655, 12.945], [77.655, 12.925]]]}
+failures: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{(': ' + detail) if detail else ''}", flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def compose(*args: str, check_rc: bool = True, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    r = subprocess.run([*COMPOSE, *args], capture_output=True, text=True, input=input_text)
+    if check_rc and r.returncode != 0:
+        tail = "\n".join((r.stdout + r.stderr).splitlines()[-20:])
+        raise SystemExit(f"compose {' '.join(args)} failed ({r.returncode}):\n{tail}")
+    return r
+
+
+def mc(script: str) -> subprocess.CompletedProcess[str]:
+    """Run a shell script with mc in the storage-init image (default network, reaches storage)."""
+    return compose("run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "storage-init", "-c", script, check_rc=False)
+
+
+def storage_permissions() -> None:
+    setup = mc("""set -e
+mc alias set root http://storage:9000 bso_dev bso_dev_secret >/dev/null
+mc mb --ignore-existing root/bso-private >/dev/null
+echo secret | mc pipe root/bso-private/x.txt >/dev/null
+echo product | mc pipe root/bso-products/jobs/probe/seed.txt >/dev/null""")
+    check("setup probe objects as root", setup.returncode == 0, setup.stderr.strip()[-200:])
+    cases = [
+        # (who, command, should succeed)
+        ("tiler", "mc cat t/bso-products/jobs/probe/seed.txt", True),
+        ("tiler", "echo x | mc pipe t/bso-products/jobs/probe/tiler-put.txt", False),
+        ("tiler", "echo x | mc pipe t/bso-products/jobs/probe/seed.txt", False),  # overwrite
+        ("tiler", "mc rm t/bso-products/jobs/probe/seed.txt", False),
+        ("tiler", "mc ls t/bso-products/", False),
+        ("tiler", "mc cat t/bso-private/x.txt", False),
+        ("worker", "echo x | mc pipe t/bso-products/jobs/probe/worker-put.txt", True),
+        ("worker", "mc cat t/bso-products/jobs/probe/worker-put.txt", True),
+        ("worker", "mc rm t/bso-products/jobs/probe/worker-put.txt", False),
+        ("worker", "echo x | mc pipe t/bso-products/outside.txt", False),
+        ("worker", "mc cat t/bso-private/x.txt", False),
+        ("worker", "mc rb --force t/bso-products", False),
+    ]
+    keys = {"tiler": ("bso-tiler", "bso_dev_tiler_secret"), "worker": ("bso-worker", "bso_dev_worker_secret")}
+    for who, cmd, allowed in cases:
+        user, secret = keys[who]
+        r = mc(f"mc alias set t http://storage:9000 {user} {secret} >/dev/null && {cmd}")
+        out = r.stdout + r.stderr
+        denied = any(m in out for m in ("Access Denied", "AccessDenied", "Insufficient permissions"))
+        ok = r.returncode == 0 if allowed else (r.returncode != 0 and denied)
+        check(f"{who}: {cmd.split(' t/')[0].strip()} {cmd.split(' t/')[-1]} -> {'allowed' if allowed else 'denied'}",
+              ok, "" if ok else (r.stdout + r.stderr).strip()[-200:])
+    still = mc("mc alias set root http://storage:9000 bso_dev bso_dev_secret >/dev/null && mc cat root/bso-products/jobs/probe/seed.txt")
+    check("seed object unchanged after denied tiler overwrite/delete", still.stdout.strip() == "product", still.stdout.strip())
+
+
+def tiler_filesystem() -> None:
+    r = compose("exec", "-T", "tiler", "sh", "-c", "touch /probe", check_rc=False)
+    check("tiler: write to / refused (read-only root)", r.returncode != 0, r.stderr.strip()[-120:])
+    r = compose("exec", "-T", "tiler", "sh", "-c", "touch /tmp/probe && rm /tmp/probe && df -h /tmp | tail -1", check_rc=False)
+    check("tiler: /tmp writable and bounded", r.returncode == 0 and "256" in r.stdout, r.stdout.strip())
+
+
+def tile_xy(lon: float, lat: float, z: int) -> tuple[int, int]:
+    n = 2 ** z
+    x = int((lon + 180) / 360 * n)
+    y = int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+    return x, y
+
+
+def token(c: httpx.Client, name: str) -> dict[str, str]:
+    r = c.post("/api/v1/auth/token", data={"username": name})
+    r.raise_for_status()
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def real_chain() -> dict[str, str]:
+    """The real NDVI chain; returns the ids it created (empty on failure)."""
+    c = httpx.Client(base_url=API, timeout=120)
+    owner, other = token(c, "storagecheck-owner"), token(c, "storagecheck-other")
+    inv = c.post("/api/v1/investigations", headers=owner,
+                 json={"slug": f"storagecheck-{int(time.time())}", "title": "Storage check (synthetic)"})
+    check("create investigation", inv.status_code == 201, inv.text[:200])
+    inv_id = inv.json()["investigation_id"]
+    aoi = c.post(f"/api/v1/investigations/{inv_id}/aoi", headers=owner, json={"name": "Bellandur", "geojson": AOI})
+    check("set AOI", aoi.status_code == 201, aoi.text[:200])
+    end = datetime.now(UTC)
+    search = c.post("/api/v1/discovery/search", headers=owner, json={
+        "provider": "earth_search", "collection": "sentinel2_l2a_collection1", "aoi": AOI,
+        "datetime": {"start": (end - timedelta(days=180)).isoformat(), "end": end.isoformat()},
+        "filters": {"maximumSceneCloudCover": 20}, "maxItems": 20})
+    items = search.json().get("items", []) if search.status_code == 200 else []
+    check("Earth Search discovery returns scenes", bool(items), search.text[:200] if not items else f"{len(items)} scenes")
+    if not items:
+        return {}
+    item = min(items, key=lambda i: i["scene_cloud_cover"].get("value") or 100)
+    reg = c.post(f"/api/v1/investigations/{inv_id}/evidence", headers=owner, json={
+        "provider": "earth_search", "collection": "sentinel2_l2a_collection1", "provider_item_id": item["provider_item_id"]})
+    check("register evidence", reg.status_code in (200, 201), reg.text[:200])
+    exp = c.post("/api/v1/processing-experiments", headers=owner, json={
+        "investigation_id": inv_id, "name": "Storage check NDVI", "operation_name": "sentinel2_ndvi",
+        "operation_version": "1.0.0", "inputs": [{"evidence_version_id": reg.json()["evidence_version_id"],
+                                                  "input_role": "scene"}],
+        "aoi_version_id": aoi.json()["aoi_id"]})
+    check("create experiment", exp.status_code == 201, exp.text[:200])
+    exp_id = exp.json()["experiment_id"]
+    job = c.post(f"/api/v1/processing-experiments/{exp_id}/jobs", headers={**owner, "Idempotency-Key": f"storagecheck-{exp_id}"})
+    check("queue job", job.status_code in (200, 201, 202), job.text[:200])
+    if job.status_code not in (200, 201, 202):
+        return {}
+    job_id = job.json()["job_id"]
+    compose("up", "-d", "--build", "worker")
+    started, status, body = time.monotonic(), "", {}
+    while time.monotonic() - started < 1200:
+        body = c.get(f"/api/v1/processing-jobs/{job_id}", headers=owner).json()
+        status = body.get("status", "")
+        if status in ("SUCCEEDED", "FAILED", "CANCELLED"):
+            break
+        time.sleep(5)
+    took = time.monotonic() - started
+    check(f"real worker finished the NDVI job ({item['provider_item_id']})", status == "SUCCEEDED",
+          f"{status} in {took:.0f}s {body.get('error_code') or ''} {(body.get('error_detail') or '')[:160]}")
+    if status != "SUCCEEDED":
+        print(compose("logs", "--tail", "40", "worker", check_rc=False).stdout)
+        return {}
+    manifest = c.get(f"/api/v1/processing-experiments/{exp_id}/manifest", headers=owner).json().get("manifest") or {}
+    out = manifest.get("output") or {}
+    uri, sha = str(out.get("s3_uri", "")), str(out.get("sha256", ""))
+    check("manifest names a products-bucket object under jobs/", uri.startswith("s3://bso-products/jobs/"), uri)
+    key = uri.removeprefix("s3://")
+    obj = subprocess.run([*COMPOSE, "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "storage-init", "-c",
+                          f"mc alias set root http://storage:9000 bso_dev bso_dev_secret >/dev/null && mc cat root/{key}"],
+                         capture_output=True)
+    actual = hashlib.sha256(obj.stdout).hexdigest()
+    check("stored object bytes match the manifest sha256", obj.returncode == 0 and actual == sha,
+          f"{len(obj.stdout)} bytes")
+    x, y = tile_xy(77.6675, 12.935, 13)
+    path = f"/api/v1/processing-experiments/{exp_id}/tiles/13/{x}/{y}.png"
+    t = c.get(path, headers=owner)
+    check("owner tile through API -> tiler (read-only key) -> MinIO", t.status_code == 200
+          and t.headers.get("content-type") == "image/png" and t.content[:8] == b"\x89PNG\r\n\x1a\n",
+          f"{t.status_code} {t.headers.get('content-type')} {len(t.content)} B {t.headers.get('cache-control')}")
+    check("tile is private, no-store", t.headers.get("cache-control") == "private, no-store")
+    check("guest tile -> 404", c.get(path).status_code == 404)
+    check("other account tile -> 404", c.get(path, headers=other).status_code == 404)
+    return {"investigation_id": inv_id, "experiment_id": exp_id, "tile_path": path, "object_uri": uri}
+
+
+def start_stack() -> None:
+    compose("up", "-d", "--build", "--wait", "--quiet-pull", "db", "storage")
+    init = compose("run", "--rm", "storage-init", check_rc=False)
+    check("storage-init creates bucket and scoped identities", init.returncode == 0, init.stdout.strip()[-160:])
+    compose("up", "-d", "--build", "--wait", "--quiet-pull", "api", "tiler")
+
+
+def main() -> int:
+    t0 = time.monotonic()
+    try:
+        start_stack()
+        again = compose("run", "--rm", "storage-init", check_rc=False)
+        check("storage-init is idempotent", again.returncode == 0, again.stderr.strip()[-160:])
+        storage_permissions()
+        tiler_filesystem()
+        real_chain()
+    finally:
+        compose("down", "-v", "--remove-orphans", check_rc=False)
+    print(f"storage_check: {len(failures)} failed check(s) in {time.monotonic() - t0:.0f}s")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

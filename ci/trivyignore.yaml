@@ -1,0 +1,26 @@
+# Narrow, temporary exceptions for scripts/image_scan.py (owner item 4). Each entry names the CVE,
+# the exact binary path, the exposure assessment and an expired_at date; Trivy stops honouring an
+# expired entry, so the finding fails the scan again. Never add an entry only to get a green scan.
+# Every entry is recorded in DECISION_LOG (D-F-4). Reviewed 2026-12-08.
+vulnerabilities:
+  # MinIO's AMQP client (bucket notifications to RabbitMQ). BSO configures no notification target;
+  # MinIO is reachable only on the internal compose networks (prod publishes no port). No fixed
+  # pgsty/minio release exists yet (latest RELEASE.2026-08-04 is the pinned one).
+  - id: CVE-2026-77405
+    paths: ["usr/bin/minio"]
+    statement: "amqp091-go TLS minimum version; AMQP notification targets unused, MinIO internal-only. Upgrade when a MinIO release ships amqp091-go >= 1.13.0."
+    expired_at: 2027-03-08
+  - id: CVE-2026-77408
+    paths: ["usr/bin/minio"]
+    statement: "amqp091-go frame truncation; AMQP notification targets unused, MinIO internal-only. Upgrade when a MinIO release ships amqp091-go >= 1.13.0."
+    expired_at: 2027-03-08
+  - id: CVE-2026-77411
+    paths: ["usr/bin/minio"]
+    statement: "amqp091-go protocol desync; AMQP notification targets unused, MinIO internal-only. Upgrade when a MinIO release ships amqp091-go >= 1.13.0."
+    expired_at: 2027-03-08
+  # gosu in the PostGIS image: built with Go 1.24.6. The CVE is in crypto/tls session resumption;
+  # gosu only switches user before exec'ing postgres and makes no TLS connections.
+  - id: CVE-2025-68121
+    paths: ["usr/local/bin/gosu"]
+    statement: "Go crypto/tls session resumption; gosu performs no TLS. Remove when the postgis base ships a rebuilt gosu."
+    expired_at: 2027-03-08

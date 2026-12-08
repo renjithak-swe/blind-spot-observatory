@@ -22,7 +22,7 @@ jobs:
     services:
       postgres:
         # Same image and credentials as infra/docker-compose.test.yml (disposable test DB, no secret).
-        image: postgis/postgis:16-3.4-alpine@sha256:681931a625df344215e9b8998bf34daf146b6a395ceacee4439eb9c85869239f
+        image: postgis/postgis:16-3.5-alpine@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
         env:
           POSTGRES_DB: bso_test
           POSTGRES_USER: bso_test
@@ -53,6 +53,22 @@ jobs:
       - name: Lint/type ratchet
         if: ${{ !cancelled() }}  # report new lint/type debt even when tests fail
         run: make ratchet
+
+  images:
+    # Owner item 4: pinned Trivy binary (sha256-checked by the script; no trivy-action/setup-trivy),
+    # vulnerability scanner only, nothing uploaded. Fails on CRITICAL without a dated exception.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+      - name: Image vulnerability scan
+        run: make image-scan
 
   web:
     name: Web — typecheck, build, assets, security regressions
