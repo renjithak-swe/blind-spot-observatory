@@ -222,8 +222,45 @@ def test_settings_fail_closed(env):
 
 def test_production_settings_accept_strong_secret_without_dev_identity():
     from bso.config import Settings
-    s = Settings(bso_env="production", jwt_secret="p" * 48, dev_auth_enabled=False, dev_stewards="", _env_file=None)
+    s = Settings(**_PROD_OK, _env_file=None)
     assert s.bso_env == "production"
+
+
+# A production configuration with nothing left at its development default.
+_PROD_OK = {
+    "bso_env": "production", "jwt_secret": "p" * 48, "dev_auth_enabled": False, "dev_stewards": "",
+    "database_url": "postgresql+asyncpg://app@db.internal:5432/bso", "debug": False,
+    "object_storage_access_key": "prod-key", "object_storage_secret_key": "prod-secret-value",
+}
+
+
+@pytest.mark.parametrize("override", [
+    {"database_url": "postgresql+asyncpg://bso:bso_dev@db:5432/bso"},
+    {"database_url": "postgresql+asyncpg://app@localhost:5432/bso"},
+    {"object_storage_access_key": "bso_dev"},
+    {"object_storage_secret_key": "bso_dev_secret"},
+    {"debug": True},
+])
+def test_production_refuses_development_defaults(override):
+    from pydantic import ValidationError
+
+    from bso.config import Settings
+    with pytest.raises(ValidationError):
+        Settings(**{**_PROD_OK, **override}, _env_file=None)
+
+
+def test_docs_and_schema_are_off_in_production(monkeypatch):
+    import importlib
+
+    import bso.config
+    import bso.main
+    monkeypatch.setattr(bso.config.settings, "bso_env", "production")
+    prod = importlib.reload(bso.main)
+    try:
+        assert prod.app.openapi_url is None and prod.app.docs_url is None and prod.app.redoc_url is None
+    finally:
+        monkeypatch.undo()
+        importlib.reload(bso.main)
 
 
 @pytest.mark.integration

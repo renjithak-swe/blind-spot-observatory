@@ -27,6 +27,7 @@ if (not unquote(_PARTS.path).lstrip("/").endswith("_test") or {"database", "dbna
         returncode=4,
     )
 os.environ["DATABASE_URL"] = _TEST_URL.replace("+asyncpg", "", 1)
+os.environ["BSO_ENV"] = "test"
 
 from bso_worker.config import settings  # noqa: E402
 

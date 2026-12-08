@@ -27,7 +27,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await engine.dispose()
 
 
-app = FastAPI(title="Blind Spot Observatory API", version="0.1.0", lifespan=lifespan)
+from bso.config import settings
+
+# The schema and interactive docs list every route; serve them only outside production (M02-S2B).
+_docs = settings.bso_env != "production"
+app = FastAPI(
+    title="Blind Spot Observatory API",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 app.include_router(auth_router)
 app.include_router(catalogue_router)
 app.include_router(evidence_router)

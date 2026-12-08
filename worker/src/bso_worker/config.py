@@ -1,3 +1,6 @@
+from typing import Literal
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,5 +22,19 @@ class Settings(BaseSettings):
     # COG download: comma-separated allowed hostnames for SSRF guard
     allowed_asset_hosts: str = "cdn.dataspace.copernicus.eu,zipper.dataspace.copernicus.eu"
 
+    # Required, no default: a deployment must name itself (M02-S2B, as in the API).
+    bso_env: Literal["development", "test", "production"]
 
-settings = Settings()
+    @model_validator(mode="after")
+    def _fail_closed(self) -> "Settings":
+        if self.bso_env == "production":
+            if "bso_dev" in self.database_url or "localhost" in self.database_url:
+                raise ValueError("DATABASE_URL is the development default; refused in production")
+            if self.s3_access_key == "bso_dev" or self.s3_secret_key == "bso_dev_secret":
+                raise ValueError("S3 credentials are the development defaults; refused in production")
+            if self.debug:
+                raise ValueError("DEBUG is refused in production")
+        return self
+
+
+settings = Settings()  # type: ignore[call-arg]  # required fields come from the environment
