@@ -1,0 +1,42 @@
+import { createRequire } from "node:module";
+const require = createRequire("/home/hxri/Projects/Mozilla-fellowship/blind-spot-observatory/apps/web/");
+const { chromium } = require("@playwright/test");
+const BASE = "http://localhost:5173";
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const page = await ctx.newPage();
+const urls = [];
+page.on("request", (r) => urls.push(r.url()));
+const step = (m) => console.log("step:", m);
+try {
+  await page.goto(BASE + "/map");
+  const canvas = page.locator(".maplibregl-canvas").first();
+  await canvas.waitFor();
+  await page.waitForTimeout(1500);
+  await canvas.click({ position: { x: 640, y: 400 } });
+  await page.getByRole("button", { name: "Explore this area" }).last().click();
+  await page.waitForURL(/\/explore\/compare$/);
+  step("studio " + page.url());
+  await page.getByRole("button", { name: "Sign in to analyse this area" }).click();
+  await page.waitForURL(/\/handoff$/);
+  step("handoff " + page.url());
+  const ck = (await ctx.cookies()).find((c) => c.name.includes("bso_handoff"));
+  step(`cookie httpOnly=${ck?.httpOnly} sameSite=${ck?.sameSite} path=${ck?.path}`);
+  await page.reload();  // the draft must come from the server, not from memory
+  await page.getByRole("heading", { name: /Sign in to analyse/ }).waitFor();
+  step("after reload: " + await page.getByRole("heading").first().textContent());
+  await page.screenshot({ path: "/tmp/bso-run/handoff-1-guest.png" });
+  await page.getByLabel(/Dev username/).fill(`handoff-${Date.now()}`);
+  await page.getByRole("button", { name: "Dev sign in" }).click();
+  await page.getByRole("heading", { name: /Restore/ }).waitFor();
+  step("signed in: " + await page.getByRole("heading").first().textContent());
+  await page.screenshot({ path: "/tmp/bso-run/handoff-2-restore.png" });
+  await page.getByRole("button", { name: "Restore area" }).click();
+  await page.waitForURL(/\/explore\/compare$/);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: "/tmp/bso-run/handoff-3-restored.png" });
+  step("restored at " + page.url());
+  const bad = urls.filter((u) => /nominatim|[?&](w|s|e|n|bbox|lat|lon)=/.test(u) || /\/handoff\?/.test(u));
+  step("urls with geometry or geocoder: " + JSON.stringify(bad));
+} catch (e) { console.log("FAIL", e.message); await page.screenshot({ path: "/tmp/bso-run/handoff-fail.png" }); process.exitCode = 1; }
+await browser.close();

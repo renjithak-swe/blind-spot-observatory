@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
-from bso import admission, oidc, sessions
+from bso import admission, handoff, oidc, sessions
 from bso.auth import DEV_ISSUER, dev_auth_allowed, dev_login, dev_session, oidc_actor
 from bso.config import settings
 from bso.db.session import async_session_factory
@@ -39,17 +39,19 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-def _fail(code: str) -> RedirectResponse:
+def _fail(code: str, request: Request | None = None) -> RedirectResponse:
     """Back to the app with a fixed reason code; never the provider's own error text."""
-    # The sign-in controls live in the investigations layout, so the reason is shown there.
-    r = RedirectResponse("/investigations?" + urlencode({"auth_error": code}), status_code=303)
+    # The sign-in controls live in the investigations layout, so the reason is shown there; a guest
+    # with an area waiting goes back to the handoff page to sign in again or discard it (M03-S2).
+    page = "/handoff" if request is not None and handoff.token_of(request) else "/investigations"
+    r = RedirectResponse(page + "?" + urlencode({"auth_error": code}), status_code=303)
     sessions.clear_cookie(r, sessions.login_cookie_name())
     _no_store(r)
     return r
 
 
 @router.get("/api/v1/auth/login", dependencies=[_login_limit])
-async def login(return_to: str | None = None) -> RedirectResponse:
+async def login(request: Request, return_to: str | None = None, handoff_area: bool = False) -> RedirectResponse:
     if not settings.oidc_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
     try:
@@ -58,7 +60,9 @@ async def login(return_to: str | None = None) -> RedirectResponse:
         return _fail(e.code)
     async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
         async with s.begin():
-            await sessions.save_login(s, start.state, start.nonce, start.code_verifier, sessions.safe_return_to(return_to))
+            await sessions.save_login(s, start.state, start.nonce, start.code_verifier,
+                                      "/handoff" if handoff_area else sessions.safe_return_to(return_to))
+            await handoff.mark_login(s, handoff.token_of(request), start.state, from_handoff=handoff_area)
     r = RedirectResponse(start.url, status_code=302)
     # Binds the login to this browser: the callback must carry the same state in this cookie.
     sessions.set_cookie(r, sessions.login_cookie_name(), start.state, sessions.LOGIN_MAX_AGE)
@@ -78,9 +82,9 @@ async def callback(request: Request, state: str | None = None, code: str | None 
         async with s.begin():
             pending = await sessions.take_login(s, state)  # consumed even if what follows fails
     if pending is None:
-        return _fail("login_expired")
+        return _fail("login_expired", request)
     if error is not None or not code or len(code) > 2048:
-        return _fail("login_cancelled" if error == "access_denied" else "login_failed")
+        return _fail("login_cancelled" if error == "access_denied" else "login_failed", request)
     nonce, verifier, return_to = pending
     try:
         identity = await oidc.finish_login(code, nonce, verifier)
@@ -96,6 +100,7 @@ async def callback(request: Request, state: str | None = None, code: str | None 
             if previous:  # rotation: the pre-login session (if any) ends here
                 await sessions.revoke(s, previous, "ROTATED")
             value = await sessions.create(s, actor_id, identity.issuer)
+            await handoff.signed_in(s, handoff.token_of(request), actor_id, state=state, from_handoff=False)
     r = RedirectResponse(return_to, status_code=303)
     sessions.clear_cookie(r, sessions.login_cookie_name())
     sessions.set_cookie(r, sessions.cookie_name(), value, settings.session_absolute_hours * 3600)
@@ -133,16 +138,25 @@ async def logout(request: Request, response: Response) -> dict[str, str | None]:
     async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
         async with s.begin():
             await sessions.revoke(s, value, "LOGOUT")
+            await handoff.discard(s, handoff.token_of(request))  # shared device: nothing left behind
     sessions.clear_cookie(response, sessions.cookie_name())
+    handoff.clear_cookie(response)
     return {"logout_url": await oidc.logout_url() if settings.oidc_enabled else None}
 
 
 @router.post("/api/v1/auth/dev-session", dependencies=[_dev_limit])
-async def dev_sign_in(request: Request, response: Response, username: str = Form(..., max_length=64)) -> dict[str, str]:
+async def dev_sign_in(request: Request, response: Response, username: str = Form(..., max_length=64),
+                      handoff_area: bool = Form(False)) -> dict[str, str]:
     origin = request.headers.get("origin")
     if origin is not None and origin != settings.public_base_url:
         raise HTTPException(status_code=403, detail="Origin check failed")  # dev login CSRF
     value = await dev_session(username, request.cookies.get(sessions.cookie_name()))
+    async with async_session_factory() as s:  # noqa: SIM117 (CLAUDE.md session pattern)
+        async with s.begin():
+            found = await sessions.lookup(s, value)
+            if found is not None:  # dev seam: "started from the handoff" is the page's own flag
+                await handoff.signed_in(s, handoff.token_of(request), found[0], state=None,
+                                        from_handoff=handoff_area)
     sessions.set_cookie(response, sessions.cookie_name(), value, settings.session_absolute_hours * 3600)
     _no_store(response)
     return {"issuer": DEV_ISSUER}

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { usePlaceSelection, type Bbox } from "../../../shared/map/placeSelection";
+import { handoffApi } from "../../../shared/api/handoff";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -355,6 +356,13 @@ export function ComparisonStudioPage() {
     onSuccess: (id) => navigate(`/investigations/${id}`),
   });
 
+  // Guest: save this area server-side (15 min, cookie only) and continue on the sign-in page (M03-S2).
+  const startHandoff = useMutation({
+    mutationFn: () => handoffApi.save(
+      { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] }, label, region),
+    onSuccess: () => navigate("/handoff"),
+  });
+
   function toggleSource(id: string) {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -505,8 +513,8 @@ export function ComparisonStudioPage() {
                 </p>
               </div>
               <button
-                onClick={() => isLoggedIn ? createInv.mutate() : navigate("/investigations")}
-                disabled={createInv.isPending}
+                onClick={() => isLoggedIn ? createInv.mutate() : startHandoff.mutate()}
+                disabled={createInv.isPending || startHandoff.isPending}
                 style={{
                   width: "100%", padding: "9px 14px", borderRadius: 8,
                   background: "rgba(245,240,232,0.1)", border: "1px solid rgba(245,240,232,0.25)",
@@ -515,7 +523,7 @@ export function ComparisonStudioPage() {
                   transition: "background 0.15s",
                 }}
               >
-                {createInv.isPending ? "Creating investigation…" : "Explore comparison"}
+                {createInv.isPending ? "Creating investigation…" : isLoggedIn ? "Explore comparison" : "Sign in to analyse this area"}
                 <svg width={14} height={14} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.5}><line x1={3} y1={7} x2={11} y2={7} /><path d="M7 3l4 4-4 4" /></svg>
               </button>
             </div>
@@ -612,15 +620,15 @@ export function ComparisonStudioPage() {
             Do you see something different?
           </p>
           <button
-            onClick={() => isLoggedIn ? createInv.mutate() : navigate("/investigations")}
-            disabled={createInv.isPending}
+            onClick={() => isLoggedIn ? createInv.mutate() : startHandoff.mutate()}
+            disabled={createInv.isPending || startHandoff.isPending}
             style={{
               width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
               padding: "9px 14px", borderRadius: 8, background: "#1A3A2C", color: "#F5F0E8",
               border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "inherit",
             }}
           >
-            Contribute
+            {isLoggedIn ? "Contribute" : "Sign in to contribute"}
             <svg width={14} height={14} viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth={1.5}><line x1={3} y1={7} x2={11} y2={7} /><path d="M7 3l4 4-4 4" /></svg>
           </button>
         </div>

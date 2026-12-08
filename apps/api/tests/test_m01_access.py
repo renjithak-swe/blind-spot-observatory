@@ -40,7 +40,12 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/discovery/providers"): "public",
     ("POST", "/api/v1/discovery/search"): "public",
     ("POST", "/api/v1/places/search"): "public",
-    ("POST", "/api/v1/aoi/validate"): "public",  # M03-S1: stateless check, nothing stored  # M03-S1 broker; peer rate limit + global pacing
+    ("POST", "/api/v1/aoi/validate"): "public",  # M03-S1: stateless check, nothing stored
+    # M03-S2 handoff: a guest's own draft, reached only through this browser's HttpOnly cookie.
+    ("POST", "/api/v1/handoff"): "public",
+    ("GET", "/api/v1/handoff"): "public",
+    ("DELETE", "/api/v1/handoff"): "public",
+    ("POST", "/api/v1/handoff/claim"): "authenticated",  # M03-S1 broker; peer rate limit + global pacing
     ("GET", "/api/v1/investigations"): "visible",
     ("POST", "/api/v1/investigations"): "authenticated",
     ("GET", "/api/v1/investigations/{investigation_id}"): "visible",

@@ -21,6 +21,7 @@ from bso.modules.catalogue.router import router as catalogue_router
 from bso.modules.comparison.router import router as comparison_router
 from bso.modules.contributions.router import router as contributions_router
 from bso.modules.evidence.router import router as evidence_router
+from bso.modules.handoff.router import router as handoff_router
 from bso.modules.investigations.router import router as investigations_router
 from bso.modules.limitations.router import router as limitations_router
 from bso.modules.places.router import router as places_router
@@ -102,6 +103,7 @@ app.include_router(reviews_router)
 app.include_router(annotations_router)
 app.include_router(places_router)
 app.include_router(aoi_router)
+app.include_router(handoff_router)
 
 
 @app.get("/health")

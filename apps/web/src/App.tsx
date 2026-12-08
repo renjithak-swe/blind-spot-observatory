@@ -5,6 +5,7 @@ import { MapExplorePage } from "./features/explore/pages/MapExplorePage";
 import { ComparisonStudioPage } from "./features/explore/pages/ComparisonStudioPage";
 import { InvestigationListPage } from "./features/investigations/pages/InvestigationListPage";
 import { InvestigationDetailPage } from "./features/investigations/pages/InvestigationDetailPage";
+import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
   return (
@@ -17,6 +18,8 @@ export default function App() {
         {/* Comparison studio — area exploration before investigation */}
         <Route path="/explore/compare" element={<ComparisonStudioPage />} />
         {/* Investigation workspace — sidebar layout */}
+        {/* Guest -> signed-in handoff (M03-S2) */}
+        <Route path="/handoff" element={<HandoffPage />} />
         <Route path="/investigations" element={<Layout><InvestigationListPage /></Layout>} />
         <Route path="/investigations/:id" element={<Layout><InvestigationDetailPage /></Layout>} />
       </Routes>

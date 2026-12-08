@@ -152,7 +152,8 @@ class TestAuthEndpoints:
         exempted = {"/api/v1/auth/token", "/api/v1/auth/dev-session", "/api/v1/auth/logout",
                     "/api/v1/discovery/search",
                     "/api/v1/places/search",
-                    "/api/v1/aoi/validate"}  # M03-S1: read-only place lookup, rate limited
+                    "/api/v1/aoi/validate",
+                    "/api/v1/handoff"}  # M03-S2: guest draft by cookie; same-origin checked  # M03-S1: read-only place lookup, rate limited
         failures: list[str] = []
         checked = 0
 

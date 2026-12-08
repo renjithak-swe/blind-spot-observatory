@@ -38,7 +38,8 @@ FILES = ["-f", str(ROOT / "infra/docker-compose.yml")]
 ISOLATED = ["-f", str(ROOT / "infra/docker-compose.isolated.yml")]
 PROFILES = ["--profile", "storage", "--profile", "tiler"]
 BUCKET = "bso-products"
-EXCLUDE_DATA = ["bso.recovery_state", "bso.auth_session", "bso.oidc_login_transaction"]
+EXCLUDE_DATA = ["bso.recovery_state", "bso.auth_session", "bso.oidc_login_transaction",
+                "bso.handoff_draft"]  # 15-minute guest location drafts (M03-S2) are never backed up
 # Created by the PostGIS image in every new database; the dump's CREATE EXTENSION statements are
 # IF NOT EXISTS, but CREATE SCHEMA topology is not, so a restore would fail on it.
 EXCLUDE_SCHEMAS = ["topology", "tiger", "tiger_data"]

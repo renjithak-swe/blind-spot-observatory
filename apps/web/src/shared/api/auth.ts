@@ -38,17 +38,21 @@ export function sessionEnded(): void {
 }
 
 /** Full-page navigation to the provider; the API validates `returnTo` (local paths only). */
-export function signInWithProvider(returnTo: string = window.location.pathname + window.location.search): void {
-  window.location.assign(`/api/v1/auth/login?${new URLSearchParams({ return_to: returnTo })}`);
+export function signInWithProvider(returnTo: string = window.location.pathname + window.location.search,
+                                   handoffArea = false): void {
+  // handoffArea: this sign-in continues a guest's saved area (M03-S2); the API then returns to /handoff.
+  const q = new URLSearchParams({ return_to: returnTo });
+  if (handoffArea) q.set("handoff_area", "true");
+  window.location.assign(`/api/v1/auth/login?${q}`);
 }
 
 // Dev identity only (development/test): username, no password, same cookie session as OIDC.
-export async function devSignIn(username: string): Promise<void> {
+export async function devSignIn(username: string, handoffArea = false): Promise<void> {
   const res = await fetch("/api/v1/auth/dev-session", {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ username }),
+    body: new URLSearchParams(handoffArea ? { username, handoff_area: "true" } : { username }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as { detail?: string };

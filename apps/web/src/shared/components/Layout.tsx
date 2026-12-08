@@ -12,7 +12,8 @@ const AUTH_ERRORS: Record<string, string> = {
   account_disabled: "This account is disabled.",
 };
 
-function AuthSection() {
+/** `handoff`: this sign-in continues a guest's saved area; any other sign-in discards it (M03-S2). */
+export function AuthSection({ handoff = false }: { handoff?: boolean }) {
   const session = useSession();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -51,12 +52,12 @@ function AuthSection() {
   return (
     <div className="auth-form">
       {session.methods.oidc && (
-        <button type="button" onClick={() => signInWithProvider()}>
+        <button type="button" onClick={() => signInWithProvider(undefined, handoff)}>
           Sign in
         </button>
       )}
       {session.methods.dev && (
-        <form onSubmit={(e: FormEvent) => { e.preventDefault(); void run(() => devSignIn(username)).then(() => setUsername("")); }}>
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); void run(() => devSignIn(username, handoff)).then(() => setUsername("")); }}>
           <input
             type="text"
             placeholder="Dev username"

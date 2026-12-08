@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     geocoder_cache_seconds: float = 86_400.0
     places_per_minute: int = 20
     aoi_validate_per_minute: int = 60
+    handoff_per_minute: int = 30  # guest draft writes (M03-S2)
     # M03-S1 method limit, separate from max_aoi_km2 (discovery) and max_job_pixels (infrastructure):
     # an operation listed here needs an investigation AOI no larger than this. 25 km² is 250 000
     # cells at the nominal 10 m grid (T01).
