@@ -24,7 +24,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M00 P0 | none | Engineering baseline accepted (D-M00-10); DoD partial; not complete | Inventory + ledger done. Open: Q-01, Q-05 commit, Q-06 (research blocker) |
 | M01 P0 | M00 | Partial: identity, policy, ownership verified (S1–S3); OIDC BFF implemented, verified against a synthetic issuer (S4, D-F-1) | Open: real Auth0 tenant verification (owner), exports/aggregates, consent semantics. Foundation report §3 |
 | M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore — drill verified 0 failed (D-F-2..4, D-F-10, D-F-11, D-F-13) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
-| M03 P0 | M01,M02 | Partial | See inventory |
+| M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
 | M04 P0 | M03,M02 | Partial (C3) | See inventory |
 | M05 P0 | M04,M02 | Partial (H5) | See inventory |
 | M06 P0 | M05 | Missing | See inventory |
