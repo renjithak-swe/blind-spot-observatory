@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from bso.config import settings
 from bso.db.session import engine
 from bso.modules.annotations.router import router as annotations_router
 from bso.modules.auth.router import router as auth_router
@@ -27,7 +28,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await engine.dispose()
 
 
-from bso.config import settings
 
 # The schema and interactive docs list every route; serve them only outside production (M02-S2B).
 _docs = settings.bso_env != "production"

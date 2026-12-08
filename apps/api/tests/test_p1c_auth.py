@@ -242,9 +242,8 @@ _PROD_OK = {
     {"debug": True},
 ])
 def test_production_refuses_development_defaults(override):
-    from pydantic import ValidationError
-
     from bso.config import Settings
+    from pydantic import ValidationError
     with pytest.raises(ValidationError):
         Settings(**{**_PROD_OK, **override}, _env_file=None)
 

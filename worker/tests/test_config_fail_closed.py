@@ -1,9 +1,8 @@
 """M02-S2B: worker settings refuse development defaults in production."""
 
 import pytest
-from pydantic import ValidationError
-
 from bso_worker.config import Settings
+from pydantic import ValidationError
 
 OK = {"bso_env": "production", "database_url": "postgresql://app@db.internal:5432/bso",
       "s3_access_key": "prod-key", "s3_secret_key": "prod-secret-value", "debug": False}
