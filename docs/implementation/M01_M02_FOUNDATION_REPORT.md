@@ -39,7 +39,7 @@ Two commits went in with a failing check: `1359882` (ratchet) and `ee1fcde` (a f
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| OIDC/BFF login | **Not implemented**; provider **Blocked** (owner) | The A19 seam is a verified principal (iss, sub, aud); dev/test username login is refused in production (D-M01-1). Choosing an OIDC provider needs an owner decision and possibly a new external provider |
+| OIDC/BFF login | **Implemented and verified against a synthetic issuer**; real Auth0 tenant **not yet verified** (owner step) | M01-S4 `7b01ed2` + review fixes `31cce48`, `578acf0` (D-F-1). Authorization Code + PKCE, state/nonce, RS256 ID-token validation, JWKS rotation, server-side sessions (`__Host-`, HttpOnly, Secure), rotation, idle/absolute expiry, revocation, logout, `disable-actor`, CSRF + Origin, safe return URLs; (iss, sub) → actor, no email, no claim-based roles. `test_m01_oidc.py` (48), e2e `session.spec.ts`; mutations killed. Owner guide `AUTH0_SETUP.md`; free-plan limits, MFA, recovery, privacy/DPA open before participant release |
 | Actor, membership, scoped review access | **Verified** | 0020; `test_m01_access.py`; D-M01-1..6 |
 | Centralized policy checks | **Verified** | `bso/policy.py`. `test_every_route_has_an_access_class` fails on any unclassified route (62/62 classified, §6) |
 | Legacy ownerless data quarantined | **Verified** | NULL-owner rows are never auto-assigned (D-M01-2); `scripts/check_legacy_quarantine.py`; the 0021 backfill fails closed |
@@ -48,10 +48,10 @@ Two commits went in with a failing check: `1359882` (ratchet) and `ee1fcde` (a f
 | Hidden objects return indistinguishable 404s | **Verified** | Same body as a missing id. Tiles included, with `no-store` on errors |
 | Consent and parent scope enforced server-side | **Partially implemented** | Parent-scope and same-investigation link checks are verified (M01-S3). Consent fields exist on contributions, but consent *semantics* need participant agreement (release condition) |
 | Restricted assets via authenticated delivery, not public presigned URLs | **Verified** for derived rasters | Tiles only through `GET /processing-experiments/{id}/tiles/...` (policy-checked, `private, no-store`). No presigned URLs exist. Dev MinIO still publishes on 127.0.0.1 (dev only; prod publishes nothing) |
-| Evidence: migration report, access matrix, adversarial tests, policy ADR | **Verified** (matrix, tests, migrations); ADR-004 superseded by policy decisions D-M01-3 / R2 | A consolidated policy ADR update is owner-pending (Q-13: ADRs still "Proposed") |
+| Evidence: migration report, access matrix, adversarial tests, policy ADR | **Verified** (matrix, tests, migrations 0020–0025); ADR statuses set by the owner (D-F-7: A09, A19 accepted with validation conditions) | ADR-004 superseded by D-M01-3 / R2; Auth0 recorded under A19 |
 | Release condition: consent and role semantics agreed | **Blocked** (participants, owner) | Not an engineering task |
 
-**M01 verdict: not complete** (OIDC, exports/aggregates, consent semantics).
+**M01 verdict (updated 2026-12-08, D-F-1): not complete.** OIDC is implemented and verified against a synthetic issuer; open: real-tenant verification (owner), exports/aggregates (not built), consent and role semantics (participants).
 
 ## 4. M02 Definition of Done mapping
 

@@ -22,8 +22,8 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | Module | Dependencies | Engineering status | Evidence / blockers |
 |---|---|---|---|
 | M00 P0 | none | Engineering baseline accepted (D-M00-10); DoD partial; not complete | Inventory + ledger done. Open: Q-01, Q-05 commit, Q-06 (research blocker) |
-| M01 P0 | M00 | Unsafe baseline (C1, H1, H2) | See inventory |
-| M02 P0 | M00 | Partial (H6, C4). H3 (CI install) fixed locally in S1; lint/type debt held by the ratchet | S1: local CI-equivalent green; GitHub run pending an owner push |
+| M01 P0 | M00 | Partial: identity, policy, ownership verified (S1–S3); OIDC BFF implemented, verified against a synthetic issuer (S4, D-F-1) | Open: real Auth0 tenant verification (owner), exports/aggregates, consent semantics. Foundation report §3 |
+| M02 P0 | M00 | Partial: CI (local), admission, SSRF, internal tiler, worker, scoped storage, image scan, recovery gate and backup/restore (D-F-2..4, D-F-10, D-F-11) | Open: remote CI (owner push), resource benchmark. Foundation report §4 |
 | M03 P0 | M01,M02 | Partial | See inventory |
 | M04 P0 | M03,M02 | Partial (C3) | See inventory |
 | M05 P0 | M04,M02 | Partial (H5) | See inventory |
@@ -175,6 +175,11 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M02-S4 (part) | `b1b9450` | SSRF guard: global-only IPs incl. embedded IPv4, pinned connections, checked redirects, download cap |
 | M02-S4 | `177d3cc`, `1168cf1` (review fixes) | internal-only TiTiler on `tiles` network (no egress, no port), authorized tile endpoint by experiment id, products-bucket-only objects, fixed rendering, no-store, web via API with token |
 | M02-S5 | `1168cf1`, `61adabb` (review fixes) | worker engine: claim/lease/heartbeat/fence, bounded retries, cancel, recovery, child-process limits, attempt-scoped artifacts, fenced publication with provenance; cancel endpoint |
+| M01-S4 | `7b01ed2`, `31cce48`, `578acf0` | OIDC BFF (Auth0 initial provider), server-side sessions, CSRF, web session client; review fixes (`31cce48`/`578acf0` do not build alone: D-F-1a) |
+| F-2 | `c0c2abc` | fail-closed recovery gate (0024), disclosure export/reconcile, worker gate |
+| F-5..7 | `1a0e602` | ADR statuses (owner mapping), EO providers, evidence classification |
+| F-3/4 | `d764f44` | scoped MinIO identities, read-only TiTiler, storage check, pinned Trivy scan, PostGIS 3.5 + patched images |
+| F-10 | `5cc40ad` | commit the request transaction before the response |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
@@ -206,3 +211,6 @@ Reverse check (every root-absolute asset path in tracked `src/` + `index.html`):
 
 ## M01/M02 foundation batch closed (2026-12-08)
 Report: [M01_M02_FOUNDATION_REPORT.md](M01_M02_FOUNDATION_REPORT.md). **M01 and M02 are not complete**: OIDC, exports/aggregates and consent semantics (M01); remote CI, backup/restore with the withdrawal-ledger check, and the benchmark (M02) remain. See report §3–§4.
+
+## Standing approval: M03–M07 batch (2026-12-08, D-B-0)
+**Active.** [`M03_M07_BATCH_APPROVAL.md`](M03_M07_BATCH_APPROVAL.md): continuous execution through M07 without per-slice approval. The foundation closure finishes first. Not M08+, not M15; no push or deployment.

@@ -9,7 +9,7 @@ Read this at session start. Open only the rows for the current task. For Markdow
 | [Architecture dossier](../architecture/BSO_Fellowship_Architecture_Updated.html) | Latest interactive architecture and decisions (HTML; open only if Markdown lacks it) |
 | [Architecture specification](../architecture/ARCHITECTURE.md) | HLD, LLD, security, science and data design |
 | [API contracts](../architecture/API_CONTRACTS.md) | Target operation contracts |
-| [ADRs](../architecture/adr/README.md) | A01–A19 decisions; status mapping D-S1-9 |
+| [ADRs](../architecture/adr/README.md) | A01–A19 decisions; status mapping D-S1-9, updated D-F-7 |
 | [Product components](../product/PRODUCT_COMPONENTS.md) | Screen requirements |
 | [Component traceability](../product/COMPONENT_TRACEABILITY.csv) | UI/API/module mappings |
 | [Original feature traceability](../product/ORIGINAL_FEATURE_TRACEABILITY.csv) | Features preserved from original designs |
@@ -40,9 +40,13 @@ Source anchors come from ARCHITECTURE §3 ("Modules and code anchors") and were 
 
 | Module | ARCHITECTURE § | ADRs | API_CONTRACTS | Existing source | Existing tests | Acceptance |
 |---|---|---|---|---|---|---|
-| M00 baseline | §1, §3, §8, §10 | README | — | whole repo; `alembic/versions/` (head 0021) | all | T25, T27, T36 |
+| M00 baseline | §1, §3, §8, §10 | README | — | whole repo; `alembic/versions/` (head 0024) | all | T25, T27, T36 |
 | M01 identity/disclosure | §6.1–6.3 | A09, A10, A18, A19 | §1 (auth ops), §2 Graph/story/withdrawal | `auth.py`, `policy.py` (deny-by-default predicates, `require_*`), `db/session.py` (`DbDep`), `modules/auth/router.py`, migrations 0020 (identity) and 0021 (version scoping), `scripts/check_legacy_quarantine.py` | `test_p1c_auth.py`, `test_m01_policy.py`, `test_m01_access.py` (route inventory, horizontal/vertical) | T09, T25, T31, T32 |
 | M02 compute/ops ([S1 plan](M02-S1_PLAN.md), [S1A plan](M02-S1A_PLAN.md), [S1A notes](M02-S1A_SECURITY_NOTES.md)) | §4.1–4.2 | A07, A15 | §2 AO1/JB0 | `worker/.../{claim,queue}.py`, `.github/workflows/ci.yml`, `scripts/{lint_ratchet,check_public_assets,check_postgis,check_compose_prod}.py`, `scripts/ci_local.sh`, `ci/lint-baseline.json`, `infra/` (dev, test, `docker-compose.prod.yml`, `prod.env.example`), `.dockerignore`, `apps/web/nginx.conf` ([S2B report](M02-S2B_INFRA_REPORT.md)) | `worker/tests/test_e04_claim.py` | T07, T08, T26 |
+| M01-S4 OIDC BFF (Auth0) | §6.1 | A09, A19 | §1 auth ops | `oidc.py`, `sessions.py`, `auth.py` (`authenticate`, `optional_actor`, `oidc_actor`), `modules/auth/router.py` (login, callback, session, logout, dev-session), `manage.py disable-actor`, migration 0023; web `shared/api/{auth,client}.ts`, `shared/api/useSession.ts`; owner guide [AUTH0_SETUP](AUTH0_SETUP.md) | `test_m01_oidc.py`, `test_p1c_auth.py`, e2e `session.spec.ts` | D-F-1 |
+| M02 recovery / backup | §10 | A03, A10 | — | `recovery.py` (gate, export, reconcile), `main.py` `recovery_gate`, worker `claim.py`, migration 0024, `scripts/backup.py`, [BACKUP_RESTORE](BACKUP_RESTORE.md) | `test_m02_recovery.py`, `test_e04_claim.py`, `backup.py drill` | D-F-2 |
+| M02 storage/TiTiler hardening, image scan | §4.2 | A06, A15 | — | `infra/storage-init.sh` (scoped MinIO users), `infra/docker-compose.isolated.yml`, `scripts/storage_check.py`, `scripts/image_scan.py`, `ci/trivyignore.yaml`, `infra/db/Dockerfile` | `make storage-check`, `make image-scan` | D-F-3, D-F-4 |
+| M04 provider notes / evidence classes | §4.3, §5 | A05 | — | [EO_PROVIDERS](EO_PROVIDERS.md), [EVIDENCE_CLASSIFICATION](EVIDENCE_CLASSIFICATION.md) | — | D-F-5, D-F-6 |
 | M03 place/AOI | §4, §6.1 | A04, A08, A01 | §2 AO1 | `modules/catalogue/`; web `shared/map/`, `features/explore`, `features/discovery` | `test_e02_catalogue.py` | T01, T30, T31 |
 | M02 admission (S3) / SSRF (S4) | §4.1 | A07, A15 | §2 AO1 | `apps/api/src/bso/admission.py`, `alembic/versions/20261208_0022_job_admission.py`, `packages/domain/src/bso_domain/ssrf.py`, `worker/src/bso_worker/assets.py` | `test_m02_admission.py`, `test_m02_ssrf.py` | T07 |
 | M02 raster (S4) / worker (S5) | §4.2–4.3 | A07, A15 | §2 JB0 | `processing/router.py` (`get_tile`, `cancel_job`), `apps/api/src/bso/main.py` (tiles no-store), `infra/docker-compose.yml` (`tiles` network), `worker/src/bso_worker/{jobs,claim,manifest,runner,errors,ops,queue}.py` | `test_m02_tiles.py`, `worker/tests/test_m02_s5_{reliability,ndvi_op}.py`, e2e `maplibre.spec.ts` | T07, T08 |
