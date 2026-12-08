@@ -22,7 +22,7 @@ jobs:
     services:
       postgres:
         # Same image and credentials as infra/docker-compose.test.yml (disposable test DB, no secret).
-        image: postgis/postgis:16-3.4-alpine
+        image: postgis/postgis:16-3.4-alpine@sha256:681931a625df344215e9b8998bf34daf146b6a395ceacee4439eb9c85869239f
         env:
           POSTGRES_DB: bso_test
           POSTGRES_USER: bso_test
