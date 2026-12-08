@@ -22,6 +22,7 @@ services:
       dockerfile: apps/api/Dockerfile
     command: alembic upgrade head
     environment:
+      BSO_ENV: development
       DATABASE_URL: postgresql+asyncpg://bso:bso_dev@db:5432/bso
       JWT_SECRET: change-me-before-any-real-deployment-32-chars-min
     depends_on:
@@ -63,6 +64,7 @@ services:
       S3_ACCESS_KEY: bso_dev
       S3_SECRET_KEY: bso_dev_secret
       S3_BUCKET: bso-products
+      BSO_ENV: development
     depends_on:
       migrate:
         condition: service_completed_successfully

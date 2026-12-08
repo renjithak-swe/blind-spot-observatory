@@ -97,6 +97,13 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / edbf7cf | S1 review (Opus, read-only) | — | 0 blocker, 3 major (BSO_ENV defaulted to development; unguarded destructive downgrade; revoked dev steward grant re-created), 5 minor. All fixed in f067706 except authorship of claims/limitations/disagreements (debt; they inherit investigation scope) | — |
 | 2026-12-08 / f067706 | downgrade 0020 without the override on a DB with actors | 1 (expected) | `refusing to downgrade 0020: 583 actors exist` | — |
 | 2026-12-08 / 516ff3e | M01-S2 policy matrix (`tests/test_m01_policy.py`) ; `make test` ; ratchet | 0 ; 0 ; 0 | 33 matrix tests; 198 API + 23 worker; ruff 124, mypy 85. Mutation: consent status/expiry removed from the predicate → 3 failed | — |
+| 2026-12-08 / ee8da9e | M01-S3: access tests (`tests/test_m01_access.py`) ; `make test` ; ratchet | 0 ; 0 ; 0 | 60-operation inventory (an unclassified route fails); 223 API + 23 worker; ruff 66, mypy 65. Mutation: policy check removed from `get_claim` → 2 failed | — |
+| 2026-12-08 / ee8da9e | S3 review (Opus, read-only) | — | 0 blocker, 3 major (shared evidence versions visible/linkable across investigations; provenance trace listed other investigations' experiments; withdrawal reason readable by any member once visible again), 5 minor, test gaps (guest sweep used random ids). All fixed in 000cd5b except the deferred minors in D-M01-6 | — |
+| 2026-12-08 / 000cd5b | shared-evidence test through the real endpoint; mutation: old evidence-level predicate | 0; 1 (expected) | Bob cannot read, list, count, reuse or link Alice's version of the same catalogue item; the old predicate fails the test | — |
+| 2026-12-08 / 000cd5b | `make migrate-roundtrip` with the 0021 backfill cases seeded at 0019 | 0 | links only the 3 certain versions; 2 uncertain legacy versions are visible to no one | — |
+| 2026-12-08 / 000cd5b | `make ci-local` (working tree, Node 24.23.0) | 0 | All steps 0: migrate-roundtrip, 230 API + 29 worker, ratchet ruff 66 / mypy 63, web-check, assets, html-sinks (24 cases, 54 files), e2e 18 passed | — |
+| 2026-12-08 / 1359882, 3ed8737 | M02-S2B part 1: production fail-closed config (API + worker), docs off in production, images non-root + `uv sync --locked` ; `docker compose build api worker` ; `id` / `touch /app/x` in both images | 0 ; 0 ; 0 / 1 (expected) | uid 10001, code not writable. 1359882 was committed with a failing ratchet (a pipe hid the exit code); fixed in 3ed8737, not amended | — |
+| 2026-12-08 / (this commit) | compose `migrate` and `worker` lacked `BSO_ENV` (required since M01-S1 / 1359882): `docker compose up` would have failed at migrate. Added; `docker compose run --no-deps` loads settings in both images | 0 | `migrate development`, `worker development`. Not run: a full `docker compose up` against the dev DB (would migrate owner dev data) | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -139,7 +146,9 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | S2A-2 | `bf7c41d` | review fixes: AOI overlay survives basemap switch, stricter smoke tests, `:8080` blocked in e2e |
 | M01-0 | `bf654e1` | M01 plan (S1–S3) |
 | M01-S1 | `edbf7cf`, `f067706` | identity and ownership; review fixes |
-| M01-S2 | `516ff3e` | central policy + matrix tests |
+| M01-S2 | `516ff3e`, `a9aadeb` | central policy + matrix tests; review fixes |
+| M01-S3 | `9fa1304`, `ee8da9e`, `000cd5b` | policy enforced on every route; access inventory; version-scoped evidence (0021); review fixes |
+| M02-S2B (in progress) | `1359882`, `3ed8737` | production fail-closed config, docs off in prod, non-root locked images |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
@@ -148,7 +157,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4; C5 fixed locally in M02-S1A, remote CI pending) |
 
 ## Slice plan (D-M00-13)
-1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. ~~M03-S0 honest area preview (H7)~~ **done inside M02-S1A** (owner batch 2026-12-08, `7a0bb5d`) → 3. **M02-S2A** critical/high deps (**done locally 2026-12-08**: `c95630a`, `bf7c41d`; [report](M02-S2A_DEPENDENCY_REPORT.md)) → 4. **M01-S1** identity, ownership, legacy migration (**done locally**: `edbf7cf`, `f067706`) → 5. **M01-S2** central policy (**done locally**: `516ff3e`; review pending) → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. ~~M03-S0 honest area preview (H7)~~ **done inside M02-S1A** (owner batch 2026-12-08, `7a0bb5d`) → 3. **M02-S2A** critical/high deps (**done locally 2026-12-08**: `c95630a`, `bf7c41d`; [report](M02-S2A_DEPENDENCY_REPORT.md)) → 4. **M01-S1** identity, ownership, legacy migration (**done locally**: `edbf7cf`, `f067706`) → 5. **M01-S2** central policy (**done locally**: `516ff3e`, review fixes `a9aadeb`) → 6. **M01-S3** enforce on reads/writes (**done locally**: `9fa1304`, `ee8da9e`, `000cd5b`) → 7. **M02-S2B** remaining deps/credentials/infra (**in progress**: `1359882`, `3ed8737`) → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
 
 ## Q-10 asset audit (apps/web/public/, 2026-12-08)
 | Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |
