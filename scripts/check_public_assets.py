@@ -11,9 +11,9 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "apps" / "web"
 REF = re.compile(r"""["'(`](/(?!/)[A-Za-z0-9_./-]+\.(?:woff2?|ttf|otf|jpe?g|png|svg|ico|webp|gif|avif))\b""")
-# Not committed on purpose: unknown provenance (Q-14); its usages are a fake per-place preview,
-# removed in M03-S0 (H7). Any other missing asset fails.
-KNOWN_MISSING = {"/city-thumbnail.jpg": "H7/Q-14, fixed in M03-S0"}
+# path -> reason for an asset referenced but deliberately not committed. Empty since H7 was fixed
+# (city-thumbnail.jpg usages replaced by ImageUnavailable, M02-S1A). Any missing asset fails.
+KNOWN_MISSING: dict[str, str] = {}
 
 
 def main() -> int:

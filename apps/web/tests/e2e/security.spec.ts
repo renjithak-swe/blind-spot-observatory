@@ -118,7 +118,7 @@ const XSS = [
 ];
 
 for (const payload of XSS) {
-  test(`C5: contributor HTML renders as inert text: ${payload.slice(0, 24)}`, async ({ page }) => {
+  test(`@lifecycle C5: contributor HTML renders as inert text: ${payload.slice(0, 24)}`, async ({ page }) => {
     const rec = await mockApp(page, popupApi(payload, `<b onmouseover="window.__xss='class'">X</b>`));
     const popup = await openPopup(page);
     const description = popup.locator(".annotation-popup__description");
@@ -148,6 +148,28 @@ test("legitimate text stays readable: unicode, special characters, multiline", a
   await expect(popup).toHaveCount(0);
   await page.getByRole("button", { name: "Zoom in" }).click();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+});
+
+test("@lifecycle one popup per click, also after the map remounts (and under StrictMode in dev)", async ({ page }) => {
+  await mockApp(page, popupApi("Synthetic lifecycle note"));
+  const popup = await openPopup(page);
+  await expect(popup).toHaveCount(1);
+  await page.locator(".maplibregl-popup-close-button").click();
+  // Unmount the map (other tab) and mount it again: handlers must not stack or leak.
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "Overview", exact: true }).click();
+    await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+  }
+  await expect(page.locator(".maplibregl-canvas")).toHaveCount(1);
+  const again = page.locator(".maplibregl-popup-content");
+  await expect(async () => {
+    await page.locator(".maplibregl-canvas").click({ position: await canvasCentre(page) });
+    await expect(again.first()).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await page.waitForTimeout(300);
+  await expect(again).toHaveCount(1);
+  await expect(again.locator(".annotation-popup__description")).toHaveText("Synthetic lifecycle note");
 });
 
 for (const [name, text] of [["empty", ""], ["whitespace-only", "   \n  "]]) {

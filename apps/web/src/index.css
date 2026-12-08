@@ -635,3 +635,16 @@ p { margin: 0 0 var(--spacing-sm); }
   overflow-wrap: anywhere;
 }
 .annotation-popup__description--empty { font-style: italic; color: var(--text-secondary); }
+
+/* H7: honest placeholder for places without verified imagery (ImageUnavailable.tsx) */
+.image-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  background: var(--color-ivory-dark);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+}

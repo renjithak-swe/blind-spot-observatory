@@ -1,3 +1,4 @@
+import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 
@@ -78,17 +79,7 @@ export function WelcomePage() {
 
       {/* ── Hero — framed rounded rectangle, no gradient ── */}
       <div style={{ flex: "1 1 0", minHeight: 0, borderRadius: 16, overflow: "hidden", position: "relative", marginBottom: 14 }}>
-        <img
-          src="/city-thumbnail.jpg"
-          alt="Aerial view of a river winding through forest and clouds"
-          style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 40%", display: "block" }}
-        />
-        <div style={{
-          position: "absolute", bottom: 10, left: 12,
-          background: "rgba(0,0,0,0.28)", backdropFilter: "blur(4px)",
-          borderRadius: 20, padding: "3px 10px", fontSize: 9, color: "rgba(255,255,255,0.75)",
-          letterSpacing: "0.03em",
-        }}>diarioadn.co</div>
+        <ImageUnavailable label="Imagery preview unavailable" style={{ width: "100%", height: "100%", fontSize: 13 }} />
       </div>
 
       {/* ── Headline + subtitle — full width ── */}

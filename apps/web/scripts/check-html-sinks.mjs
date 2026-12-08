@@ -16,7 +16,7 @@ const WEB = fileURLToPath(new URL("..", import.meta.url));
 const PROPERTY_WRITES = new Set(["innerHTML", "outerHTML", "srcdoc"]);
 const METHOD_CALLS = new Set(["insertAdjacentHTML", "setHTML", "setHTMLUnsafe", "createContextualFragment", "parseHTMLUnsafe"]);
 const DOCUMENT_CALLS = new Set(["write", "writeln"]);
-const JSX_ATTRS = new Set(["dangerouslySetInnerHTML", "srcDoc"]);
+const JSX_ATTRS = new Set(["dangerouslySetInnerHTML", "srcDoc", "srcdoc"]);
 const GLOBAL_CODE = new Set(["eval", "Function"]);
 const STRING_TIMERS = new Set(["setTimeout", "setInterval"]);
 // "path:line" -> reason. Empty on purpose; any entry needs review and a DECISION_LOG row.
@@ -105,6 +105,10 @@ function selfTest() {
     ["a.ts", "Object.assign(el, { innerHTML: x }); Reflect.set(el, \"outerHTML\", x);", 2],
     ["a.ts", 'React.createElement("div", { dangerouslySetInnerHTML: { __html: x } });', 1],
     ["a.tsx", "const c = <div {...{ dangerouslySetInnerHTML: { __html: x } }} />;", 1],
+    ["a.ts", "el?.insertAdjacentHTML('afterend', x); popup?.setHTML?.(x);", 2],
+    ["a.ts", "el[`innerHTML`] = x; (el as HTMLElement)['outerHTML'] = x;", 2],
+    ["a.ts", "if (el) (el.innerHTML = x);", 1],
+    ["a.tsx", "const c = <iframe srcdoc={x} />;", 1],
     // must NOT be flagged
     ["a.ts", "const o = { html: x, text: el.innerHTML }; Reflect.get(el, 'innerHTML');", 0],
     ["a.ts", "// el.innerHTML = x; setHTML(x)\nconst s = 'el.innerHTML = x';", 0],

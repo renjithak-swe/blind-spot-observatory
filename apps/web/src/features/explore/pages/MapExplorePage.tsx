@@ -1,3 +1,4 @@
+import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
@@ -485,7 +486,7 @@ export function MapExplorePage() {
               /* Preview card — EAE4D7 tinted container, image top, title+↗ below */
               <div style={{ borderRadius: 12, background: "rgba(234,228,215,0.75)", padding: 10 }}>
                 <div style={{ height: 100, borderRadius: 8, overflow: "hidden", marginBottom: 10 }}>
-                  <img src="/city-thumbnail.jpg" alt="Area preview" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                  <ImageUnavailable label="No verified imagery for this area yet" style={{ width: "100%", height: "100%" }} />
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
                   <div>
@@ -573,7 +574,7 @@ export function MapExplorePage() {
             }}>
               {/* Header row */}
               <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                <img src="/city-thumbnail.jpg" alt="Place" style={{ width: 70, height: 70, objectFit: "cover", borderRadius: 8, flexShrink: 0 }} />
+                <ImageUnavailable label="No preview" style={{ width: 70, height: 70, borderRadius: 8, flexShrink: 0 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 17, fontWeight: 700, color: "#1A3A2C", lineHeight: 1.2 }}>{placeLabel}</div>
                   {placeRegion && <div style={{ fontSize: 11, color: "#7A9E82", marginTop: 2 }}>{placeRegion}</div>}
