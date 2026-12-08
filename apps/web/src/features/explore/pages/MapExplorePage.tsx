@@ -1,21 +1,16 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
+import { getPlaceSelection, setPlaceSelection, type Bbox } from "../../../shared/map/placeSelection";
 import { useMutation } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { discoveryApi, type DiscoverySearchResponse } from "../../discovery/api";
 import { Spinner } from "../../../shared/components/Spinner";
 import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
+import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../../../shared/api/places";
 
 // --- Types ---
-interface NominatimResult {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  boundingbox: [string, string, string, string]; // s, n, w, e
-}
-interface Bbox { w: number; s: number; e: number; n: number }
+type NominatimResult = PlaceResult;
 const BBOX_HALF = 0.07;
 
 // --- Utils ---
@@ -179,7 +174,6 @@ function NarrowSidebar({ activePath }: { activePath: string }) {
 // --- Main page ---
 export function MapExplorePage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const bboxRef = useRef<Bbox | null>(null);
@@ -253,17 +247,12 @@ export function MapExplorePage() {
     setSearchError(null);
     setFocused(-1);
     try {
-      const r = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(searchInput)}&format=json&limit=6`,
-        { headers: { "Accept-Language": "en" } }
-      );
-      if (!r.ok) { setSearchError("Search unavailable — try entering coordinates."); return; }
-      const data: NominatimResult[] = await r.json();
+      const data = (await searchPlaces(searchInput.trim())).results;
       setSearchResults(data);
       setPanelMode(data.length > 0 ? "results" : "idle");
       if (data.length === 0) setSearchError("No places found — try another name.");
-    } catch {
-      setSearchError("Search unavailable — check your connection.");
+    } catch (e) {
+      setSearchError(e instanceof Error ? `${e.message} Try entering coordinates.` : "Search unavailable. Try entering coordinates.");
     } finally {
       setSearchLoading(false);
     }
@@ -316,16 +305,15 @@ export function MapExplorePage() {
       setSearchInput("");
     });
     map.on("load", () => {
-      const w = searchParams.get("w"), s = searchParams.get("s"), e = searchParams.get("e"), n = searchParams.get("n"), label = searchParams.get("label");
-      if (w && s && e && n) {
-        const b: Bbox = { w: Number(w), s: Number(s), e: Number(e), n: Number(n) };
-        selectBbox(b, decodeURIComponent(label ?? "Selected area"));
-        if (label) setSearchInput(decodeURIComponent(label));
+      const sel = getPlaceSelection();  // handed over in memory, never via the URL (T31)
+      if (sel) {
+        selectBbox(sel.bbox, sel.label || "Selected area");
+        if (sel.label) setSearchInput(sel.label);
       }
     });
     mapRef.current = map;
     return () => { map.remove(); mapRef.current = null; };
-  }, [selectBbox, searchParams]);
+  }, [selectBbox]);
 
   // Layer switching
   function switchLayer(layer: MapLayerKey) {
@@ -426,7 +414,7 @@ export function MapExplorePage() {
               {searchResults.map((r, i) => {
                 const parts = r.display_name.split(",");
                 return (
-                  <li key={r.place_id} role="option" aria-selected={focused === i}>
+                  <li key={`${r.osm_type}${r.osm_id}`} role="option" aria-selected={focused === i}>
                     <button
                       onClick={() => pickResult(r)}
                       onMouseEnter={() => setFocused(i)}
@@ -452,6 +440,7 @@ export function MapExplorePage() {
                   </li>
                 );
               })}
+              <li role="presentation" style={{ fontSize: 10, color: "#4A6B55", padding: "4px 12px", listStyle: "none" }}>{OSM_ATTRIBUTION}</li>
             </ul>
           )}
 
@@ -495,8 +484,8 @@ export function MapExplorePage() {
                   </div>
                   <button
                     onClick={() => {
-                      const p = new URLSearchParams({ w: String(bbox.w), s: String(bbox.s), e: String(bbox.e), n: String(bbox.n), label: placeLabel, region: placeRegion });
-                      navigate(`/explore/compare?${p.toString()}`);
+                      setPlaceSelection({ bbox, label: placeLabel, region: placeRegion });
+                      navigate("/explore/compare");
                     }}
                     style={{ width: 32, height: 32, borderRadius: "50%", background: "#1A3A2C", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "#F5F0E8", flexShrink: 0 }}
                     aria-label="Explore this area"
@@ -631,8 +620,8 @@ export function MapExplorePage() {
               {bbox && (
                 <button
                   onClick={() => {
-                    const p = new URLSearchParams({ w: String(bbox.w), s: String(bbox.s), e: String(bbox.e), n: String(bbox.n), label: placeLabel || "Selected area", region: placeRegion || "" });
-                    navigate(`/explore/compare?${p.toString()}`);
+                    setPlaceSelection({ bbox, label: placeLabel || "Selected area", region: placeRegion || "" });
+                    navigate("/explore/compare");
                   }}
                   style={{ width: "100%", padding: "12px 16px", borderRadius: 12, background: "rgba(245,240,232,0.97)", color: "#1A3A2C", border: "1px solid #C8D8C8", cursor: "pointer", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "0 4px 16px rgba(26,58,44,0.14)" }}
                 >

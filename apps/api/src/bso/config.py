@@ -66,6 +66,13 @@ class Settings(BaseSettings):
     max_tiler_concurrency: int = 16  # tiler calls in flight; more answer 503 at once
     # Sized to the worker (M02-S5 review): NDVI peaks near 19 B/px, the child may use 1.5 GiB.
     max_job_pixels: float = 50_000_000.0  # budget at a nominal 10 m grid; not an effective resolution
+    # M03-S1 place search broker (A04). Public Nominatim policy: at most 1 request/s, app-wide.
+    geocoder_url: str = "https://nominatim.openstreetmap.org/search"
+    geocoder_timeout_seconds: float = 10.0
+    geocoder_min_interval_seconds: float = 1.0
+    geocoder_max_queue: int = 5  # waiting upstream calls; more answer 503 at once
+    geocoder_cache_seconds: float = 86_400.0
+    places_per_minute: int = 20
 
     @property
     def dev_steward_set(self) -> frozenset[str]:

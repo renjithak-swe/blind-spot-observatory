@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../api/places";
 
 export interface AoiSelection {
   name: string;
@@ -8,13 +9,7 @@ export interface AoiSelection {
   bbox: [number, number, number, number]; // [west, south, east, north]
 }
 
-interface NominatimResult {
-  place_id: number;
-  display_name: string;
-  boundingbox: [string, string, string, string]; // [south, north, west, east]
-  lat: string;
-  lon: string;
-}
+type NominatimResult = PlaceResult;
 
 function bboxToPolygon(bbox: [number, number, number, number]): GeoJSON.Polygon {
   const [west, south, east, north] = bbox;
@@ -106,7 +101,8 @@ export function AoiPicker({
   const [loading, setLoading] = useState(false);
   const [expandPct, setExpandPct] = useState(0);
   const baseBbox = useRef<[number, number, number, number] | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inflight = useRef<AbortController | null>(null);  // the in-flight search, cancelled by the next
+  const [searchError, setSearchError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -120,20 +116,28 @@ export function AoiPicker({
   }, []);
 
   function handleQueryChange(v: string) {
-    setQuery(v);
-    if (v.length < 3) { setResults([]); setOpen(false); return; }
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(v)}&format=json&limit=6&addressdetails=0`;
-        const res = await fetch(url, { headers: { "Accept-Language": "en", "User-Agent": "BSO-research-tool/1.0" } });
-        const data: NominatimResult[] = await res.json();
-        setResults(data);
-        setOpen(data.length > 0);
-      } catch { /* network error */ }
-      setLoading(false);
-    }, 350);
+    setQuery(v);  // explicit submit only (A04): typing sends nothing
+    if (v.length < 3) { setResults([]); setOpen(false); }
+  }
+
+  async function runSearch() {
+    if (query.trim().length < 3) return;
+    inflight.current?.abort();
+    const ctrl = new AbortController();
+    inflight.current = ctrl;
+    setLoading(true);
+    setSearchError(null);
+    try {
+      const data = (await searchPlaces(query.trim(), ctrl.signal)).results;
+      if (inflight.current !== ctrl) return;  // a newer search superseded this one
+      setResults(data);
+      setOpen(data.length > 0);
+      if (data.length === 0) setSearchError("No places found. Try another name.");
+    } catch (e) {
+      if (!ctrl.signal.aborted) setSearchError(e instanceof Error ? e.message : "Search unavailable.");
+    } finally {
+      if (inflight.current === ctrl) setLoading(false);
+    }
   }
 
   function selectResult(r: NominatimResult) {
@@ -171,8 +175,10 @@ export function AoiPicker({
           className="form-input"
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
           onFocus={() => results.length > 0 && setOpen(true)}
-          placeholder="Search by place name, e.g. Bellandur Lake, Bengaluru"
+          aria-label="Place name (press Enter to search)"
+          placeholder="Place name, then Enter, e.g. Bellandur Lake, Bengaluru"
           autoComplete="off"
         />
         {loading && (
@@ -198,7 +204,7 @@ export function AoiPicker({
           }}>
             {results.map((r) => (
               <button
-                key={r.place_id}
+                key={`${r.osm_type}${r.osm_id}`}
                 type="button"
                 onClick={() => selectResult(r)}
                 style={{
@@ -212,9 +218,11 @@ export function AoiPicker({
                 {r.display_name}
               </button>
             ))}
+            <div style={{ padding: "6px 12px", fontSize: 10, color: "var(--text-muted)" }}>{OSM_ATTRIBUTION}</div>
           </div>
         )}
       </div>
+      {searchError && <div role="status" style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>{searchError}</div>}
 
       {value ? (
         <div>

@@ -1,14 +1,10 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { setPlaceSelection } from "../../../shared/map/placeSelection";
 import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
+import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../../../shared/api/places";
 
-interface NominatimResult {
-  place_id: number;
-  display_name: string;
-  lat: string;
-  lon: string;
-  boundingbox: [string, string, string, string];
-}
+type NominatimResult = PlaceResult;
 
 export function WelcomePage() {
   const navigate = useNavigate();
@@ -23,15 +19,10 @@ export function WelcomePage() {
     if (!q.trim()) return;
     setLoading(true); setError(null);
     try {
-      const r = await fetch(
-        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=5`,
-        { headers: { "Accept-Language": "en" } }
-      );
-      if (!r.ok) { setError("Search unavailable."); return; }
-      const data: NominatimResult[] = await r.json();
+      const data = (await searchPlaces(q.trim())).results;
       setResults(data); setOpen(true); setFocused(-1);
       if (data.length === 0) setError("No places found — try another name.");
-    } catch { setError("Search unavailable — check your connection."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Search unavailable."); }
     finally { setLoading(false); }
   }
 
@@ -45,7 +36,8 @@ export function WelcomePage() {
     } else {
       bbox = { w, s, e, n };
     }
-    navigate(`/map?w=${bbox.w}&s=${bbox.s}&e=${bbox.e}&n=${bbox.n}&label=${encodeURIComponent(r.display_name.split(",")[0])}`);
+    setPlaceSelection({ bbox, label: r.display_name.split(",")[0], region: "" });
+    navigate("/map");
   }
 
   function handleKeyDown(ev: React.KeyboardEvent) {
@@ -139,7 +131,7 @@ export function WelcomePage() {
             {results.map((r, i) => {
               const parts = r.display_name.split(",");
               return (
-                <li key={r.place_id} role="option" aria-selected={focused === i}>
+                <li key={`${r.osm_type}${r.osm_id}`} role="option" aria-selected={focused === i}>
                   <button onClick={() => pick(r)} onMouseEnter={() => setFocused(i)} style={{
                     width: "100%", textAlign: "left", padding: "9px 16px",
                     background: focused === i ? "#EDE7DA" : "transparent",
@@ -160,6 +152,7 @@ export function WelcomePage() {
                 </li>
               );
             })}
+            <li role="presentation" style={{ fontSize: 10, color: "rgba(245,240,232,0.7)", padding: "4px 12px", listStyle: "none" }}>{OSM_ATTRIBUTION}</li>
           </ul>
         )}
       </div>

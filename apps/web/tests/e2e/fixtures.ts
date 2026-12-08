@@ -1,6 +1,6 @@
 // Shared fixtures for the browser tests: synthetic data only, all non-local requests recorded and
 // blocked (the approved thumbnail host is answered locally), /api answered from per-test maps.
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 // Ports of the app servers in playwright.config.ts (preview, dev).
 const APP_PORTS = new Set(["4173", "5174"]);
@@ -99,4 +99,16 @@ export async function ivoryPixelCount(page: Page, selector: string): Promise<num
     for (let i = 0; i < d.length; i += 4) if (d[i] > 225 && d[i + 1] > 220 && d[i + 2] > 205) n++;
     return n;
   }, png);
+}
+
+/** Opens Comparison Studio the way a person does: pick a spot on the explore map, then the CTA.
+ *  The selection travels in memory only (T31), so the studio cannot be opened with a bbox URL. */
+export async function openStudio(page: Page): Promise<void> {
+  await page.goto("/map");
+  const canvas = page.locator(".maplibregl-canvas").first();
+  await expect(canvas).toBeVisible();
+  await page.waitForTimeout(500);  // the click handler is attached on map load
+  await canvas.click({ position: { x: 400, y: 300 } });
+  await page.getByRole("button", { name: "Explore this area" }).last().click();
+  await expect(page).toHaveURL(/\/explore\/compare$/);  // no geometry in the URL
 }

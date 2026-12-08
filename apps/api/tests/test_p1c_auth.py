@@ -150,7 +150,8 @@ class TestAuthEndpoints:
         # discovery/search is intentionally open (read-only semantics, no data mutation)
         # Sign-in endpoints (no actor yet) and logout (acts on the caller's own cookie only).
         exempted = {"/api/v1/auth/token", "/api/v1/auth/dev-session", "/api/v1/auth/logout",
-                    "/api/v1/discovery/search"}
+                    "/api/v1/discovery/search",
+                    "/api/v1/places/search"}  # M03-S1: read-only place lookup, rate limited
         failures: list[str] = []
         checked = 0
 

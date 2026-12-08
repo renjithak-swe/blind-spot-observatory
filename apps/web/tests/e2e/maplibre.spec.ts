@@ -2,7 +2,7 @@
 // sources/layers, shows attribution, navigates and handles its interactions with no runtime errors.
 // Synthetic fixtures only; external tile requests are recorded and blocked (see fixtures.ts).
 import { expect, test, type Page } from "@playwright/test";
-import { INV_ID, investigation, ivoryPixelCount, mockApp, PNG_1PX } from "./fixtures";
+import { INV_ID, investigation, ivoryPixelCount, mockApp, openStudio, PNG_1PX } from "./fixtures";
 
 
 /** Collects page errors and console errors, ignoring the blocked-network noise we cause on purpose. */
@@ -69,7 +69,7 @@ test("comparison studio: map with AOI layer and attribution", async ({ page }) =
       items: [], total_returned: 0,
     },
   });
-  await page.goto("/explore/compare?w=77.60&s=12.87&e=77.70&n=12.96&label=Synthetic");
+  await openStudio(page);
   await expect(page.locator(".maplibregl-canvas").first()).toBeVisible();
   await expect(page.locator(".maplibregl-ctrl-attrib").first()).toContainText(/Esri/);
   await expect(page.getByText(/possible observation gap/)).toBeVisible();

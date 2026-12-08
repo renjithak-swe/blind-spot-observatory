@@ -5,7 +5,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { usePlaceSelection, type Bbox } from "../../../shared/map/placeSelection";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -16,7 +17,6 @@ import { useSession } from "../../../shared/api/useSession";
 import { Spinner } from "../../../shared/components/Spinner";
 
 // ─── types / helpers ──────────────────────────────────────────────────────────
-interface Bbox { w: number; s: number; e: number; n: number; }
 interface SourceType { label: string; color: string; bg: string; }
 
 function inferType(platform: unknown): SourceType {
@@ -304,18 +304,15 @@ function ExploreMap({ bbox, label }: { bbox: Bbox; label: string }) {
 // ─── Main page ────────────────────────────────────────────────────────────────
 export function ComparisonStudioPage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const selection = usePlaceSelection();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [leftTab, setLeftTab] = useState<"observations" | "context" | "about">("observations");
 
-  const w = Number(searchParams.get("w") ?? 0);
-  const s = Number(searchParams.get("s") ?? 0);
-  const e = Number(searchParams.get("e") ?? 0);
-  const n = Number(searchParams.get("n") ?? 0);
-  const label  = decodeURIComponent(searchParams.get("label")  ?? "Selected area");
-  const region = decodeURIComponent(searchParams.get("region") ?? "");
-
-  const bbox: Bbox = { w, s, e, n };
+  // In memory only (T31). No selection (reload, direct link) -> the page asks for a place below.
+  const bbox: Bbox = selection?.bbox ?? { w: 0, s: 0, e: 0, n: 0 };
+  const { w, s, e, n } = bbox;
+  const label = selection?.label || "Selected area";
+  const region = selection?.region ?? "";
   const isLoggedIn = !!useSession()?.authenticated;
 
   // Rolling 12-month discovery window
@@ -332,7 +329,7 @@ export function ComparisonStudioPage() {
       datetime: { start: windowStart.toISOString(), end: windowEnd.toISOString() },
       maxItems: 20,
     }),
-    enabled: !!(w && s && e && n),
+    enabled: selection !== null,
   });
 
   const items: CandidateItem[] = discovery?.items ?? [];
@@ -366,7 +363,7 @@ export function ComparisonStudioPage() {
     });
   }
 
-  if (!w && !e) {
+  if (selection === null) {
     return (
       <div style={{ display: "flex", height: "100vh", alignItems: "center", justifyContent: "center", background: "#F5F0E8" }}>
         <div style={{ textAlign: "center" }}>

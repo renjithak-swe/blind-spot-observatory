@@ -3,7 +3,7 @@
 // No real participant data. Every non-local request is recorded and blocked (or, for the one
 // approved thumbnail host, answered locally), so the tests never reach the internet.
 import { expect, test, type Page } from "@playwright/test";
-import { INV_ID, APPROVED_HOST, nonBasemapHosts, SQUARE, annotation, investigation, mockApp } from "./fixtures";
+import { INV_ID, APPROVED_HOST, nonBasemapHosts, SQUARE, annotation, investigation, mockApp, openStudio } from "./fixtures";
 
 export function popupApi(description: string, epistemic_class?: string) {
   return {
@@ -196,7 +196,7 @@ test("comparison studio thumbnails: same policy, no rejected requests, no referr
     }
   });
 
-  await page.goto("/explore/compare?w=77.60&s=12.87&e=77.70&n=12.96&label=Synthetic");
+  await openStudio(page);
   const imgs = page.locator(`img[src^="https://"]`);
   await expect(imgs.first()).toBeVisible();
   for (const img of await imgs.all()) {

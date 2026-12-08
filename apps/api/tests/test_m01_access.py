@@ -36,6 +36,7 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/auth/dev-session"): "public",
     ("GET", "/api/v1/discovery/providers"): "public",
     ("POST", "/api/v1/discovery/search"): "public",
+    ("POST", "/api/v1/places/search"): "public",  # M03-S1 broker; peer rate limit + global pacing
     ("GET", "/api/v1/investigations"): "visible",
     ("POST", "/api/v1/investigations"): "authenticated",
     ("GET", "/api/v1/investigations/{investigation_id}"): "visible",

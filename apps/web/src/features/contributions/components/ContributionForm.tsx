@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { contributionsApi, type CreateContributionRequest } from "../api";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { searchPlaces, type PlaceResult } from "../../../shared/api/places";
 
 const CONTRIBUTION_TYPES = [
   { value: "OBSERVATION",    label: "Observation",        hint: "Something you directly observed or measured" },
@@ -22,14 +23,15 @@ const EPISTEMIC_CLASSES = [
 const PURPOSE_OPTIONS = ["RESEARCH", "EDUCATION", "POLICY", "MONITORING", "PUBLIC_ENGAGEMENT"];
 const AUDIENCE_OPTIONS = ["PUBLIC", "INSTITUTIONAL", "RESTRICTED"];
 
-interface NominResult { place_id: number; display_name: string; lat: string; lon: string }
+type NominResult = PlaceResult;
 
 function LocationPicker({ value, onChange }: { value: string; onChange: (name: string, geojson: string) => void }) {
   const [q, setQ] = useState(value);
   const [results, setResults] = useState<NominResult[]>([]);
   const [open, setOpen] = useState(false);
   const [point, setPoint] = useState<[number, number] | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timer = useRef<AbortController | null>(null);  // the in-flight search
+  const [searchError, setSearchError] = useState<string | null>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInst = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
@@ -75,16 +77,24 @@ function LocationPicker({ value, onChange }: { value: string; onChange: (name: s
   }, [point]);
 
   function search(v: string) {
-    setQ(v);
-    if (v.length < 3) { setResults([]); setOpen(false); return; }
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(async () => {
-      try {
-        const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(v)}&format=json&limit=5`;
-        const data: NominResult[] = await (await fetch(url, { headers: { "User-Agent": "BSO-research-tool/1.0" } })).json();
-        setResults(data); setOpen(data.length > 0);
-      } catch {}
-    }, 350);
+    setQ(v);  // explicit submit only (A04): typing sends nothing
+    if (v.length < 3) { setResults([]); setOpen(false); }
+  }
+
+  async function runSearch() {
+    if (q.trim().length < 3) return;
+    timer.current?.abort();
+    const ctrl = new AbortController();
+    timer.current = ctrl;
+    setSearchError(null);
+    try {
+      const data = (await searchPlaces(q.trim(), ctrl.signal)).results;
+      if (timer.current !== ctrl) return;  // superseded by a newer search
+      setResults(data); setOpen(data.length > 0);
+      if (data.length === 0) setSearchError("No places found. Try another name or click the map.");
+    } catch (e) {
+      if (!ctrl.signal.aborted) setSearchError(e instanceof Error ? e.message : "Search unavailable.");
+    }
   }
 
   function pick(r: NominResult) {
@@ -100,11 +110,14 @@ function LocationPicker({ value, onChange }: { value: string; onChange: (name: s
     <div ref={containerRef}>
       <div style={{ position: "relative", marginBottom: 8 }}>
         <input className="form-input" value={q} onChange={(e) => search(e.target.value)} onFocus={() => results.length > 0 && setOpen(true)}
-          placeholder="Type a place name or click the map below" autoComplete="off" />
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runSearch(); } }}
+          aria-label="Place name (press Enter to search)"
+          placeholder="Place name, then Enter, or click the map below" autoComplete="off" />
+        {searchError && <div role="status" style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>{searchError}</div>}
         {open && results.length > 0 && (
           <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 50, background: "var(--surface-card)", border: "1px solid var(--border)", borderRadius: 6, boxShadow: "0 4px 12px rgba(0,0,0,.12)", marginTop: 2, maxHeight: 200, overflowY: "auto" }}>
             {results.map((r) => (
-              <button key={r.place_id} type="button" onClick={() => pick(r)}
+              <button key={`${r.osm_type}${r.osm_id}`} type="button" onClick={() => pick(r)}
                 style={{ display: "block", width: "100%", textAlign: "left", padding: "8px 12px", fontSize: 12, background: "none", border: "none", borderBottom: "1px solid var(--border)", cursor: "pointer", color: "var(--text-primary)" }}
                 onMouseEnter={(e) => (e.currentTarget.style.background = "var(--accent-light)")}
                 onMouseLeave={(e) => (e.currentTarget.style.background = "none")}>

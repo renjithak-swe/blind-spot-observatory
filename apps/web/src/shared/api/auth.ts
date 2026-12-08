@@ -1,3 +1,4 @@
+import { setPlaceSelection } from "../map/placeSelection";
 // Browser session (M01-S4 BFF). The session lives in an HttpOnly cookie the page cannot read;
 // no token is ever stored in localStorage or sessionStorage. The page keeps only the CSRF token
 // (in memory) that the API hands out with GET /api/v1/auth/session.
@@ -57,6 +58,7 @@ export async function devSignIn(username: string): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  setPlaceSelection(null);  // shared device: the next person does not inherit this exploration (T31)
   if (!csrf) await fetchSession().catch(() => undefined);
   const res = await fetch("/api/v1/auth/logout", {
     method: "POST",
