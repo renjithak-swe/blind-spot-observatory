@@ -55,7 +55,7 @@ jobs:
         run: make ratchet
 
   web:
-    name: Web — typecheck, build, assets
+    name: Web — typecheck, build, assets, security regressions
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -72,3 +72,18 @@ jobs:
       - name: Referenced assets exist
         if: ${{ !cancelled() }}
         run: make check-assets
+      - name: Raw-HTML sink guard + URL policy unit tests
+        if: ${{ !cancelled() }}
+        run: make web-security
+      - name: Install Playwright browser (version from package-lock.json)
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Security regressions in a real browser (Playwright)
+        run: make web-e2e
+      - name: Upload Playwright traces on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: apps/web/test-results/
+          retention-days: 7

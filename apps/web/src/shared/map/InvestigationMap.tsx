@@ -93,6 +93,32 @@ function addAoiBoundary(map: maplibregl.Map, geojson: string) {
   map.addLayer({ id: "aoi-outline", type: "line",   source: "aoi", paint: { "line-color": "#1D4ED8", "line-width": 2, "line-dasharray": [4, 2] } });
 }
 
+function textElement(tag: string, className: string, text: string): HTMLElement {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+// Annotation fields are contributor-controlled: text nodes only, never an HTML string (C5).
+// Regression test: tests/e2e/security.spec.ts clicks the real map.
+function annotationPopupContent(props: Record<string, unknown>): HTMLElement {
+  const asText = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
+  const root = document.createElement("div");
+  root.className = "annotation-popup";
+  root.append(
+    textElement("strong", "annotation-popup__type", asText(props.annotation_type)),
+    textElement("span", "annotation-popup__class", asText(props.epistemic_class)),
+  );
+  const description = asText(props.description);
+  root.append(
+    description.trim()
+      ? textElement("p", "annotation-popup__description", description)
+      : textElement("p", "annotation-popup__description annotation-popup__description--empty", "No description provided"),
+  );
+  return root;
+}
+
 function addAnnotationLayer(map: maplibregl.Map, annotations: AnnotationFeature[]) {
   if (!map.isStyleLoaded()) return;
 
@@ -135,18 +161,6 @@ function addAnnotationLayer(map: maplibregl.Map, annotations: AnnotationFeature[
     source: "annotations",
     paint: { "line-color": ["get", "color"], "line-width": 1.5 },
   });
-
-  // Click popup
-  map.on("click", "annotations-fill", (e) => {
-    const props = e.features?.[0]?.properties;
-    if (!props) return;
-    new maplibregl.Popup()
-      .setLngLat(e.lngLat)
-      .setHTML(`<strong>${props.annotation_type}</strong><br/><span style="font-size:11px;color:#6b7280">${props.epistemic_class}</span><br/><p style="margin:4px 0 0;font-size:12px">${props.description}</p>`)
-      .addTo(map);
-  });
-  map.on("mouseenter", "annotations-fill", () => { map.getCanvas().style.cursor = "pointer"; });
-  map.on("mouseleave", "annotations-fill", () => { map.getCanvas().style.cursor = ""; });
 }
 
 export function InvestigationMap({
@@ -195,6 +209,23 @@ export function InvestigationMap({
       map.addControl(new maplibregl.NavigationControl(), "top-right");
       map.addControl(new maplibregl.ScaleControl(), "bottom-left");
     }
+
+    // Registered once per map: addAnnotationLayer runs again on every annotations change,
+    // and per-call registration stacked duplicate popups.
+    // Not layer-scoped listeners: the annotation layer may not exist yet (or at all).
+    const annotationAt = (point: maplibregl.Point) =>
+      map.getLayer("annotations-fill") ? map.queryRenderedFeatures(point, { layers: ["annotations-fill"] })[0] : undefined;
+    map.on("click", (e) => {
+      const props = annotationAt(e.point)?.properties;
+      if (!props) return;
+      new maplibregl.Popup()
+        .setLngLat(e.lngLat)
+        .setDOMContent(annotationPopupContent(props))
+        .addTo(map);
+    });
+    map.on("mousemove", (e) => {
+      map.getCanvas().style.cursor = annotationAt(e.point) ? "pointer" : "";
+    });
 
     map.on("load", () => {
       syncLayers(map, layersRef.current, addedLayers.current);

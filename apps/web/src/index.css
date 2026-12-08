@@ -612,3 +612,26 @@ p { margin: 0 0 var(--spacing-sm); }
   .sidebar-logo p, .sidebar-nav a span { display: none; }
   .page { padding: var(--spacing-md); }
 }
+
+/* M02-S1A: honest placeholder when a thumbnail origin is not approved (thumbnailPolicy.ts) */
+.thumbnail-unavailable {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-ivory-dark);
+  color: var(--text-secondary);
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* M02-S1A: annotation popup, built from text nodes (InvestigationMap.tsx) */
+.annotation-popup { max-width: 260px; color: var(--text-primary); }
+.annotation-popup__class { display: block; font-size: 11px; color: #6b7280; }
+.annotation-popup__description {
+  margin: 4px 0 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.annotation-popup__description--empty { font-style: italic; color: var(--text-secondary); }

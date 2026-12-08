@@ -1,4 +1,4 @@
-.PHONY: up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check ci-python ci-web ci-local
+.PHONY: up down migrate test test-db-up test-db-down lint typecheck fmt build migrate-roundtrip ratchet check-assets web-check web-security web-e2e ci-python ci-web ci-local
 
 COMPOSE = docker compose -f infra/docker-compose.yml
 
@@ -56,9 +56,17 @@ check-assets:
 web-check:
 	cd apps/web && npm ci && npm run typecheck && npm run build
 
+# M02-S1A: AST guard against raw-HTML sinks + thumbnail policy unit tests (node --test).
+web-security:
+	cd apps/web && node scripts/check-html-sinks.mjs --self-test && node scripts/check-html-sinks.mjs && npm run test:unit
+
+# Browser regressions (real map popup, thumbnail requests). Needs: npx playwright install chromium
+web-e2e:
+	cd apps/web && npx playwright test
+
 ci-python: migrate-roundtrip test ratchet
 
-ci-web: web-check check-assets
+ci-web: web-check check-assets web-security web-e2e
 
 ci-local:
 	bash scripts/ci_local.sh

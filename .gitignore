@@ -41,3 +41,7 @@ infra/postgres/data/
 # Playwright and tool caches
 .playwright-cli/
 apps/api/.playwright-cli/
+
+# Playwright run output (M02-S1A)
+apps/web/test-results/
+apps/web/playwright-report/

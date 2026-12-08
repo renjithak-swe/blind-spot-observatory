@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { evidenceApi } from "../../evidence/api";
 import { Spinner } from "../../../shared/components/Spinner";
+import { itemThumbnailUrl } from "../thumbnailPolicy";
 
 const FALLBACK_BBOX = { w: 77.60, s: 12.88, e: 77.70, n: 12.95 };
 
@@ -47,7 +48,7 @@ function CandidateCard({ item, investigationId }: { item: CandidateItem; investi
   const instrument = String(item.instrument.value ?? "");
   const date = item.acquired_at ? item.acquired_at.slice(0, 10) : "—";
   const cloud = cloudValue(item);
-  const thumbnail = item.assets.find(a => a.roles.includes("thumbnail") || a.roles.includes("overview"))?.href ?? null;
+  const thumbnail = itemThumbnailUrl(item); // reviewed provider origins only
 
   const register = useMutation({
     mutationFn: () =>
@@ -66,14 +67,19 @@ function CandidateCard({ item, investigationId }: { item: CandidateItem; investi
 
   return (
     <div className="card" style={{ marginBottom: 8, padding: 0, overflow: "hidden" }}>
-      {thumbnail && (
+      {thumbnail ? (
         <img
           src={thumbnail}
           alt={`${platform} scene ${date}`}
+          referrerPolicy="no-referrer"
           style={{ width: "100%", height: 120, objectFit: "cover", display: "block", borderRadius: "var(--radius-md) var(--radius-md) 0 0" }}
           loading="lazy"
           onError={e => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
         />
+      ) : (
+        <div className="thumbnail-unavailable" role="img" aria-label="Thumbnail unavailable">
+          Thumbnail unavailable
+        </div>
       )}
       <div style={{ padding: "10px 14px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>

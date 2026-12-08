@@ -39,6 +39,8 @@ step make test
 step make ratchet
 step make web-check
 step make check-assets
+step make web-security
+step make web-e2e
 step git status --porcelain --untracked-files=no  # lockfiles and tracked files unchanged by the run
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo "ci_local: FAIL, the run modified tracked files" >&2; fails=$((fails + 1))

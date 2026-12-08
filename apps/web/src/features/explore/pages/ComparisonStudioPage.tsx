@@ -10,6 +10,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { discoveryApi, bboxToPolygon, type CandidateItem } from "../../discovery/api";
+import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { investigationsApi } from "../../investigations/api";
 import { getStoredUser } from "../../../shared/api/auth";
 import { Spinner } from "../../../shared/components/Spinner";
@@ -27,11 +28,8 @@ function inferType(platform: unknown): SourceType {
   return { label: "Optical", color: "#065F46", bg: "#D1FAE5" }; // Sentinel-2 default
 }
 
-function getThumb(item: CandidateItem): string | null {
-  return item.assets.find(a =>
-    a.roles.includes("thumbnail") || a.roles.includes("overview")
-  )?.href ?? null;
-}
+// Only reviewed provider origins (thumbnailPolicy); null renders the "unavailable" icon.
+const getThumb = itemThumbnailUrl;
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -171,9 +169,9 @@ function ObservationTimeline({ items }: { items: CandidateItem[] }) {
                 {/* Circular thumbnail */}
                 <div style={{ width: 48, height: 48, borderRadius: "50%", overflow: "hidden", border: `2px solid ${type.color}`, flexShrink: 0, background: "#1A3A2C" }}>
                   {thumb
-                    ? <img src={thumb} alt={abbrev} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                    ? <img src={thumb} alt={abbrev} referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
                     : (
-                      <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                      <div role="img" aria-label="Thumbnail unavailable" title="Thumbnail unavailable" style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
                         <svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={type.color} strokeWidth={1.2}>
                           <rect x={9} y={7} width={6} height={10} rx={1} />
                           <line x1={3} y1={12} x2={9} y2={12} strokeLinecap="round" />
@@ -447,9 +445,9 @@ export function ComparisonStudioPage() {
                   {/* Thumbnail */}
                   <div style={{ width: 44, height: 44, borderRadius: 6, overflow: "hidden", background: "#1A3A2C", flexShrink: 0 }}>
                     {thumb
-                      ? <img src={thumb} alt={displayName} style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                      ? <img src={thumb} alt={displayName} referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
                       : (
-                        <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <div role="img" aria-label="Thumbnail unavailable" title="Thumbnail unavailable" style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
                           <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke={type.color} strokeWidth={1.2}>
                             <rect x={6} y={5} width={10} height={12} rx={1} />
                             <line x1={1} y1={11} x2={6} y2={11} strokeLinecap="round" />
