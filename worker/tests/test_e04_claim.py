@@ -190,3 +190,16 @@ async def test_mark_attempt_failed_retryable(conn, queued_job):
     )
     assert row["status"] == "RETRY_WAIT"
     assert row["error_code"] == "DOWNLOAD_TIMEOUT"
+
+
+async def test_try_claim_waits_while_the_recovery_gate_is_closed(conn, queued_job):
+    """Owner item 2: a restored database (gate closed or no row) is not worked on."""
+    try:
+        await conn.execute("UPDATE bso.recovery_state SET serving = false WHERE id = 1")
+        assert await try_claim(conn, "w-gate") is None
+        await conn.execute("DELETE FROM bso.recovery_state")
+        assert await try_claim(conn, "w-gate") is None
+    finally:
+        await conn.execute("DELETE FROM bso.recovery_state")
+        await conn.execute("INSERT INTO bso.recovery_state (id, serving) VALUES (1, true)")
+    assert await try_claim(conn, "w-gate") is not None

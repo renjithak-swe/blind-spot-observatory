@@ -49,6 +49,10 @@ async def try_claim(conn: asyncpg.Connection, worker_id: str, *,
     becomes CANCELLED, and a job that has used max_attempts becomes FAILED (ATTEMPTS_EXHAUSTED),
     so a poison job whose worker keeps dying is not reclaimed forever.
     """
+    # Recovery gate (owner item 2): a restored database is not worked on until its disclosure
+    # and withdrawal state is reconciled. No row = restored = closed.
+    if await conn.fetchval("SELECT serving FROM bso.recovery_state WHERE id = 1") is not True:
+        return None
     for _ in range(20):  # each pass finalises or claims one job
         now = datetime.now(tz=UTC)
         async with conn.transaction():
