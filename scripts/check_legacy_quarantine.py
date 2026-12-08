@@ -3,12 +3,14 @@
 
   check_legacy_quarantine.py seed <url>    at revision 0019: insert pre-identity rows
   check_legacy_quarantine.py verify <url>  at head: rows unchanged, owners NULL (never
-                                           auto-assigned), FKs intact, no actor invented
+                                           auto-assigned), FKs intact, no actor invented;
+                                           evidence versions scoped only when certain (0021)
 Run by `make migrate-roundtrip`, which then downgrades to base (dropping the rows).
 """
 import asyncio
 import sys
 import uuid
+from datetime import UTC, datetime
 
 import asyncpg  # type: ignore[import-untyped]
 from sqlalchemy.engine import make_url
@@ -26,6 +28,26 @@ SEED = [
         VALUES ($1, $2, 'COMMUNITY', 'ACCEPTED', 'legacy')""", (REV, CON)),
     ("INSERT INTO bso.withdrawal_request (id, contribution_id, reason_category) VALUES ($1, $2, 'OTHER')", (WDR, CON)),
 ]
+# 0021 backfill cases. E_ONE: evidence in one investigation. E_SHARED: two investigations, each
+# version written with its own link (timestamps match one link each), plus a version matching no
+# link. E_AMBIG: one transaction linked two investigations, so its version's owner is uncertain.
+INV2 = uuid.UUID(int=0x1E6AC0100)
+E_ONE, E_SHARED, E_AMBIG = (uuid.UUID(int=0x1E6AC0200 + i) for i in range(3))
+V_ONE, V_SH1, V_SH2, V_SH_ORPHAN, V_AMBIG = (uuid.UUID(int=0x1E6AC0300 + i) for i in range(5))
+T = [datetime(2026, 1, 1, 0, 0, i, tzinfo=UTC) for i in range(5)]
+SEED += [("INSERT INTO bso.investigation (id, slug, title) VALUES ($1, 'legacy-m01-check-2', 'Legacy 2')", (INV2,))]
+SEED += [("INSERT INTO bso.evidence (id, title, evidence_kind, epistemic_class) VALUES ($1, 'legacy', 'SOURCE_OBSERVATION', 'EMPIRICAL')", (e,))
+         for e in (E_ONE, E_SHARED, E_AMBIG)]
+_LINK = "INSERT INTO bso.investigation_evidence (investigation_id, evidence_id, added_at) VALUES ($1, $2, CAST($3 AS timestamptz))"
+_VER = "INSERT INTO bso.evidence_version (id, evidence_id, version_number, created_at) VALUES ($1, $2, $3, CAST($4 AS timestamptz))"
+SEED += [
+    (_LINK, (INV, E_ONE, T[0])), (_VER, (V_ONE, E_ONE, 1, T[4])),
+    (_LINK, (INV, E_SHARED, T[1])), (_VER, (V_SH1, E_SHARED, 1, T[1])),
+    (_LINK, (INV2, E_SHARED, T[2])), (_VER, (V_SH2, E_SHARED, 2, T[2])),
+    (_VER, (V_SH_ORPHAN, E_SHARED, 3, T[3])),
+    (_LINK, (INV, E_AMBIG, T[0])), (_LINK, (INV2, E_AMBIG, T[0])), (_VER, (V_AMBIG, E_AMBIG, 1, T[0])),
+]
+EXPECTED_VERSION_LINKS = {(INV, V_ONE), (INV, V_SH1), (INV2, V_SH2)}  # V_SH_ORPHAN, V_AMBIG: none
 # (table, id, owner column added by 0020, FK column that must still resolve)
 CHECKS = [
     ("investigation", INV, "owner_actor_id", None),
@@ -60,6 +82,10 @@ async def verify(conn: asyncpg.Connection) -> list[str]:
             )
             if not ok:
                 errors.append(f"{table}.{col}: FK no longer resolves")
+    got = {(r["investigation_id"], r["evidence_version_id"]) for r in await conn.fetch(
+        "SELECT investigation_id, evidence_version_id FROM bso.investigation_evidence_version")}
+    if got != EXPECTED_VERSION_LINKS:
+        errors.append(f"0021 backfill: version links {sorted(map(str, got))} != expected {sorted(map(str, EXPECTED_VERSION_LINKS))}")
     if await conn.fetchval("SELECT count(*) FROM bso.actor"):
         errors.append("migration created actors; it must not invent identities")
     return errors

@@ -99,6 +99,14 @@ def evidence_visible(e: str = "e") -> str:
                        WHERE ie.evidence_id = {e}.id AND {investigation_visible("ei")}), false)"""
 
 
+def evidence_version_visible(v: str = "v") -> str:
+    """SQL: the evidence_version row aliased `v` was registered in an investigation the actor can
+    see. Versions carry the registering investigation's notes and assets, so they are scoped per
+    investigation even when the evidence identity is shared (migration 0021)."""
+    return f"""COALESCE(EXISTS (SELECT 1 FROM bso.investigation_evidence_version iev JOIN bso.investigation vi ON vi.id = iev.investigation_id
+                       WHERE iev.evidence_version_id = {v}.id AND {investigation_visible("vi")}), false)"""
+
+
 async def require_evidence(db: AsyncSession, actor: Principal, evidence_id: UUID | str) -> None:
     ok = (await db.execute(
         text(f"SELECT 1 FROM bso.evidence e WHERE e.id = CAST(:id AS uuid) AND {evidence_visible('e')}"),
@@ -110,8 +118,8 @@ async def require_evidence(db: AsyncSession, actor: Principal, evidence_id: UUID
 
 async def require_evidence_version(db: AsyncSession, actor: Principal, version_id: UUID | str) -> None:
     ok = (await db.execute(
-        text(f"""SELECT 1 FROM bso.evidence_version v JOIN bso.evidence e ON e.id = v.evidence_id
-                 WHERE v.id = CAST(:id AS uuid) AND {evidence_visible('e')}"""),
+        text(f"""SELECT 1 FROM bso.evidence_version v
+                 WHERE v.id = CAST(:id AS uuid) AND {evidence_version_visible('v')}"""),
         {"id": str(version_id), **params(actor)},
     )).first()
     if ok is None:
@@ -119,11 +127,11 @@ async def require_evidence_version(db: AsyncSession, actor: Principal, version_i
 
 
 async def require_evidence_version_in(db: AsyncSession, version_id: UUID | str, investigation_id: UUID | str) -> None:
-    """For links: the evidence version must belong to evidence registered in this investigation
-    (422 otherwise; no cross-investigation links)."""
+    """For links: the evidence version must have been registered in this investigation (422
+    otherwise, identical for missing, hidden and foreign versions; no cross-investigation links)."""
     ok = (await db.execute(
-        text("""SELECT 1 FROM bso.evidence_version v JOIN bso.investigation_evidence ie ON ie.evidence_id = v.evidence_id
-                WHERE v.id = CAST(:v AS uuid) AND ie.investigation_id = CAST(:i AS uuid)"""),
+        text("""SELECT 1 FROM bso.investigation_evidence_version
+                WHERE evidence_version_id = CAST(:v AS uuid) AND investigation_id = CAST(:i AS uuid)"""),
         {"v": str(version_id), "i": str(investigation_id)},
     )).first()
     if ok is None:
@@ -139,13 +147,11 @@ async def require_evidence_pair_writable(
     await require_evidence_version(db, actor, second)
     ok = (await db.execute(
         text("""SELECT 1 FROM bso.investigation i
-                JOIN bso.investigation_evidence a ON a.investigation_id = i.id
-                JOIN bso.evidence_version va ON va.evidence_id = a.evidence_id AND va.id = CAST(:v1 AS uuid)
-                JOIN bso.investigation_evidence b ON b.investigation_id = i.id
-                JOIN bso.evidence_version vb ON vb.evidence_id = b.evidence_id AND vb.id = CAST(:v2 AS uuid)
-                WHERE i.owner_actor_id = CAST(:p_actor AS uuid)
+                JOIN bso.investigation_evidence_version a ON a.investigation_id = i.id AND a.evidence_version_id = CAST(:v1 AS uuid)
+                JOIN bso.investigation_evidence_version b ON b.investigation_id = i.id AND b.evidence_version_id = CAST(:v2 AS uuid)
+                WHERE (i.owner_actor_id = CAST(:p_actor AS uuid)
                    OR EXISTS (SELECT 1 FROM bso.investigation_membership m WHERE m.investigation_id = i.id
-                              AND m.actor_id = CAST(:p_actor AS uuid) AND m.role = 'EDITOR' AND m.revoked_at IS NULL)
+                              AND m.actor_id = CAST(:p_actor AS uuid) AND m.role = 'EDITOR' AND m.revoked_at IS NULL))
                 LIMIT 1"""),
         {"v1": str(first), "v2": str(second), **params(actor)},
     )).first()

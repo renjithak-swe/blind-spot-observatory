@@ -177,7 +177,7 @@ async def register_evidence_endpoint(
 async def get_evidence(evidence_id: UUID, db: DbDep, actor: OptionalActorDep) -> EvidenceDetail:
     await policy.require_evidence(db, actor, evidence_id)
     row = await db.execute(
-        text("""
+        text(f"""
             SELECT e.id, e.title, e.description, e.evidence_kind::text,
                    e.epistemic_class::text, e.review_state::text,
                    e.created_at::text,
@@ -186,14 +186,14 @@ async def get_evidence(evidence_id: UUID, db: DbDep, actor: OptionalActorDep) ->
                    ev.created_at::text AS version_created_at
             FROM bso.evidence e
             LEFT JOIN LATERAL (
-                SELECT id, version_number, integrity_state, created_at
-                FROM bso.evidence_version
-                WHERE evidence_id = e.id
+                SELECT v.id, v.version_number, v.integrity_state, v.created_at
+                FROM bso.evidence_version v
+                WHERE v.evidence_id = e.id AND {policy.evidence_version_visible("v")}
                 ORDER BY version_number DESC LIMIT 1
             ) ev ON TRUE
             WHERE e.id = CAST(:id AS uuid)
         """),
-        {"id": str(evidence_id)},
+        {"id": str(evidence_id), **policy.params(actor)},
     )
     r = row.fetchone()
     if r is None:
@@ -235,13 +235,13 @@ async def list_evidence_versions(evidence_id: UUID, db: DbDep, actor: OptionalAc
         raise HTTPException(status_code=404, detail="Evidence not found")
 
     rows = await db.execute(
-        text("""
-            SELECT id, version_number, integrity_state::text, created_at::text
-            FROM bso.evidence_version
-            WHERE evidence_id = CAST(:ev_id AS uuid)
-            ORDER BY version_number DESC
+        text(f"""
+            SELECT v.id, v.version_number, v.integrity_state::text, v.created_at::text
+            FROM bso.evidence_version v
+            WHERE v.evidence_id = CAST(:ev_id AS uuid) AND {policy.evidence_version_visible("v")}
+            ORDER BY v.version_number DESC
         """),
-        {"ev_id": str(evidence_id)},
+        {"ev_id": str(evidence_id), **policy.params(actor)},
     )
     return [
         EvidenceVersionSummary(

@@ -67,12 +67,27 @@ class TestLimitationEndpoints:
                     {"inv": str(inv_id), "ev": str(ev_id)},
                 )
 
+        async with factory() as _s:  # noqa: SIM117 (CLAUDE.md session pattern)
+            async with _s.begin():
+                # Versions seeded by raw SQL: scope them to this investigation as registration does.
+                await _s.execute(
+                    text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id)"
+                         " SELECT ie.investigation_id, v.id FROM bso.investigation_evidence ie"
+                         " JOIN bso.evidence_version v ON v.evidence_id = ie.evidence_id"
+                         " WHERE ie.investigation_id = CAST(:inv AS uuid) ON CONFLICT DO NOTHING"),
+                    {"inv": str(inv_id)},
+                )
+
         try:
             yield {"investigation_id": inv_id, "evidence_version_id": ver_id,
                    "evidence_id": ev_id, "acquisition_id": acq_id}
         finally:
             async with factory() as s:
                 async with s.begin():
+                    await s.execute(
+                        text("DELETE FROM bso.investigation_evidence_version WHERE investigation_id = CAST(:inv AS uuid)"),
+                        {"inv": str(inv_id)},
+                    )
                     await s.execute(
                         text("DELETE FROM bso.claim_evidence_link WHERE claim_id IN "
                              "(SELECT id FROM bso.claim WHERE investigation_id = CAST(:inv AS uuid))"),

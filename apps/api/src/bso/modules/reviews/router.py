@@ -303,8 +303,15 @@ async def get_withdrawal(withdrawal_id: UUID, db: DbDep, actor: OptionalActorDep
     )).fetchone()
     if row is None:
         raise policy.not_found()
-    # Visible only to whoever may see the contribution (its owner, a steward): 404 otherwise.
+    # The request's reason and notes are for the contribution's owner and stewards only; every
+    # other caller gets the same 404 as a missing id, even once the contribution is visible again.
     await policy.require_contribution(db, actor, row.contribution_id)
+    is_owner = actor is not None and (await db.execute(
+        text("SELECT 1 FROM bso.contribution WHERE id = CAST(:c AS uuid) AND owner_actor_id = CAST(:a AS uuid)"),
+        {"c": str(row.contribution_id), "a": str(actor.id)},
+    )).first() is not None
+    if not (is_owner or (actor is not None and actor.is_global_steward)):
+        raise policy.not_found()
 
     # Count governance dependencies on this contribution
     dep_row = (await db.execute(

@@ -83,11 +83,16 @@ async def create_investigation(body: CreateInvestigationRequest, db: DbDep, acto
         text("""
             INSERT INTO bso.investigation (slug, title, status, owner_actor_id)
             VALUES (:slug, :title, :status, CAST(:owner AS uuid))
+            ON CONFLICT (slug) DO NOTHING
             RETURNING id, created_at::text
         """),
         {"slug": body.slug, "title": body.title, "status": body.status, "owner": str(actor.id)},
     )
     row = result.fetchone()
+    if row is None:
+        # shortcut: slugs are globally unique, so a taken slug is visible as a 409 (no other data);
+        # server-generated slugs would remove this, when M03 revisits investigation creation.
+        raise HTTPException(status_code=409, detail="slug is not available")
     inv_id = str(row.id)
 
     for i, q in enumerate(body.questions, start=1):
@@ -191,7 +196,10 @@ async def list_investigation_evidence(investigation_id: UUID, db: DbDep, actor: 
                    COUNT(ev.id) AS version_count
             FROM bso.investigation_evidence ie
             JOIN bso.evidence e ON e.id = ie.evidence_id
-            LEFT JOIN bso.evidence_version ev ON ev.evidence_id = e.id
+            LEFT JOIN bso.investigation_evidence_version iev
+                   ON iev.investigation_id = ie.investigation_id
+                  AND iev.evidence_version_id IN (SELECT id FROM bso.evidence_version WHERE evidence_id = e.id)
+            LEFT JOIN bso.evidence_version ev ON ev.id = iev.evidence_version_id
             WHERE ie.investigation_id = CAST(:inv AS uuid)
             GROUP BY e.id, e.title, e.evidence_kind, e.epistemic_class
             ORDER BY e.title

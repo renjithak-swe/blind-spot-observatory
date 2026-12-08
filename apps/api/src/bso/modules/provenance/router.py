@@ -141,8 +141,7 @@ async def _fetch_derived_from(db: AsyncSession, evidence_version_id: str, actor:
             SELECT d.source_evidence_version_id::text
             FROM bso.derived_from_link d
             JOIN bso.evidence_version v ON v.id = d.source_evidence_version_id
-            JOIN bso.evidence e ON e.id = v.evidence_id
-            WHERE d.derived_evidence_version_id = CAST(:ev_id AS uuid) AND {policy.evidence_visible("e")}
+            WHERE d.derived_evidence_version_id = CAST(:ev_id AS uuid) AND {policy.evidence_version_visible("v")}
         """),
         {"ev_id": evidence_version_id, **policy.params(actor)},
     )).fetchall()
@@ -175,8 +174,7 @@ async def trace_claim(claim_id: UUID, db: DbDep, actor: OptionalActorDep) -> Cla
                    ev.acquisition_id, ev.source_snapshot_id
             FROM bso.claim_evidence_link cel
             JOIN bso.evidence_version ev ON ev.id = cel.evidence_version_id
-            JOIN bso.evidence e ON e.id = ev.evidence_id
-            WHERE cel.claim_id = CAST(:claim_id AS uuid) AND {policy.evidence_visible("e")}
+            WHERE cel.claim_id = CAST(:claim_id AS uuid) AND {policy.evidence_version_visible("ev")}
             ORDER BY cel.relationship_type
         """),
         {"claim_id": str(claim_id), **policy.params(actor)},
@@ -244,16 +242,19 @@ async def trace_evidence_version(version_id: UUID, db: DbDep, actor: OptionalAct
 
     # Fetch processing manifests that consumed this evidence version as input
     manifest_rows = (await db.execute(
-        text("""
+        text(f"""
             SELECT pm.id as manifest_id, pm.processing_job_id, pj.experiment_id
             FROM bso.processing_manifest pm
             JOIN bso.processing_job pj ON pj.id = pm.processing_job_id
+            JOIN bso.processing_experiment px ON px.id = pj.experiment_id
+            JOIN bso.investigation pi ON pi.id = px.investigation_id
             JOIN bso.processing_job_input pji
                    ON pji.processing_job_id = pj.id
                   AND pji.evidence_version_id = CAST(:ev_id AS uuid)
+            WHERE {policy.investigation_visible("pi")}
             ORDER BY pm.id
         """),
-        {"ev_id": str(version_id)},
+        {"ev_id": str(version_id), **policy.params(actor)},
     )).fetchall()
 
     manifests = [

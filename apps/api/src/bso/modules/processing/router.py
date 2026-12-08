@@ -134,6 +134,19 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
         aoi_version_id=body.aoi_version_id,
     )
 
+    # Parent experiment and AOI must belong to the same investigation (422, identical for
+    # missing, hidden and foreign ids; a missing id used to surface as a 500 FK error).
+    if body.parent_experiment_id and (await db.execute(
+        text("SELECT 1 FROM bso.processing_experiment WHERE id = CAST(:p AS uuid) AND investigation_id = CAST(:i AS uuid)"),
+        {"p": str(body.parent_experiment_id), "i": str(body.investigation_id)},
+    )).first() is None:
+        raise HTTPException(status_code=422, detail="parent_experiment_id is not part of this investigation")
+    if body.aoi_version_id and (await db.execute(
+        text("SELECT 1 FROM bso.area_of_interest WHERE id = CAST(:a AS uuid) AND investigation_id = CAST(:i AS uuid)"),
+        {"a": str(body.aoi_version_id), "i": str(body.investigation_id)},
+    )).first() is None:
+        raise HTTPException(status_code=422, detail="aoi_version_id is not part of this investigation")
+
     exp_result = await db.execute(
         text("""
             INSERT INTO bso.processing_experiment

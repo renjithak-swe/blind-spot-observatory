@@ -145,5 +145,9 @@ async def record_derived_product(
         VALUES ($1, $2)
         ON CONFLICT DO NOTHING
     """, investigation_id, ev_id)
+    await conn.execute("""
+        INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id)
+        VALUES ($1, $2)
+    """, investigation_id, ev_ver_id)
 
     return ev_ver_id

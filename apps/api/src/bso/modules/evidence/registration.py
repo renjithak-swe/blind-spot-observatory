@@ -178,14 +178,15 @@ async def register_evidence(
     )
     evidence_id = str(ev_row.scalar_one())
 
-    # ----- idempotency: check if investigation link already exists -----
+    # ----- idempotency: this investigation's own version of the evidence, if it has one -----
+    # (never another investigation's version: those carry its notes and assets)
     existing_link = await db.execute(
         text("""
             SELECT ev.id, ev.version_number
-            FROM bso.investigation_evidence ie
-            JOIN bso.evidence_version ev ON ev.evidence_id = ie.evidence_id
-            WHERE ie.investigation_id = CAST(:inv_id AS uuid)
-              AND ie.evidence_id = CAST(:ev_id AS uuid)
+            FROM bso.investigation_evidence_version iev
+            JOIN bso.evidence_version ev ON ev.id = iev.evidence_version_id
+            WHERE iev.investigation_id = CAST(:inv_id AS uuid)
+              AND ev.evidence_id = CAST(:ev_id AS uuid)
             ORDER BY ev.version_number DESC LIMIT 1
         """),
         {"inv_id": inv_id_str, "ev_id": evidence_id},
@@ -304,6 +305,15 @@ async def register_evidence(
                 "meta": json.dumps(asset.extra or {}),
             },
         )
+
+    # ----- scope the new version to this investigation (policy.evidence_version_visible) -----
+    await db.execute(
+        text("""
+            INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id)
+            VALUES (CAST(:inv_id AS uuid), CAST(:vid AS uuid))
+        """),
+        {"inv_id": inv_id_str, "vid": version_id},
+    )
 
     # ----- create investigation_evidence link -----
     await db.execute(

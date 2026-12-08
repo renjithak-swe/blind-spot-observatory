@@ -108,12 +108,27 @@ class TestProcessingEndpoints:
                     {"id": str(ver_id), "ev_id": str(ev_id), "acq_id": str(acq_id)},
                 )
 
+        async with factory() as _s:  # noqa: SIM117 (CLAUDE.md session pattern)
+            async with _s.begin():
+                # Versions seeded by raw SQL: scope them to this investigation as registration does.
+                await _s.execute(
+                    text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id)"
+                         " SELECT ie.investigation_id, v.id FROM bso.investigation_evidence ie"
+                         " JOIN bso.evidence_version v ON v.evidence_id = ie.evidence_id"
+                         " WHERE ie.investigation_id = CAST(:inv AS uuid) ON CONFLICT DO NOTHING"),
+                    {"inv": str(inv_id)},
+                )
+
         try:
             yield {"investigation_id": inv_id, "evidence_version_id": ver_id}
         finally:
             # Clean up in FK-safe reverse order; handle any experiments/jobs created by the test
             async with factory() as session:
                 async with session.begin():
+                    await session.execute(
+                        text("DELETE FROM bso.investigation_evidence_version WHERE investigation_id = CAST(:inv_id AS uuid)"),
+                        {"inv_id": str(inv_id)},
+                    )
                     await session.execute(
                         text("""DELETE FROM bso.processing_job WHERE experiment_id IN (
                                     SELECT id FROM bso.processing_experiment

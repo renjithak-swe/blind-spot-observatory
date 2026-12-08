@@ -100,27 +100,6 @@ def test_every_route_has_an_access_class() -> None:
     assert INVENTORY.keys() - ops == set(), "stale inventory entries"
 
 
-async def test_guest_gets_nothing_private() -> None:
-    """Every non-public route: a guest's write is 401; a guest's read of any id is 404."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
-        for (method, path), cls in INVENTORY.items():
-            if cls == "public":
-                continue
-            url = path
-            for seg in ("investigation_id", "claim_id", "assessment_id", "disagreement_id", "contribution_id",
-                        "withdrawal_id", "evidence_id", "version_id", "limitation_id", "experiment_id",
-                        "job_id", "proposal_id"):
-                url = url.replace("{" + seg + "}", str(uuid4()))
-            r = await c.request(method, url)
-            if method == "GET":
-                if path == "/api/v1/investigations":
-                    assert r.status_code == 200 and all(i.get("id") for i in r.json()) is not None
-                else:
-                    assert r.status_code == 404, (method, path, r.status_code)
-            else:
-                assert r.status_code == 401, (method, path, r.status_code)
-
-
 # ---------------------------------------------------------------------------
 # Two accounts, a member, a guest, a steward: horizontal and vertical escalation.
 # ---------------------------------------------------------------------------
@@ -168,7 +147,38 @@ async def scene() -> Any:
                 VALUES (:e, 1, :a) RETURNING id"""), {"e": ev, "a": acq})).scalar_one()
             await s.execute(text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id) VALUES (CAST(:i AS uuid), :e)"),
                             {"i": inv, "e": ev})
+            await s.execute(text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id) VALUES (CAST(:i AS uuid), :v)"),
+                            {"i": inv, "v": ver})
+            ev2 = (await s.execute(text("""INSERT INTO bso.evidence (title, evidence_kind, epistemic_class)
+                VALUES ('adv2', 'SOURCE_OBSERVATION', 'EMPIRICAL') RETURNING id"""))).scalar_one()
+            ver2 = (await s.execute(text("""INSERT INTO bso.evidence_version (evidence_id, version_number)
+                VALUES (:e, 1) RETURNING id"""), {"e": ev2})).scalar_one()
+            await s.execute(text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id) VALUES (CAST(:i AS uuid), :e)"),
+                            {"i": inv, "e": ev2})
+            await s.execute(text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id) VALUES (CAST(:i AS uuid), :v)"),
+                            {"i": inv, "v": ver2})
         ids: dict[str, str] = {"inv": inv, "ev": str(ev), "ver": str(ver)}
+        r = await a.post("/api/v1/comparison-assessments", {
+            "investigation_id": inv, "purpose": "x", "suitability": "CONDITIONAL", "temporal_assessment": {},
+            "spatial_assessment": {}, "spectral_assessment": {}, "processing_assessment": {}, "quality_assessment": {},
+            "rationale": "x", "inputs": [{"evidence_version_id": str(ver)}, {"evidence_version_id": str(ver2)}]})
+        assert r.status_code == 201, r.text
+        ids["ca"] = r.json()["assessment_id"]
+        r = await a.post(f"/api/v1/comparison-assessments/{ids['ca']}/disagreements", {"disagreement_type": "SENSOR_DISAGREEMENT"})
+        assert r.status_code == 201, r.text
+        ids["dis"] = r.json()["disagreement_id"]
+        r = await a.post("/api/v1/processing-experiments", {
+            "investigation_id": inv, "name": "ndvi", "operation_name": "sentinel2_ndvi", "operation_version": "1.0.0",
+            "inputs": [{"evidence_version_id": str(ver), "input_role": "source"}]})
+        assert r.status_code == 201, r.text
+        ids["exp"] = r.json()["experiment_id"]
+        r = await a.c.post(f"/api/v1/processing-experiments/{ids['exp']}/jobs", headers={**a.h, "Idempotency-Key": uuid4().hex})
+        assert r.status_code in (201, 202), r.text
+        ids["job"] = r.json()["job_id"]
+        r = await a.post("/api/v1/contributions", {"investigation_id": inv, "contribution_type": "OBSERVATION",
+                                                   "epistemic_class": "SITUATED", "content": {"text": "visible"}, "consent": CONSENT})
+        assert r.status_code == 201, r.text
+        ids["visible_contrib"] = r.json()["contribution_id"]
         r = await a.post("/api/v1/contributions", {"investigation_id": inv, "contribution_type": "OBSERVATION",
                                                    "epistemic_class": "SITUATED", "content": {"text": "mine"}, "consent": CONSENT})
         assert r.status_code == 201, r.text
@@ -193,31 +203,42 @@ async def scene() -> Any:
         ids["prop"] = r.json()["proposal_id"]
         r = await a.post(f"/api/v1/contributions/{ids['contrib']}/withdrawal", {"reason_category": "OTHER"})
         ids["withdrawn_contrib"] = ids["contrib"]
-        ids["wdr"] = r.json()["withdrawal_id"] if r.status_code == 201 else ""
+        assert r.status_code == 201, r.text
+        ids["wdr"] = r.json()["withdrawal_id"]
         yield {"a": a, "b": b, "viewer": viewer, "guest": Api(c, None), "steward": steward, "ids": ids}
 
 
-def _reads(i: dict[str, str]) -> list[str]:
-    return [
-        f"/api/v1/investigations/{i['inv']}", f"/api/v1/investigations/{i['inv']}/annotations",
-        f"/api/v1/investigations/{i['inv']}/claims", f"/api/v1/investigations/{i['inv']}/contributions",
-        f"/api/v1/investigations/{i['inv']}/limitations", f"/api/v1/investigations/{i['inv']}/proposals",
-        f"/api/v1/investigations/{i['inv']}/questions", f"/api/v1/investigations/{i['inv']}/evidence",
-        f"/api/v1/investigations/{i['inv']}/processing-jobs", f"/api/v1/investigations/{i['inv']}/comparison-assessments",
-        f"/api/v1/claims/{i['claim']}", f"/api/v1/limitations/{i['lim']}", f"/api/v1/proposals/{i['prop']}",
-        f"/api/v1/provenance/claim/{i['claim']}", f"/api/v1/evidence/{i['ev']}", f"/api/v1/evidence/{i['ev']}/versions",
-        f"/api/v1/evidence-versions/{i['ver']}", f"/api/v1/evidence-versions/{i['ver']}/limitations",
-        f"/api/v1/provenance/evidence-version/{i['ver']}",
-    ]
+_PARAM_IDS = {"investigation_id": "inv", "claim_id": "claim", "assessment_id": "ca", "disagreement_id": "dis",
+              "contribution_id": "visible_contrib", "withdrawal_id": "wdr", "evidence_id": "ev", "version_id": "ver",
+              "limitation_id": "lim", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
+
+
+def _url(path: str, ids: dict[str, str]) -> str:
+    for param, key in _PARAM_IDS.items():
+        path = path.replace("{" + param + "}", ids[key])
+    assert "{" not in path, path
+    return path
+
+
+def _private(method: str) -> list[tuple[str, str]]:
+    return [(m, p) for (m, p), cls in INVENTORY.items() if m == method and cls != "public"]
 
 
 @pytest.mark.parametrize("who", ["b", "guest"])
 async def test_outsiders_cannot_read_by_direct_id(scene: Any, who: str) -> None:
-    """Horizontal: another account and a guest get 404 everywhere, exactly like a missing id."""
-    for url in _reads(scene["ids"]):
-        r = await scene[who].get(url)
-        assert r.status_code == 404, (who, url, r.status_code)
-        assert r.json() == {"detail": "Not Found"}, url
+    """Horizontal: every private GET, with ids that really exist, is the same 404 as a missing id."""
+    for _, path in _private("GET"):
+        if path == "/api/v1/investigations":
+            continue
+        r = await scene[who].get(_url(path, scene["ids"]))
+        assert r.status_code == 404, (who, path, r.status_code)
+        assert r.json() == {"detail": "Not Found"}, path
+
+
+async def test_guest_writes_are_401(scene: Any) -> None:
+    for method, path in [op for op, cls in INVENTORY.items() if op[0] != "GET" and cls != "public"]:
+        r = await scene["guest"].c.request(method, _url(path, scene["ids"]), json={})
+        assert r.status_code == 401, (method, path, r.status_code)
 
 
 @pytest.mark.parametrize("who", ["b", "guest"])
@@ -229,9 +250,15 @@ async def test_outsiders_see_nothing_in_lists(scene: Any, who: str) -> None:
 
 async def test_owner_and_viewer_can_read(scene: Any) -> None:
     for who in ("a", "viewer"):
-        for url in _reads(scene["ids"]):
-            r = await scene[who].get(url)
-            assert r.status_code == 200, (who, url, r.status_code, r.text[:200])
+        for _, path in _private("GET"):
+            r = await scene[who].get(_url(path, scene["ids"]))
+            expected = 404 if (who == "viewer" and path == "/api/v1/withdrawals/{withdrawal_id}") else 200
+            if path.endswith("/sensor-passport"):
+                expected = 422  # authorized; the raw-SQL version has no catalogue snapshot
+            if path.endswith("/manifest"):  # authorized; the job never ran. Not the hidden-object 404:
+                assert r.status_code == 404 and r.json()["detail"] != "Not Found", (who, r.text)
+                continue
+            assert r.status_code == expected, (who, path, r.status_code, r.text[:200])
 
 
 async def test_draft_and_withdrawal_requested_are_hidden_from_members(scene: Any) -> None:
@@ -244,9 +271,8 @@ async def test_draft_and_withdrawal_requested_are_hidden_from_members(scene: Any
     # The steward sees the withdrawal-requested contribution and its request, never the draft.
     assert (await scene["steward"].get(f"/api/v1/contributions/{i['withdrawn_contrib']}")).status_code == 200
     assert (await scene["steward"].get(f"/api/v1/contributions/{i['draft']}")).status_code == 404
-    if i["wdr"]:
-        assert (await scene["viewer"].get(f"/api/v1/withdrawals/{i['wdr']}")).status_code == 404
-        assert (await scene["steward"].get(f"/api/v1/withdrawals/{i['wdr']}")).status_code == 200
+    assert (await scene["viewer"].get(f"/api/v1/withdrawals/{i['wdr']}")).status_code == 404
+    assert (await scene["steward"].get(f"/api/v1/withdrawals/{i['wdr']}")).status_code == 200
 
 
 async def test_writes_by_outsiders_are_404_and_by_viewers_403(scene: Any) -> None:
@@ -295,9 +321,8 @@ async def test_governance_routes_refuse_non_stewards(scene: Any) -> None:
     for who in ("a", "viewer", "b"):
         r = await scene[who].patch(f"/api/v1/proposals/{i['prop']}/status", {"status": "ACCEPTED"})
         assert r.status_code == 403, who
-        if i["wdr"]:
-            r = await scene[who].patch(f"/api/v1/withdrawals/{i['wdr']}", {"stewardship_decision": "APPROVED", "containment_status": "PENDING"})
-            assert r.status_code == 403, who
+        r = await scene[who].patch(f"/api/v1/withdrawals/{i['wdr']}", {"stewardship_decision": "APPROVED", "containment_status": "PENDING"})
+        assert r.status_code == 403, who
 
 
 async def test_links_cannot_cross_investigations(scene: Any) -> None:
@@ -311,3 +336,59 @@ async def test_links_cannot_cross_investigations(scene: Any) -> None:
     r = await b.post("/api/v1/proposals", {"investigation_id": binv, "question": "x", "target_variables": {},
                                            "proposed_method": {}, "originating_limitation_id": i["lim"]})
     assert r.status_code == 404  # Alice's limitation is not even visible to Bob
+
+
+async def test_shared_evidence_versions_are_scoped_per_investigation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two investigations register the same public catalogue item through the real endpoint.
+    Each gets its own version; neither sees, reuses or links the other's version or notes."""
+    import json
+    from pathlib import Path
+
+    from bso.modules.catalogue.stac_adapter import _normalize_item
+    from bso.modules.evidence import router as evidence_router
+
+    item = json.loads((Path(__file__).parent / "fixtures" / "stac" / "earth_search_item.json").read_text())
+    item["id"] = f"shared-{uuid4().hex}"  # a fresh catalogue item for this test
+    candidate = _normalize_item(item, "earth_search", "sentinel2_l2a_collection1", "sentinel-2-c1-l2a")
+
+    async def fake_inspect(self: Any, collection: str, item_id: str) -> Any:
+        return candidate
+    monkeypatch.setattr(evidence_router.StacCatalogueProvider, "inspect", fake_inspect)
+
+    tag = uuid4().hex[:8]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        a, b = await _login(c, f"alice-{tag}"), await _login(c, f"bob-{tag}")
+        reg = {"provider": "earth_search", "collection": "sentinel2_l2a_collection1", "provider_item_id": item["id"]}
+        ainv = (await a.post("/api/v1/investigations", {"slug": f"sa-{tag}", "title": "A"})).json()["investigation_id"]
+        binv = (await b.post("/api/v1/investigations", {"slug": f"sb-{tag}", "title": "B"})).json()["investigation_id"]
+        ra = await a.post(f"/api/v1/investigations/{ainv}/evidence", {**reg, "notes": "alice private note"})
+        rb = await b.post(f"/api/v1/investigations/{binv}/evidence", {**reg, "notes": "bob note"})
+        assert ra.status_code == 201 and rb.status_code == 201, (ra.text, rb.text)
+        av, bv = ra.json()["evidence_version_id"], rb.json()["evidence_version_id"]
+        ev = ra.json()["evidence_id"]
+        assert rb.json()["evidence_id"] == ev and av != bv  # shared identity, separate versions
+
+        # Bob cannot read Alice's version, her notes or her passport; his lists show only his own version.
+        for url in (f"/api/v1/evidence-versions/{av}", f"/api/v1/evidence-versions/{av}/sensor-passport",
+                    f"/api/v1/evidence-versions/{av}/limitations", f"/api/v1/provenance/evidence-version/{av}"):
+            r = await b.get(url)
+            assert r.status_code == 404 and r.json() == {"detail": "Not Found"}, url
+        assert [v["id"] for v in (await b.get(f"/api/v1/evidence/{ev}/versions")).json()] == [bv]
+        detail = (await b.get(f"/api/v1/evidence/{ev}")).text
+        assert av not in detail and "alice private note" not in detail
+        counts = (await b.get(f"/api/v1/investigations/{binv}/evidence")).json()
+        assert [x["version_count"] for x in counts] == [1]
+
+        # Re-registering returns Bob's own version, never Alice's (or the latest overall).
+        again = await b.post(f"/api/v1/investigations/{binv}/evidence", reg)
+        assert again.json()["evidence_version_id"] == bv and again.json()["was_new_version"] is False
+
+        # Bob cannot pull Alice's version into his own work.
+        claim = (await b.post(f"/api/v1/investigations/{binv}/claims", {"statement": "x", "epistemic_class": "INFERRED"})).json()["claim_id"]
+        assert (await b.post(f"/api/v1/claims/{claim}/evidence", {"evidence_version_id": av, "relationship_type": "SUPPORTS"})).status_code == 422
+        r = await b.post("/api/v1/processing-experiments", {"investigation_id": binv, "name": "x", "operation_name": "sentinel2_ndvi",
+                                                            "operation_version": "1.0.0", "inputs": [{"evidence_version_id": av, "input_role": "source"}]})
+        assert r.status_code == 422
+        r = await b.post("/api/v1/provenance/derived-from", {"derived_evidence_version_id": bv, "source_evidence_version_id": av,
+                                                             "derivation_method": "x"})
+        assert r.status_code == 404
