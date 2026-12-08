@@ -1,9 +1,13 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
+from bso.admission import BodyLimit
 from bso.config import settings
 from bso.db.session import engine
 from bso.modules.annotations.router import router as annotations_router
@@ -39,6 +43,15 @@ app = FastAPI(
     redoc_url="/redoc" if _docs else None,
     openapi_url="/openapi.json" if _docs else None,
 )
+app.add_middleware(BodyLimit, max_bytes=settings.max_body_bytes)  # M02-S3: 413 before any parsing
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 with type, location and message only. The default echoes the client's input, which
+    reflects their data back and fails to encode NaN/Infinity (a 500; M02-S3)."""
+    errors = [{k: e[k] for k in ("type", "loc", "msg") if k in e} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 app.include_router(auth_router)
 app.include_router(catalogue_router)
 app.include_router(evidence_router)

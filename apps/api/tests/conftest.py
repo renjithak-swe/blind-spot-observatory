@@ -44,3 +44,12 @@ async def _dispose_app_pool():
     yield
     from bso.db.session import engine
     await engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _reset_admission():
+    """Rate buckets and upstream slots are process state: every test starts with full buckets."""
+    from bso import admission
+    admission.reset()
+    yield
+    admission.reset()

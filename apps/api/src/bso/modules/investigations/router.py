@@ -13,10 +13,10 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 
-from bso import policy
+from bso import admission, policy
 from bso.auth import ActorDep, ContributorDep, OptionalActorDep
 from bso.db.session import DbDep
 
@@ -33,8 +33,13 @@ class CreateInvestigationRequest(BaseModel):
 
 
 class SetAoiRequest(BaseModel):
-    name: str
-    geojson: dict  # GeoJSON Polygon or MultiPolygon
+    name: str = Field(..., min_length=1, max_length=200)
+    geojson: dict[str, Any]  # GeoJSON Polygon or MultiPolygon
+
+    @field_validator("geojson")
+    @classmethod
+    def admissible(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return admission.validate_aoi(v, polygonal=True)
 
 
 class InvestigationSummary(BaseModel):

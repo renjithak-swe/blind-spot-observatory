@@ -19,8 +19,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import text
 
-from bso import policy
+from bso import admission, policy
 from bso.auth import ActorDep, OptionalActorDep
+from bso.config import settings
 from bso.db.session import DbDep
 from bso.modules.catalogue.providers import ProvidersConfig
 from bso.modules.catalogue.stac_adapter import (
@@ -43,7 +44,6 @@ router = APIRouter(tags=["evidence"])
 # ---------------------------------------------------------------------------
 
 def get_providers_config() -> ProvidersConfig:
-    from bso.config import settings
     from bso.modules.catalogue.providers import load_providers
     return load_providers(settings.providers_config_path)
 
@@ -115,6 +115,8 @@ class EvidenceDetail(BaseModel):
     "/api/v1/investigations/{investigation_id}/evidence",
     response_model=RegisterEvidenceResponse,
     status_code=201,
+    dependencies=[admission.rate_limit("registration", lambda: admission.Limit(
+        settings.registration_per_minute, settings.registration_per_minute))],
 )
 async def register_evidence_endpoint(
     investigation_id: UUID,
@@ -135,7 +137,8 @@ async def register_evidence_endpoint(
 
     # Fetch from provider BEFORE opening the transaction (slow call outside lock)
     try:
-        candidate = await adapter.inspect(body.collection, body.provider_item_id)
+        async with admission.upstream_slot():
+            candidate = await adapter.inspect(body.collection, body.provider_item_id)
     except ProviderTimeoutError as exc:
         raise HTTPException(
             status_code=504,

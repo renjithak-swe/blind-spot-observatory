@@ -21,4 +21,5 @@ WORKDIR /app/apps/api
 # Run as an unprivileged user (M02-S2B); the code and venv stay root-owned and read-only.
 RUN useradd --system --uid 10001 --no-create-home bso
 USER 10001
-CMD ["uvicorn", "bso.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --no-proxy-headers: the client address is the TCP peer; X-Forwarded-For is never trusted (M02-S3).
+CMD ["uvicorn", "bso.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

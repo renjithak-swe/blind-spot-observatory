@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from bso import admission
+from bso.config import settings
 from bso.modules.catalogue.domain import (
     AssetAvailability,
     CatalogueCandidate,
@@ -40,14 +41,8 @@ class DatetimeRange(BaseModel):
     end: str = Field(..., description="ISO 8601 end datetime (inclusive)")
 
     @model_validator(mode="after")
-    def start_must_precede_end(self) -> "DatetimeRange":
-        try:
-            s = datetime.fromisoformat(self.start.replace("Z", "+00:00"))
-            e = datetime.fromisoformat(self.end.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise ValueError(f"datetime values must be valid ISO 8601: {exc}") from exc
-        if s >= e:
-            raise ValueError("datetime.start must be before datetime.end")
+    def admissible_range(self) -> "DatetimeRange":
+        admission.validate_dates(self.start, self.end)  # naive values read as UTC (was a 500)
         return self
 
 
@@ -71,23 +66,8 @@ class DiscoverySearchRequest(BaseModel):
 
     @field_validator("aoi")
     @classmethod
-    def aoi_must_be_valid_geojson(cls, v: dict[str, Any]) -> dict[str, Any]:
-        if "type" not in v:
-            raise ValueError("aoi must be a valid GeoJSON geometry with a 'type' field")
-        allowed = {
-            "Point", "MultiPoint", "LineString", "MultiLineString",
-            "Polygon", "MultiPolygon", "GeometryCollection",
-        }
-        if v["type"] not in allowed:
-            raise ValueError(f"aoi type {v['type']!r} is not a valid GeoJSON geometry type")
-        try:
-            from shapely.geometry import shape as _shape
-            geom = _shape(v)
-            if not geom.is_valid:
-                raise ValueError("aoi geometry is not a valid GeoJSON geometry (topology error)")
-        except (ValueError, KeyError, TypeError) as exc:
-            raise ValueError(f"aoi is not a valid GeoJSON geometry: {exc}") from exc
-        return v
+    def aoi_must_be_admissible(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return admission.validate_aoi(v)
 
 
 class MetadataFieldOut(BaseModel):
@@ -134,7 +114,6 @@ class DiscoverySearchResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 def get_providers_config() -> ProvidersConfig:
-    from bso.config import settings
     from bso.modules.catalogue.providers import load_providers
 
     return load_providers(settings.providers_config_path)
@@ -180,7 +159,9 @@ async def list_providers(providers: ProvidersConfigDep) -> list[dict[str, object
     ]
 
 
-@router.post("/search", response_model=DiscoverySearchResponse)
+@router.post("/search", response_model=DiscoverySearchResponse,
+             dependencies=[admission.rate_limit("discovery", lambda: admission.Limit(
+                 settings.discovery_per_minute, settings.discovery_per_minute))])
 async def discovery_search(
     body: DiscoverySearchRequest,
     providers: ProvidersConfigDep,
@@ -216,7 +197,8 @@ async def discovery_search(
     )
 
     try:
-        page = await adapter.search(criteria)
+        async with admission.upstream_slot():
+            page = await adapter.search(criteria)
     except ProviderTimeoutError as exc:
         log.warning("discovery_search trace=%s timeout: %s", trace_id, exc)
         raise HTTPException(

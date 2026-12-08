@@ -29,6 +29,19 @@ class Settings(BaseSettings):
     debug: bool = False
     providers_config_path: Path = _HERE / "providers.toml"
 
+    # M02-S3 admission limits (single API process; see bso/admission.py).
+    max_body_bytes: int = 1_048_576
+    max_aoi_vertices: int = 10_000
+    max_aoi_km2: float = 25_000.0  # about two Sentinel-2 tiles
+    max_date_span_days: int = 3_660
+    discovery_per_minute: int = 30
+    registration_per_minute: int = 20
+    dev_login_per_minute: int = 10
+    max_upstream_concurrency: int = 4
+    max_active_jobs_per_actor: int = 5
+    max_active_jobs_total: int = 50
+    max_job_pixels: float = 300_000_000.0  # budget at a nominal 10 m grid; not an effective resolution
+
     @property
     def dev_steward_set(self) -> frozenset[str]:
         return frozenset(u.strip() for u in self.dev_stewards.split(",") if u.strip())

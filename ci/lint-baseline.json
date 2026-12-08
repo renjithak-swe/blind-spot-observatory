@@ -50,7 +50,7 @@
   "apps/api/src/bso/modules/contributions/router.py|no-any-return": 1,
   "apps/api/src/bso/modules/contributions/router.py|type-arg": 2,
   "apps/api/src/bso/modules/contributions/router.py|union-attr": 5,
-  "apps/api/src/bso/modules/investigations/router.py|type-arg": 3,
+  "apps/api/src/bso/modules/investigations/router.py|type-arg": 2,
   "apps/api/src/bso/modules/investigations/router.py|union-attr": 3,
   "apps/api/src/bso/modules/limitations/router.py|type-arg": 2,
   "apps/api/src/bso/modules/limitations/router.py|union-attr": 4,

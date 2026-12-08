@@ -1,0 +1,272 @@
+"""M02-S3 admission control: reject work before it reaches the database, a provider or the queue.
+
+One place for the rules (no duplicated business rules):
+  - BodyLimit         ASGI middleware, 413 past `max_body_bytes` (counts bytes; Content-Length
+                      is only a shortcut, never trusted)
+  - validate_aoi      GeoJSON structure, vertex count and depth before parsing, WGS84 coordinate
+                      ranges (NaN/Infinity/booleans refused), validity, geodesic area
+  - validate_dates    parseable, ordered, bounded span, not in the future
+  - rate_limit        in-process token buckets keyed by actor id, else the TCP peer address
+  - upstream_slot     non-blocking concurrency cap on provider calls (503 + Retry-After)
+  - PageDep           limit/offset for list endpoints
+
+Single-instance limits: buckets and slots live in this process. They reset on restart, and
+running N API processes multiplies every limit by N. A shared store (Redis) is not needed until
+the API runs more than one process; record that decision before scaling out.
+Forwarding headers (X-Forwarded-For, Forwarded) are never read; uvicorn runs with
+--no-proxy-headers, so the peer address is the real TCP peer.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
+
+from fastapi import Depends, HTTPException, Query, Request
+from pyproj import Geod
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from bso.auth import OptionalActorDep
+from bso.config import settings
+
+# ---------------------------------------------------------------------------
+# Body size
+# ---------------------------------------------------------------------------
+
+
+class BodyLimit:
+    """Refuse request bodies over `max_bytes` with 413, whatever Content-Length claims."""
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app, self.max_bytes = app, max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        for name, value in scope.get("headers", []):
+            if name == b"content-length" and (not value.isdigit() or int(value) > self.max_bytes):
+                await _send_413(send)
+                return
+        seen = 0
+
+        async def counted() -> Message:
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.max_bytes:
+                    # FastAPI re-raises HTTPException from body reading, so this becomes a 413.
+                    raise HTTPException(status_code=413, detail="Request body too large")
+            return message
+
+        await self.app(scope, counted, send)
+
+
+async def _send_413(send: Send) -> None:
+    body = b'{"detail":"Request body too large"}'
+    await send({"type": "http.response.start", "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+    await send({"type": "http.response.body", "body": body})
+
+
+# ---------------------------------------------------------------------------
+# AOI geometry
+# ---------------------------------------------------------------------------
+
+# Nesting depth of `coordinates` (0 = a single position) for each GeoJSON type.
+_DEPTH = {"Point": 0, "MultiPoint": 1, "LineString": 1, "MultiLineString": 2, "Polygon": 2, "MultiPolygon": 3}
+_POLYGONAL = {"Polygon", "MultiPolygon"}
+_GEOD = Geod(ellps="WGS84")
+
+
+def _positions(node: Any, depth: int, budget: list[int]) -> None:
+    """Walk raw coordinates without recursion into anything but lists; count positions."""
+    if not isinstance(node, list):
+        raise ValueError("coordinates must be nested arrays")
+    if depth == 0:
+        if len(node) not in (2, 3) or not all(isinstance(x, int | float) and not isinstance(x, bool) for x in node):
+            raise ValueError("a position is 2 or 3 numbers")
+        lon, lat = node[0], node[1]
+        if not (-180.0 <= lon <= 180.0) or not (-90.0 <= lat <= 90.0):  # also refuses NaN
+            raise ValueError("coordinates must be WGS84 longitude/latitude within range")
+        budget[0] -= 1
+        if budget[0] < 0:
+            raise ValueError(f"aoi has more than {settings.max_aoi_vertices} vertices")
+        return
+    for child in node:
+        _positions(child, depth - 1, budget)
+
+
+def validate_aoi(geojson: Any, *, polygonal: bool = False) -> dict[str, Any]:
+    """Return the GeoJSON geometry if it is admissible, else raise ValueError (a 422 in models).
+
+    Checks run cheapest first, so an oversized or malformed payload never reaches shapely.
+    Area is geodesic on WGS84 (never square degrees). A polygon crossing the antimeridian is
+    read the long way round and overestimated, which errs towards refusing.
+    """
+    if not isinstance(geojson, dict) or not isinstance(geojson.get("type"), str):
+        raise ValueError("aoi must be a GeoJSON geometry object with a 'type'")
+    if "crs" in geojson:
+        raise ValueError("aoi must be RFC 7946 GeoJSON (WGS84); a 'crs' member is not accepted")
+    kind = geojson["type"]
+    allowed = _POLYGONAL if polygonal else _DEPTH.keys()
+    if kind not in allowed:
+        raise ValueError(f"aoi type must be one of {sorted(allowed)}")
+    _positions(geojson.get("coordinates"), _DEPTH[kind], [settings.max_aoi_vertices])
+
+    from shapely.geometry import shape  # parse only after the raw structure is bounded
+
+    try:
+        geom = shape(geojson)
+    except (ValueError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError(f"aoi is not a valid GeoJSON geometry: {exc}") from exc
+    if geom.is_empty or not geom.is_valid:
+        raise ValueError("aoi geometry is empty or invalid (for example self-intersecting)")
+    area_km2 = abs(_GEOD.geometry_area_perimeter(geom)[0]) / 1e6
+    if not math.isfinite(area_km2) or area_km2 > settings.max_aoi_km2:
+        raise ValueError(f"aoi area {area_km2:,.0f} km² exceeds the {settings.max_aoi_km2:,.0f} km² limit")
+    return geojson
+
+
+# ---------------------------------------------------------------------------
+# Dates
+# ---------------------------------------------------------------------------
+
+
+def parse_instant(value: str) -> datetime:
+    """ISO 8601; a value without an offset is read as UTC (no naive/aware comparisons)."""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (ValueError, AttributeError) as exc:
+        raise ValueError(f"datetime values must be valid ISO 8601: {exc}") from exc
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def validate_dates(start: str, end: str) -> None:
+    s, e = parse_instant(start), parse_instant(end)
+    if s >= e:
+        raise ValueError("datetime.start must be before datetime.end")
+    if e - s > timedelta(days=settings.max_date_span_days):
+        raise ValueError(f"date range exceeds {settings.max_date_span_days} days")
+    if s > datetime.now(UTC) + timedelta(days=1):
+        raise ValueError("datetime.start is in the future")
+
+
+# ---------------------------------------------------------------------------
+# Rate limits and upstream concurrency
+# ---------------------------------------------------------------------------
+
+clock: Callable[[], float] = time.monotonic  # tests replace this; never sleep in tests
+
+
+@dataclass(frozen=True)
+class Limit:
+    per_minute: int
+    burst: int
+
+
+_MAX_KEYS = 10_000  # bounded memory: a spray of new keys evicts the oldest
+_buckets: dict[str, tuple[float, float]] = {}
+_inflight = 0
+
+
+def reset() -> None:
+    """Forget all buckets and slots (tests; never called by the app)."""
+    global _inflight
+    _buckets.clear()
+    _inflight = 0
+
+
+def _take(key: str, limit: Limit) -> float:
+    """Take one token; return 0 if admitted, else seconds until one is available."""
+    now = clock()
+    tokens, last = _buckets.pop(key, (float(limit.burst), now))
+    tokens = min(float(limit.burst), tokens + (now - last) * limit.per_minute / 60.0)
+    if len(_buckets) >= _MAX_KEYS:
+        _buckets.pop(next(iter(_buckets)))
+    if tokens >= 1.0:
+        _buckets[key] = (tokens - 1.0, now)
+        return 0.0
+    _buckets[key] = (tokens, now)
+    return (1.0 - tokens) * 60.0 / limit.per_minute
+
+
+def client_key(request: Request, actor_id: Any | None) -> str:
+    """Who is asking: the actor if signed in, else the TCP peer. Headers are never consulted."""
+    if actor_id is not None:
+        return f"actor:{actor_id}"
+    peer = request.client.host if request.client else "unknown"
+    return f"peer:{peer}"
+
+
+def rate_limit(name: str, limit: Callable[[], Limit]) -> Any:
+    """A dependency that spends one token from `name`'s bucket for this caller, or answers 429."""
+
+    async def dependency(request: Request, actor: OptionalActorDep) -> None:
+        wait = _take(f"{name}:{client_key(request, actor.id if actor else None)}", limit())
+        if wait:
+            raise HTTPException(status_code=429, detail="Too many requests",
+                                headers={"Retry-After": str(math.ceil(wait))})
+
+    return Depends(dependency)
+
+
+def peer_rate_limit(name: str, limit: Callable[[], Limit]) -> Any:
+    """Like rate_limit, keyed by peer only: for routes that take no token (dev sign-in)."""
+
+    async def dependency(request: Request) -> None:
+        wait = _take(f"{name}:{client_key(request, None)}", limit())
+        if wait:
+            raise HTTPException(status_code=429, detail="Too many requests",
+                                headers={"Retry-After": str(math.ceil(wait))})
+
+    return Depends(dependency)
+
+
+@asynccontextmanager
+async def upstream_slot() -> AsyncIterator[None]:
+    """Hold one of `max_upstream_concurrency` provider-call slots, or answer 503 at once.
+
+    Never queues: a saturated provider path sheds load instead of piling up threads."""
+    global _inflight
+    if _inflight >= settings.max_upstream_concurrency:
+        raise HTTPException(status_code=503, detail="Provider capacity busy; retry shortly",
+                            headers={"Retry-After": "5"})
+    _inflight += 1  # no await between the check and the increment: atomic on one event loop
+    try:
+        yield
+    finally:
+        _inflight -= 1
+
+
+# ---------------------------------------------------------------------------
+# Pagination
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Page:
+    limit: int
+    offset: int
+
+    def sql(self) -> str:
+        return "LIMIT :page_limit OFFSET :page_offset"
+
+    def params(self) -> dict[str, int]:
+        return {"page_limit": self.limit, "page_offset": self.offset}
+
+
+def _page(
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> Page:
+    return Page(limit, offset)
+
+
+PageDep = Annotated[Page, Depends(_page)]
