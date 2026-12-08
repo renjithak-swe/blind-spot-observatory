@@ -44,8 +44,8 @@ jobs:
         with:
           version: "0.13.13"
           enable-cache: true
-      - name: Install (lockfile-exact)
-        run: uv sync --frozen --all-packages --all-extras
+      - name: Install (lockfile-exact; --locked fails if uv.lock is stale)
+        run: uv sync --locked --all-packages --all-extras
       - name: Migration round-trip
         run: make migrate-roundtrip
       - name: Tests (API + worker)

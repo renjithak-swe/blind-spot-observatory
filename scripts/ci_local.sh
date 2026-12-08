@@ -31,7 +31,7 @@ step() {
   [ "$rc" -eq 0 ] || fails=$((fails + 1))
 }
 
-step uv sync --frozen --all-packages --all-extras
+step uv sync --locked --all-packages --all-extras
 step make test-db-down
 step make test-db-up
 step make migrate-roundtrip
