@@ -88,6 +88,11 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-08 / 247e98c | WebGL renderer probe in Playwright headless Chromium | 0 | `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))`: software rendering, no GPU needed, so GitHub runners (no GPU) should behave the same. Not observed remotely yet. CI Playwright install now `npx --no-install` (fails closed) | — |
 | 2026-12-08 / c529e89 | S1A closure: `playwright test` (preview + `vite dev` StrictMode project) | 0 | 15 passed (10 preview, 5 `@lifecycle` under StrictMode). Mutation: no `map.remove()` in cleanup → StrictMode lifecycle test fails; per-update handler registration → duplicate popup, `toHaveCount(1)` fails. Guard self-test 24 cases (optional chaining, template-literal keys, parenthesised writes, lowercase `srcdoc`) | — |
 | 2026-12-08 / c529e89 | S1A closure review (Opus, read-only) | — | 0 blocker, 1 major (docs not yet updated), 4 minor (unverified image still in `public/`, hero placeholder contrast ~4.0:1, cold `vite dev` dep-reload risk, import order). All fixed in the next commit | — |
+| 2026-12-08 / c95630a | `npm audit` after S2A (maplibre-gl 5.24.1, vite 6.4.6, esbuild 0.25.12) | 0 | **0 vulnerabilities** (was 1 critical, 1 high, 1 moderate). Python: OSV querybatch over 100 `uv.lock` packages → 0 advisories (control query jinja2 2.10 → 12). [Report](M02-S2A_DEPENDENCY_REPORT.md) | C4, M2 closed |
+| 2026-12-08 / c95630a | MapLibre 5 smoke e2e + full suite | 0 | 18 passed. Found and fixed a pre-existing React #185 render loop when enabling an NDVI layer | — |
+| 2026-12-08 / c95630a | S2A review (Opus, read-only) | — | 0 blocker, 0 major, 4 minor: style switch loses AOI overlay (confirmed by test: 718 → 88 outline pixels), dev TiTiler `:8080` not blocked in e2e, smoke steps that could not fail, reachability wording. All fixed in bf7c41d | — |
+| 2026-12-08 / bf7c41d | basemap-switch test against the old overlay code; `--repeat-each 8` | 1; 0 | old code fails (outline lost after switch); 24/24 stable | — |
+| 2026-12-08 / bf7c41d | `make ci-local` (clean clone, Node 24.23.0) | 0 | All steps 0: migrate-roundtrip, 144 API + 23 worker, ratchet ruff 133 / mypy 86 (unchanged), web-check, check-assets, web-security (24 guard cases, 54 files, 5 unit), web-e2e **18 passed** | — |
 | 2026-12-08 | remote GitHub Actions run; actionlint | pending | Owner-recorded as **pending** (approval 2026-12-08): S1 + S1A CI not yet observed on GitHub; actionlint not run (D-S1-11). Do not claim remote CI green | — |
 | 2026-12-08 | CI inspected (`ci.yml`, never run on GitHub: `gh run list` empty) | — | API job: ruff, mypy, `alembic upgrade head`, pytest against service DB `bso`. Web job: `npm ci`, typecheck, build. **No worker test job** (ROADMAP M02 gap) | — |
 
@@ -123,6 +128,11 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | S1-5 | `84e43f6` | ADR status mapping, credential write-up, S1A plan, memory updates |
 | S1A-1 | `64cbd36` | C5 fix, thumbnail policy, Playwright + node --test, AST sink guard, CI wiring |
 | S1A-2 | `e918d98` | judge-round fixes |
+| S1A-3 | `7a0bb5d` | H7 honest placeholder, S1A closure tests |
+| S1A-4 | `c529e89` | Welcome hero placeholder styling |
+| S1A-5 | `37b7db6` | S1A closure review fixes, memory |
+| S2A-1 | `c95630a` | MapLibre 5.24.1, vite 6.4.6, Node 24 build image, smoke e2e, React #185 fix, dependency report |
+| S2A-2 | `bf7c41d` | review fixes: AOI overlay survives basemap switch, stricter smoke tests, `:8080` blocked in e2e |
 
 ## Completion dimensions (MP§12)
 | Module | Engineering | Scientific validation | Security verification | Participant validation | Governance approval | Participant-facing release |
@@ -131,7 +141,7 @@ After each module, record changes, actual test evidence, unresolved risks, separ
 | M01–M17 | see inventory | pending | pending | pending | pending | **blocked** (owner release restriction: C1, C3, C4; C5 fixed locally in M02-S1A, remote CI pending) |
 
 ## Slice plan (D-M00-13)
-1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. ~~M03-S0 honest area preview (H7)~~ **done inside M02-S1A** (owner batch 2026-12-08, `7a0bb5d`) → 3. M02-S2A critical/high deps → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
+1. M00 transition (done 2026-12-08) → 2. **M02-S1 CI** ([plan](M02-S1_PLAN.md), **implemented locally 2026-12-08; GitHub run pending owner push**) → 2a. **M02-S1A** critical app security ([plan](M02-S1A_PLAN.md), [notes](M02-S1A_SECURITY_NOTES.md); **implemented locally 2026-12-08**: `64cbd36`, `e918d98`) → 2b. ~~M03-S0 honest area preview (H7)~~ **done inside M02-S1A** (owner batch 2026-12-08, `7a0bb5d`) → 3. **M02-S2A** critical/high deps (**done locally 2026-12-08**: `c95630a`, `bf7c41d`; [report](M02-S2A_DEPENDENCY_REPORT.md)) → 4. M01-S1 identity ADR, ownership, legacy migration → 5. M01-S2 central policy → 6. M01-S3 enforce on reads/writes → 7. M02-S2B remaining deps/credentials/infra → 8. M02-S3 guest abuse + admission → 9. M02-S4 internal TiTiler (+ M04 resolver, R4a) → 10. M02-S5 worker reliability/fencing.
 
 ## Q-10 asset audit (apps/web/public/, 2026-12-08)
 | Asset | Size | Referenced by (tracked) | Class | Licence / provenance | Sensitive | Proposal |
