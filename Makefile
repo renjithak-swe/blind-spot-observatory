@@ -40,9 +40,11 @@ migrate-roundtrip:
 	@$(CHECK_TEST_DB) "$$BSO_TEST_DATABASE_URL"
 	heads=$$($(ALEMBIC) heads) && echo "$$heads" && test "$$(echo "$$heads" | grep -c '(head)')" = 1
 	$(ALEMBIC) upgrade head
+	uv run --frozen python scripts/check_postgis.py head "$$BSO_TEST_DATABASE_URL"
 	$(ALEMBIC) downgrade base
+	uv run --frozen python scripts/check_postgis.py base "$$BSO_TEST_DATABASE_URL"
 	$(ALEMBIC) upgrade head
-	uv run --frozen python scripts/check_postgis.py "$$BSO_TEST_DATABASE_URL"
+	uv run --frozen python scripts/check_postgis.py head "$$BSO_TEST_DATABASE_URL"
 
 ratchet:
 	uv run --frozen python scripts/lint_ratchet.py --self-test
@@ -59,7 +61,7 @@ ci-python: migrate-roundtrip test ratchet
 ci-web: web-check check-assets
 
 ci-local:
-	scripts/ci_local.sh
+	bash scripts/ci_local.sh
 
 lint:
 	uv run --package bso-api ruff check apps/api/src worker/src packages/domain/src

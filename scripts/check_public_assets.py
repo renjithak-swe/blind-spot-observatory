@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "apps" / "web"
-REF = re.compile(r"""["'(`](/[A-Za-z0-9_./-]+\.(?:woff2?|ttf|otf|jpe?g|png|svg|ico|webp|gif|avif))\b""")
+REF = re.compile(r"""["'(`](/(?!/)[A-Za-z0-9_./-]+\.(?:woff2?|ttf|otf|jpe?g|png|svg|ico|webp|gif|avif))\b""")
 # Not committed on purpose: unknown provenance (Q-14); its usages are a fake per-place preview,
 # removed in M03-S0 (H7). Any other missing asset fails.
 KNOWN_MISSING = {"/city-thumbnail.jpg": "H7/Q-14, fixed in M03-S0"}
@@ -33,6 +33,8 @@ def main() -> int:
             print(f"assets: WARNING known-missing {path} ({KNOWN_MISSING[path]}), used by {sorted(users)}")
         else:
             missing.append(f"  {path} used by {sorted(users)}")
+    for path in sorted(set(KNOWN_MISSING) - set(refs)):
+        print(f"assets: NOTE {path} is no longer referenced; remove it from KNOWN_MISSING")
     if missing:
         print("assets: FAIL, missing from apps/web/public:\n" + "\n".join(missing))
         return 1

@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}  # every main commit keeps its result
 
 jobs:
   python:
@@ -51,6 +51,7 @@ jobs:
       - name: Tests (API + worker)
         run: make test
       - name: Lint/type ratchet
+        if: ${{ !cancelled() }}  # report new lint/type debt even when tests fail
         run: make ratchet
 
   web:
@@ -69,4 +70,5 @@ jobs:
       - name: Install, typecheck, build
         run: make web-check
       - name: Referenced assets exist
+        if: ${{ !cancelled() }}
         run: make check-assets
