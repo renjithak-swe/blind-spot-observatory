@@ -9,6 +9,7 @@ import { discoveryApi, type DiscoverySearchResponse } from "../../discovery/api"
 import { Spinner } from "../../../shared/components/Spinner";
 import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../../../shared/api/places";
+import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
 
 // --- Types ---
 type NominatimResult = PlaceResult;
@@ -46,7 +47,7 @@ function relativeDate(iso: string): string {
 const MAP_STYLES = {
   satellite: {
     version: 8 as const,
-    sources: { esri: { type: "raster" as const, tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: "© Esri, Maxar, Earthstar Geographics" } },
+    sources: { esri: { type: "raster" as const, tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: ESRI_IMAGERY_ATTRIBUTION } },
     layers: [{ id: "base", type: "raster" as const, source: "esri" }],
   },
   terrain: {

@@ -45,7 +45,7 @@ def build_manifest(*, operation_name: str, operation_version: str, parameters: d
         "schema_version": MANIFEST_SCHEMA_VERSION,
         "operation": {"name": operation_name, "version": operation_version, "parameters": parameters},
         "inputs": [str(v) for v in input_version_ids],
-        "input_details": input_details or [],  # e.g. band hrefs with the sha256 actually read
+        "input_details": input_details or [],  # each input's href and object version (ETag) as read
         "aoi_version_id": str(aoi_version_id) if aoi_version_id else None,
         "software": software or {},
         "output": {"s3_uri": output_s3_uri, "sha256": output_checksum, "bytes": output_bytes,

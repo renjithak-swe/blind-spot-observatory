@@ -28,3 +28,9 @@ for (const [status, error, text] of [
     expect(sent).toHaveLength(1);  // no fallback provider
   });
 }
+
+test("satellite basemap is labelled as undated and not evidence", async ({ page }) => {
+  await mockApp(page, {});
+  await page.goto("/map");
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Mixed dates, not evidence");
+});

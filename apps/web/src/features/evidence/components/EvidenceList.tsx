@@ -1,11 +1,40 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import type { EvidenceSummary } from "../../investigations/api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { investigationsApi, type EvidenceSummary } from "../../investigations/api";
+import { processingApi } from "../../processing/api";
 import { evidenceApi } from "../api";
 import { EpistemicBadge } from "../../../shared/components/EpistemicBadge";
 import { SensorPassport } from "./SensorPassport";
 import { Spinner } from "../../../shared/components/Spinner";
 import { VersionLimitationsPanel } from "../../limitations/components/VersionLimitationsPanel";
+
+// M04-S4: the provider's own true-colour image of one evidence version, clipped to the
+// investigation's area by the worker and shown on the Map tab. A view of the source, not analysis.
+function SourcePreviewButton({ investigationId, versionId, label }: { investigationId: string; versionId: string; label: string }) {
+  const qc = useQueryClient();
+  const { data: inv } = useQuery({ queryKey: ["investigation", investigationId], queryFn: () => investigationsApi.get(investigationId) });
+  const preview = useMutation({
+    mutationFn: async () => {
+      const exp = await processingApi.createExperiment({
+        investigation_id: investigationId, name: `Source preview of ${label}`, operation_name: "source_preview",
+        operation_version: "1.0.0", parameters: {}, aoi_version_id: inv!.aoi!.id,
+        inputs: [{ evidence_version_id: versionId, input_role: "scene", input_order: 0 }],
+      });
+      return processingApi.queueJob(exp.experiment_id);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["processing-jobs", investigationId] }),
+  });
+  if (!inv?.aoi) return <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Set an area to preview</span>;
+  return (
+    <>
+      <button onClick={() => preview.mutate()} disabled={preview.isPending || preview.isSuccess}
+        style={{ background: "none", border: "none", color: "var(--accent)", cursor: "pointer", fontSize: 12, padding: "2px 6px" }}>
+        {preview.isSuccess ? "Preview queued (Map tab)" : preview.isPending ? "Queuing…" : "Source preview"}
+      </button>
+      {preview.isError && <span role="alert" style={{ fontSize: 12, color: "var(--color-error, #b91c1c)" }}>{String(preview.error)}</span>}
+    </>
+  );
+}
 
 function EvidenceItem({ item, investigationId }: { item: EvidenceSummary; investigationId?: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -56,6 +85,10 @@ function EvidenceItem({ item, investigationId }: { item: EvidenceSummary; invest
                     >
                       {passportVersionId === v.id ? "Hide passport" : "Sensor passport"}
                     </button>
+                    {investigationId && item.evidence_kind === "SOURCE_OBSERVATION" && (
+                      <SourcePreviewButton investigationId={investigationId} versionId={v.id}
+                        label={`evidence ${item.title} v${v.version_number}`} />
+                    )}
                   </div>
                   <VersionLimitationsPanel versionId={v.id} investigationId={investigationId} />
                 </div>

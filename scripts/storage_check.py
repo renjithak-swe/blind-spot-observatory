@@ -25,6 +25,7 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -132,6 +133,20 @@ def tiler_filesystem() -> None:
     check("tiler: write to / refused (read-only root)", r.returncode != 0, r.stderr.strip()[-120:])
     r = compose("exec", "-T", "tiler", "sh", "-c", "touch /tmp/probe && rm /tmp/probe && df -h /tmp | tail -1", check_rc=False)
     check("tiler: /tmp writable and bounded", r.returncode == 0 and "256" in r.stdout, r.stdout.strip())
+    # T22: no egress at runtime, so a redirect, private address or rebound name cannot be reached
+    for name, code in (
+        ("https to the internet", "import urllib.request as u; u.urlopen('https://example.com', timeout=5)"),
+        ("cloud metadata address", "import urllib.request as u; u.urlopen('http://169.254.169.254/', timeout=5)"),
+        ("GDAL /vsicurl/ to an allowed public COG host",
+         "import rasterio; rasterio.open('/vsicurl/https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com/"
+         "sentinel-2-c1-l2a/43/P/GQ/2026/11/S2C_T43PGQ_20261123T052047_L2A/B04.tif')"),
+    ):
+        r = compose("exec", "-T", "tiler", "python", "-c", code, check_rc=False)
+        check(f"tiler: no egress ({name})", r.returncode != 0, (r.stderr.strip().splitlines() or [""])[-1][:140])
+    cid = compose("ps", "-q", "tiler").stdout.strip()
+    mem = subprocess.run(["docker", "inspect", "-f", "{{.HostConfig.Memory}}", cid], capture_output=True, text=True)
+    check("tiler: cgroup memory limit set (OOM stays in the container)", mem.stdout.strip() == str(2 * 1024**3),
+          mem.stdout.strip())
 
 
 def tile_xy(lon: float, lat: float, z: int) -> tuple[int, int]:
@@ -183,14 +198,7 @@ def real_chain() -> dict[str, str]:
         return {}
     job_id = job.json()["job_id"]
     compose("up", "-d", "--build", "worker")
-    started, status, body = time.monotonic(), "", {}
-    while time.monotonic() - started < 1800:  # the worker child's own wall cap; downloads can be slow
-        body = c.get(f"/api/v1/processing-jobs/{job_id}", headers=owner).json()
-        status = body.get("status", "")
-        if status in ("SUCCEEDED", "FAILED", "CANCELLED"):
-            break
-        time.sleep(5)
-    took = time.monotonic() - started
+    status, body, took = wait_job(c, owner, job_id)
     check(f"real worker finished the NDVI job ({item['provider_item_id']})", status == "SUCCEEDED",
           f"{status} in {took:.0f}s {body.get('error_code') or ''} {(body.get('error_detail') or '')[:160]}")
     if status != "SUCCEEDED":
@@ -217,7 +225,78 @@ def real_chain() -> dict[str, str]:
     check("tile is private, no-store", t.headers.get("cache-control") == "private, no-store")
     check("guest tile -> 404", c.get(path).status_code == 404)
     check("other account tile -> 404", c.get(path, headers=other).status_code == 404)
+    panning_burst(c, owner, exp_id)
+    source_preview(c, owner, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
     return {"investigation_id": inv_id, "experiment_id": exp_id, "tile_path": path, "object_uri": uri}
+
+
+def wait_job(c: httpx.Client, owner: dict[str, str], job_id: str) -> tuple[str, dict[str, Any], float]:
+    started, status, body = time.monotonic(), "", {}
+    while time.monotonic() - started < 1800:  # the worker child's own wall cap
+        body = c.get(f"/api/v1/processing-jobs/{job_id}", headers=owner).json()
+        status = body.get("status", "")
+        if status in ("SUCCEEDED", "FAILED", "CANCELLED"):
+            break
+        time.sleep(5)
+    return status, body, time.monotonic() - started
+
+
+def source_preview(c: httpx.Client, owner: dict[str, str], inv_id: str, version_id: str, aoi_id: str) -> None:
+    """M04-S4: the provider's true-colour asset, clipped to the area by the real worker, served as
+    tiles through the same fence, manifest and read-only tiler key; guests get 404."""
+    exp = c.post("/api/v1/processing-experiments", headers=owner, json={
+        "investigation_id": inv_id, "name": "Source preview", "operation_name": "source_preview",
+        "operation_version": "1.0.0", "inputs": [{"evidence_version_id": version_id, "input_role": "scene"}],
+        "aoi_version_id": aoi_id})
+    check("source preview: create experiment", exp.status_code == 201, exp.text[:200])
+    exp_id = exp.json()["experiment_id"]
+    job = c.post(f"/api/v1/processing-experiments/{exp_id}/jobs", headers={**owner, "Idempotency-Key": f"preview-{exp_id}"})
+    status, body, took = wait_job(c, owner, job.json()["job_id"])
+    check("source preview: real worker clipped the visual asset", status == "SUCCEEDED",
+          f"{status} in {took:.0f}s {body.get('error_code') or ''} {(body.get('error_detail') or '')[:160]}")
+    if status != "SUCCEEDED":
+        return
+    m = c.get(f"/api/v1/processing-experiments/{exp_id}/manifest", headers=owner).json().get("manifest") or {}
+    read = (m.get("input_details") or [{}])[0]
+    check("source preview: manifest names the visual asset and its ETag", read.get("band") == "visual"
+          and bool(read.get("etag")) and m.get("operation", {}).get("name") == "source_preview",
+          f"{read.get('href', '')[-60:]} etag {read.get('etag')} read {read.get('bytes_read')} B")
+    x, y = tile_xy(77.6675, 12.935, 14)
+    path = f"/api/v1/processing-experiments/{exp_id}/tiles/14/{x}/{y}.png"
+    t = c.get(path, headers=owner)
+    check("source preview: owner tile is a PNG", t.status_code == 200 and t.content[:8] == b"\x89PNG\r\n\x1a\n",
+          f"{t.status_code} {len(t.content)} B")
+    check("source preview: guest tile -> 404", c.get(path).status_code == 404)
+
+
+def panning_burst(c: httpx.Client, owner: dict[str, str], exp_id: str) -> None:
+    """T22: a user panning and zooming fires many tiles at once. Through the API against the real
+    tiler, every answer must be a tile, an empty tile (204) or a 503 with Retry-After (shed load),
+    the tiler must stay within its cgroup limit and keep answering afterwards."""
+    from collections import Counter
+    from concurrent.futures import ThreadPoolExecutor
+
+    paths = []
+    for z in (12, 13, 14, 15):
+        x0, y0 = tile_xy(77.6675, 12.935, z)
+        paths += [f"/api/v1/processing-experiments/{exp_id}/tiles/{z}/{x0 + dx}/{y0 + dy}.png"
+                  for dx in range(-2, 3) for dy in range(-2, 3)]
+    t = time.monotonic()
+    with ThreadPoolExecutor(max_workers=48) as pool:
+        rs = list(pool.map(lambda p: c.get(p, headers=owner, timeout=60), paths * 2))
+    seconds = time.monotonic() - t
+    codes = Counter(r.status_code for r in rs)
+    bad = [r.status_code for r in rs if r.status_code not in (200, 204, 503)
+           or (r.status_code == 503 and r.headers.get("retry-after") != "1")]
+    check(f"panning burst: {len(rs)} concurrent tiles answered 200/204/503 only", not bad,
+          f"{dict(codes)} in {seconds:.1f}s; unexpected {bad[:5]}")
+    peak = compose("exec", "-T", "tiler", "sh", "-c", "cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo none",
+                   check_rc=False).stdout.strip()
+    check("panning burst: tiler peak memory under its 2 GiB limit", peak.isdigit() and int(peak) < 2 * 1024**3,
+          f"peak {int(peak) / 1e6:.0f} MB" if peak.isdigit() else peak)
+    x, y = tile_xy(77.6675, 12.935, 13)
+    after = c.get(f"/api/v1/processing-experiments/{exp_id}/tiles/13/{x}/{y}.png", headers=owner)
+    check("panning burst: tiler still answers afterwards", after.status_code == 200, str(after.status_code))
 
 
 def start_stack() -> None:

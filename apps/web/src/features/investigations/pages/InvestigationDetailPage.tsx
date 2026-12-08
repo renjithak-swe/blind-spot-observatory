@@ -383,7 +383,7 @@ export function InvestigationDetailPage() {
           <div>
             <div className="page-header">
               <h2 style={{ fontSize: 16 }}>Spatial view</h2>
-              <p>Spatial view of the study area. Toggle NDVI layers from completed processing jobs. Layers are served by TiTiler (rdylgn colormap, rescale −1→1) — requires the tiler Docker profile to be running.</p>
+              <p>Spatial view of the study area. Toggle layers from completed jobs: NDVI products, and source previews (the provider's own true-colour image of an evidence version, for looking, not measuring).</p>
             </div>
             <ComparisonMapView investigationId={inv.id} />
           </div>

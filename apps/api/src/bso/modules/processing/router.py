@@ -52,8 +52,10 @@ class ExperimentInput(BaseModel):
 
 # Operations the platform can run, with the parameter values each accepts (M02-S3 admission).
 # The worker implements sentinel2_ndvi 1.0.0; parameter semantics belong to M05.
+# source_preview 1.0.0 (M04-S4): the provider's true-colour asset clipped to the area; not analysis.
 _OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
     ("sentinel2_ndvi", "1.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
+    ("source_preview", "1.0.0"): {},
 }
 
 
@@ -485,7 +487,20 @@ async def get_manifest(experiment_id: UUID, db: DbDep, actor: OptionalActorDep) 
 # parameters. TiTiler sits on an internal network with no egress and no published port.
 
 _OBJECT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,500}\.tif")
-_RENDER = {"rescale": "-1,1", "colormap_name": "rdylgn"}  # NDVI range; M05 owns styling choices
+# Fixed render parameters per operation, never from the request. NDVI: its range and a colormap
+# (M05 owns styling). Source preview: the provider's 8-bit RGB as stored, no stretch of ours.
+_RENDER: dict[str, dict[str, str]] = {
+    "sentinel2_ndvi": {"rescale": "-1,1", "colormap_name": "rdylgn"},
+    "source_preview": {},
+}
+
+
+def _render_params(manifest: Any) -> dict[str, str]:
+    name = ((manifest or {}).get("operation") or {}).get("name")
+    if name not in _RENDER:
+        log.warning("no render rule for operation %r; tile refused", name)
+        raise HTTPException(status_code=502, detail="Raster unavailable")
+    return _RENDER[name]
 
 
 def _product_uri(manifest: Any) -> str:
@@ -519,7 +534,8 @@ async def get_tile(
     async with async_session_factory() as db:  # noqa: SIM117 (CLAUDE.md session pattern)
         async with db.begin():
             await policy.require_child(db, actor, "processing_experiment", experiment_id)
-            uri = _product_uri((await _latest_manifest(db, experiment_id)).manifest_content)
+            manifest = (await _latest_manifest(db, experiment_id)).manifest_content
+            uri, render = _product_uri(manifest), _render_params(manifest)
     if not settings.tiler_url:
         raise HTTPException(status_code=503, detail="Raster tiles are not configured")
     global _tiles_inflight
@@ -529,7 +545,7 @@ async def get_tile(
     _tiles_inflight += 1
     try:
         resp = await fetch_tile(f"{settings.tiler_url.rstrip('/')}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
-                                {"url": uri, **_RENDER})
+                                {"url": uri, **render})
     finally:
         _tiles_inflight -= 1
     # Restricted imagery must never sit in a shared cache: every tile is private and unstored.

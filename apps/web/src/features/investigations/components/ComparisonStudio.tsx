@@ -18,6 +18,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { investigationsApi, type EvidenceSummary } from "../api";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
 import { Spinner } from "../../../shared/components/Spinner";
+import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
 
 // ─── types ───────────────────────────────────────────────────────────────────
 interface SourceType { label: string; color: string; bg: string; }
@@ -38,7 +39,7 @@ function inferSourceType(kind: string, title: string): SourceType {
 
 const SATELLITE_STYLE: maplibregl.StyleSpecification = {
   version: 8,
-  sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: "© Esri, Maxar" } },
+  sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: ESRI_IMAGERY_ATTRIBUTION } },
   layers: [{ id: "base", type: "raster", source: "esri" }],
 };
 

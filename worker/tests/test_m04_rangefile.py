@@ -194,3 +194,63 @@ def test_an_oversized_partial_response_is_cut_off() -> None:
             "content-range": f"bytes 0-0/{len(DATA)}", "etag": '"v1"'})
     with pytest.raises(DownloadError, match="more than the requested range"):
         RangeReader(URL, [HOST], max_bytes=len(DATA), client=httpx.Client(transport=httpx.MockTransport(too_much)))
+
+
+def _rgb(count: int = 3, dtype: str = "uint8") -> bytes:
+    rng = np.random.default_rng(3)
+    arr = rng.integers(1, 255, size=(count, 512, 512)).astype(dtype)
+    with rasterio.MemoryFile() as mf:
+        with mf.open(driver="GTiff", width=512, height=512, count=count, dtype=dtype, crs="EPSG:32643", nodata=0,
+                     transform=from_origin(600000, 1430000, 10, 10), tiled=True, blockxsize=256, blockysize=256) as ds:
+            ds.write(arr)
+        return bytes(mf.read())
+
+
+def _serve_visual(monkeypatch: pytest.MonkeyPatch, data: bytes) -> dict[str, str]:
+    def handle(req: httpx.Request) -> httpx.Response:
+        start, end = (int(x) for x in req.headers["range"].removeprefix("bytes=").split("-"))
+        end = min(end, len(data) - 1)
+        return httpx.Response(206, content=data[start:end + 1], headers={
+            "content-range": f"bytes {start}-{end}/{len(data)}", "etag": '"tci"'})
+    monkeypatch.setattr("bso_worker.rangefile.pinned_sync_client",
+                        lambda timeout: httpx.Client(transport=httpx.MockTransport(handle)))
+    return {"visual": f"https://{HOST}/TCI.tif"}
+
+
+def _aoi_of(x0: float, y0: float, x1: float, y1: float) -> dict[str, Any]:
+    from rasterio.warp import transform_bounds
+    w, s, e, n = transform_bounds("EPSG:32643", "EPSG:4326", x0, y0, x1, y1)
+    return {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+
+
+def test_source_preview_copies_the_providers_rgb_window_unchanged(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    from bso_worker.ops import source_preview
+
+    data = _rgb()
+    spec = {"inputs": [{"version_id": "v", "processing_baseline": None, "assets": _serve_visual(monkeypatch, data)}],
+            "allowed_hosts": [HOST], "max_download_bytes": 1 << 22, "aoi": _aoi_of(601000, 1427000, 602000, 1428000)}
+    res = source_preview(spec, tmp_path)
+    assert res["kind"] == "source_preview" and res["input_details"][0]["etag"] == '"tci"'
+    with rasterio.open(tmp_path / res["path"]) as out, rasterio.MemoryFile(data) as mf, mf.open() as src:
+        from rasterio.windows import from_bounds
+        win = from_bounds(*out.bounds, transform=src.transform).round_offsets().round_lengths()
+        assert out.count == 3 and out.dtypes[0] == "uint8" and out.nodata == 0
+        assert np.array_equal(out.read(), src.read(window=win))  # no stretch, no recolouring
+
+
+def test_source_preview_needs_an_area_and_an_8_bit_rgb_asset(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    from bso_worker.errors import OperationError
+    from bso_worker.ops import source_preview
+
+    aoi = _aoi_of(601000, 1427000, 602000, 1428000)
+    base = {"allowed_hosts": [HOST], "max_download_bytes": 1 << 22}
+    with pytest.raises(OperationError) as err:
+        source_preview({**base, "aoi": None, "inputs": [{"version_id": "v", "assets": {"visual": "https://x/y"}}]}, tmp_path)
+    assert err.value.code == "AOI_REQUIRED"
+    assets = _serve_visual(monkeypatch, _rgb(count=1, dtype="uint16"))
+    with pytest.raises(OperationError) as err:
+        source_preview({**base, "aoi": aoi, "inputs": [{"version_id": "v", "assets": assets}]}, tmp_path)
+    assert err.value.code == "INPUT_NOT_RGB"
+    with pytest.raises(OperationError) as err:  # CDSE TCI is s3:// JPEG2000: not fetchable here
+        source_preview({**base, "aoi": aoi, "inputs": [{"version_id": "v", "assets": {"TCI_10m": "s3://eodata/x.jp2"}}]}, tmp_path)
+    assert err.value.code == "INPUT_NOT_FETCHABLE"

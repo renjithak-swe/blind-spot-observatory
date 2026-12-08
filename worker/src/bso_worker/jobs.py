@@ -55,7 +55,8 @@ DB_ERRORS: tuple[type[BaseException], ...] = (
 RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a renewal may also hang
 
 # Production registry: only operations that really run. Tests pass their own registry.
-OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi"}
+OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi",
+                                              ("source_preview", "1.0.0"): "bso_worker.ops:source_preview"}
 
 
 @dataclass(frozen=True)

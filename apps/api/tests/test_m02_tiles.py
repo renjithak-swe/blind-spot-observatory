@@ -38,7 +38,7 @@ def tiler(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, str]]]:
     return calls
 
 
-async def _published(api: Any, uri: str = "s3://bso-products/ndvi/run-1.tif") -> str:
+async def _published(api: Any, uri: str = "s3://bso-products/ndvi/run-1.tif", op: str | None = "sentinel2_ndvi") -> str:
     """An experiment whose job succeeded and published a manifest with output `uri`."""
     inv, ver = await _investigation_with_version(api, SMALL_FOOTPRINT)
     exp = (await api.post("/api/v1/processing-experiments", _experiment(inv, ver))).json()["experiment_id"]
@@ -57,7 +57,7 @@ async def _published(api: Any, uri: str = "s3://bso-products/ndvi/run-1.tif") ->
                                     technical_validation, scientific_validation)
                                 VALUES (:j, :a, :u, CAST(:c AS jsonb), 'x', '1', '{}', '{}')"""),
                         {"j": job, "a": att, "u": f"s3://bso-products/manifests/{uuid4()}.json",
-                         "c": json.dumps({"output": {"s3_uri": uri}})})
+                         "c": json.dumps({"output": {"s3_uri": uri}, **({"operation": {"name": op}} if op else {})})})
     return str(exp)
 
 
@@ -156,3 +156,21 @@ async def test_cancel_job() -> None:
                             {"j": jobs[1]})
         r = await a.post(f"/api/v1/processing-jobs/{jobs[1]}/cancel", {})
         assert r.json()["status"] == "CANCEL_REQUESTED"
+
+
+async def test_render_parameters_follow_the_operation_never_the_request(tiler: list) -> None:
+    """M04-S4: NDVI gets its fixed range and colormap; a source preview is drawn as the provider's
+    8-bit RGB with nothing of ours; an operation without a render rule is never drawn."""
+    async with client() as c:
+        a = await _login(c, f"tile-{uuid4().hex[:6]}")
+        for op, expected in (("sentinel2_ndvi", {"rescale": "-1,1", "colormap_name": "rdylgn"}), ("source_preview", {})):
+            exp = await _published(a, op=op)
+            tiler.clear()
+            r = await a.c.get(f"/api/v1/processing-experiments/{exp}/tiles/1/0/0.png?rescale=0,1&colormap_name=x", headers=a.h)
+            assert r.status_code == 200
+            assert tiler[0][1] == {"url": "s3://bso-products/ndvi/run-1.tif", **expected}
+        for op in ("unknown_op", None):
+            exp = await _published(a, op=op)
+            tiler.clear()
+            assert (await a.c.get(f"/api/v1/processing-experiments/{exp}/tiles/1/0/0.png", headers=a.h)).status_code == 502
+            assert tiler == []

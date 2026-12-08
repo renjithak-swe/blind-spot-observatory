@@ -136,7 +136,7 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
         }}
       >
         <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--text-secondary)", marginBottom: 8 }}>
-          NDVI layers (SUCCEEDED jobs)
+          Map layers (succeeded jobs)
         </div>
 
         {isLoading && <Spinner label="Loading jobs…" />}
@@ -151,7 +151,9 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
           <LayerRow
             key={job.job_id}
             experimentId={job.experiment_id}
-            label={`${job.experiment_name} (${new Date(job.finished_at!).toLocaleDateString()})`}
+            label={job.operation_name === "source_preview"
+              ? `${job.experiment_name}: provider true colour, not analysis (${new Date(job.finished_at!).toLocaleDateString()})`
+              : `NDVI · ${job.experiment_name} (${new Date(job.finished_at!).toLocaleDateString()})`}
             enabled={!!enabled[job.job_id]}
             onToggle={() => toggleLayer(job.job_id)}
             opacity={opacity[job.job_id] ?? 0.8}
@@ -162,7 +164,7 @@ export function ComparisonMapView({ investigationId }: { investigationId: string
 
         {activeLayers.length > 0 && (
           <p style={{ margin: "10px 0 0", fontSize: 11, color: "var(--text-muted)" }}>
-            Layers require TiTiler (<code>docker compose --profile tiler up</code>) with the COG accessible to the container. Colormap: rdylgn, rescale −1→1.
+            NDVI layers: colormap rdylgn over −1 to 1. Source previews: the provider's own true-colour image of that evidence version, clipped to the area; no stretch or colour of ours, and no measurement.
           </p>
         )}
       </div>

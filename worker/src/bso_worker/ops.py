@@ -86,55 +86,110 @@ def ndvi_window(nir_path: Path | str, red_path: Path | str, aoi_geojson: dict[st
         return {"crs": str(nir.crs), "shape": [int(ndvi.shape[0]), int(ndvi.shape[1])]}
 
 
-def sentinel2_ndvi(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any) -> tuple[Any, list[dict[str, Any]]]:
+    """Run `work(openers)` with one guarded range reader per href (M04-S3) and return its result
+    plus what was actually read (invariant 5). Reader failures, which GDAL wraps, are reported
+    under their own codes."""
     from bso_worker.assets import DownloadError, DownloadRetryableError
     from bso_worker.rangefile import RangeReader, opener_for
 
+    def failed(exc: DownloadError | DownloadRetryableError) -> OperationError:
+        if isinstance(exc, DownloadRetryableError):
+            return OperationError("INPUT_DOWNLOAD_RETRYABLE", str(exc), retryable=True)
+        return OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False)
+
+    readers: list[RangeReader] = []
+    try:
+        try:
+            for href in hrefs:
+                readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"]))
+        except (DownloadError, DownloadRetryableError) as exc:
+            raise failed(exc) from exc
+        try:
+            result = work([opener_for(r, h) for r, h in zip(readers, hrefs, strict=True)])
+        except Exception as exc:
+            cause = next((r.failure for r in readers if r.failure is not None), None)
+            if cause is not None:
+                raise failed(cause) from exc
+            raise
+        return result, [{"href": h, **r.identity()} for r, h in zip(readers, hrefs, strict=True)]
+    finally:
+        for r in readers:
+            r.dispose()
+
+
+def _one_scene(spec: dict[str, Any], op: str) -> dict[str, Any]:
     if len(spec["inputs"]) != 1:
-        raise OperationError("INPUT_COUNT_UNSUPPORTED",
-                             f"sentinel2_ndvi 1.0.0 takes one scene; got {len(spec['inputs'])}", retryable=False)
-    scene = spec["inputs"][0]
+        raise OperationError("INPUT_COUNT_UNSUPPORTED", f"{op} takes one scene; got {len(spec['inputs'])}",
+                             retryable=False)
+    scene: dict[str, Any] = spec["inputs"][0]
+    return scene
+
+
+def _software() -> dict[str, str]:
+    import rasterio
+    return {"gdal": rasterio.__gdal_version__, "rasterio": rasterio.__version__}
+
+
+def sentinel2_ndvi(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    scene = _one_scene(spec, "sentinel2_ndvi 1.0.0")
     baseline = scene.get("processing_baseline")
     if baseline is None:
         raise OperationError("METADATA_MISSING", "processing baseline not in the catalogue snapshot",
                              retryable=False)
     nir_href = _band_href(scene["assets"], _NIR_KEYS, "NIR")
     red_href = _band_href(scene["assets"], _RED_KEYS, "red")
-
-    def _failed(exc: DownloadError | DownloadRetryableError) -> OperationError:
-        if isinstance(exc, DownloadRetryableError):
-            return OperationError("INPUT_DOWNLOAD_RETRYABLE", str(exc), retryable=True)
-        return OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False)
-
-    # AOI window reads over HTTP ranges through the pinned client (M04-S3, D-M04-3): same SSRF
-    # guard and byte budget as a whole download, a fraction of the transfer.
     out = workdir / "output.tif"
     baseline_ge_4 = float(baseline) >= 4.0
-    readers: list[RangeReader] = []
-    try:
-        try:
-            for href in (nir_href, red_href):
-                readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"]))
-        except (DownloadError, DownloadRetryableError) as exc:
-            raise _failed(exc) from exc
-        nir_r, red_r = readers
-        try:
-            info = ndvi_window(nir_href, red_href, spec.get("aoi"), baseline_ge_4, out,
-                               openers=(opener_for(nir_r, nir_href), opener_for(red_r, red_href)))
-        except Exception as exc:
-            cause = nir_r.failure or red_r.failure  # GDAL wraps what the reader raised
-            if cause is not None:
-                raise _failed(cause) from exc
-            raise
-        read = [{"band": band, "href": href, **r.identity()}  # what was actually read (invariant 5)
-                for band, href, r in (("nir", nir_href, nir_r), ("red", red_href, red_r))]
-    finally:
-        for r in readers:
-            r.dispose()
-    import rasterio
-
-    for item in read:
-        item.update({"version_id": scene["version_id"], "processing_baseline": str(baseline),
+    info, read = _read_guarded(spec, [nir_href, red_href], lambda op: ndvi_window(
+        nir_href, red_href, spec.get("aoi"), baseline_ge_4, out, openers=(op[0], op[1])))
+    for item, band in zip(read, ("nir", "red"), strict=True):
+        item.update({"band": band, "version_id": scene["version_id"], "processing_baseline": str(baseline),
                      "reflectance_offset": "-1000" if baseline_ge_4 else "0"})
-    return {"path": out.name, **info, "input_details": read,
-            "software": {"gdal": rasterio.__gdal_version__, "rasterio": rasterio.__version__}}
+    return {"path": out.name, **info, "input_details": read, "software": _software()}
+
+
+_VISUAL_KEYS = ("visual", "TCI", "TCI_10m")
+
+
+def source_preview(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """source_preview 1.0.0: the provider's own true-colour rendering (the `visual` / TCI asset),
+    clipped to the AOI window and copied unchanged: no stretch, no colour choice of ours. It shows
+    what the source looked like; it is not an analysis product and carries no measurement."""
+    import rasterio
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import from_bounds
+
+    scene = _one_scene(spec, "source_preview 1.0.0")
+    aoi = spec.get("aoi")
+    if aoi is None:
+        raise OperationError("AOI_REQUIRED", "a source preview is clipped to the area; none was given",
+                             retryable=False)
+    href = _band_href(scene["assets"], _VISUAL_KEYS, "true-colour (visual)")
+    out = workdir / "output.tif"
+
+    def clip(openers: list[Any]) -> dict[str, Any]:
+        try:
+            src_ds = rasterio.open(href, driver="GTiff", opener=openers[0])
+        except rasterio.errors.RasterioIOError as exc:
+            raise OperationError("INPUT_NOT_GEOTIFF", "the visual asset is not a GeoTIFF", retryable=False) from exc
+        with src_ds as src:
+            if src.count != 3 or src.dtypes[0] != "uint8":
+                raise OperationError("INPUT_NOT_RGB", f"visual asset is {src.count} x {src.dtypes[0]}, "
+                                     "not 3-band 8-bit", retryable=False)
+            bounds = transform_bounds("EPSG:4326", src.crs, *_lonlat_bounds(aoi))
+            window = from_bounds(*bounds, transform=src.transform).round_offsets().round_lengths()
+            window = window.intersection(rasterio.windows.Window(0, 0, src.width, src.height))
+            rgb = src.read(window=window)
+            profile = {"driver": "GTiff", "dtype": "uint8", "count": 3, "nodata": src.nodata,
+                       "width": rgb.shape[2], "height": rgb.shape[1], "crs": src.crs,
+                       "transform": src.window_transform(window), "tiled": True, "blockxsize": 256,
+                       "blockysize": 256, "compress": "deflate", "photometric": "RGB"}
+            with rasterio.open(out, "w", **profile) as dst:
+                dst.write(rgb)
+            return {"crs": str(src.crs), "shape": [int(rgb.shape[1]), int(rgb.shape[2])]}
+
+    info, read = _read_guarded(spec, [href], clip)
+    read[0].update({"band": "visual", "version_id": scene["version_id"]})
+    return {"path": out.name, **info, "input_details": read, "software": _software(),
+            "kind": "source_preview"}

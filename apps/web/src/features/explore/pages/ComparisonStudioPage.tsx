@@ -16,6 +16,7 @@ import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { investigationsApi } from "../../investigations/api";
 import { useSession } from "../../../shared/api/useSession";
 import { Spinner } from "../../../shared/components/Spinner";
+import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
 
 // ─── types / helpers ──────────────────────────────────────────────────────────
 interface SourceType { label: string; color: string; bg: string; }
@@ -219,7 +220,7 @@ function ExploreMap({ bbox, label }: { bbox: Bbox; label: string }) {
       container: containerRef.current,
       style: {
         version: 8,
-        sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: "© Esri, Maxar" } },
+        sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: ESRI_IMAGERY_ATTRIBUTION } },
         layers: [{ id: "base", type: "raster", source: "esri" }],
       },
       center: [(bbox.w + bbox.e) / 2, (bbox.s + bbox.n) / 2],
