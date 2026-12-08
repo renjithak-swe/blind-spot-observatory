@@ -52,6 +52,15 @@ def main() -> int:
                 errors.append(f"{name}: root filesystem is writable")
             if "ALL" not in (svc.get("cap_drop") or []):
                 errors.append(f"{name}: capabilities not dropped")
+    # M02-S4: the tiler sits only on internal networks (no egress) and the API can reach it.
+    tiler_nets = set((cfg["services"]["tiler"].get("networks") or {}).keys())
+    nets = cfg.get("networks") or {}
+    if not tiler_nets or any(not (nets.get(n) or {}).get("internal") for n in tiler_nets):
+        errors.append(f"tiler: networks {sorted(tiler_nets)} are not all internal (egress)")
+    if not tiler_nets & set((cfg["services"]["api"].get("networks") or {}).keys()):
+        errors.append("tiler: the api shares no network with it")
+    if not str((cfg["services"]["api"].get("environment") or {}).get("TILER_URL", "")).startswith("http://tiler"):
+        errors.append("api: TILER_URL does not name the internal tiler")
     if (cfg["services"]["api"].get("environment") or {}).get("DEV_AUTH_ENABLED") != "false":
         errors.append("api: DEV_AUTH_ENABLED is not false")
     for e in errors:

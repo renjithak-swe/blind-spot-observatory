@@ -1,0 +1,124 @@
+"""M02-S4 controlled raster delivery: tiles only through the API, for visible experiments, from
+the products bucket, with fixed render parameters and no shared caching."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pytest
+from bso.config import settings
+from bso.modules.processing import router as processing
+from sqlalchemy import text
+
+from tests.auth_helpers import db
+from tests.test_m01_access import _login
+from tests.test_m02_admission import (
+    SMALL_FOOTPRINT,
+    _experiment,
+    _investigation_with_version,
+    client,
+)
+
+PNG = b"\x89PNG\r\n\x1a\nfake"
+
+
+@pytest.fixture
+def tiler(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, str]]]:
+    calls: list[tuple[str, dict[str, str]]] = []
+
+    async def fake(url: str, params: dict[str, str]) -> httpx.Response:
+        calls.append((url, params))
+        return httpx.Response(200, content=PNG, headers={"content-type": "image/png"})
+
+    monkeypatch.setattr(processing, "fetch_tile", fake)
+    monkeypatch.setattr(settings, "tiler_url", "http://tiler:80")
+    return calls
+
+
+async def _published(api: Any, uri: str = "s3://bso-products/ndvi/run-1.tif") -> str:
+    """An experiment whose job succeeded and published a manifest with output `uri`."""
+    inv, ver = await _investigation_with_version(api, SMALL_FOOTPRINT)
+    exp = (await api.post("/api/v1/processing-experiments", _experiment(inv, ver))).json()["experiment_id"]
+    r = await api.c.post(f"/api/v1/processing-experiments/{exp}/jobs", headers={**api.h, "Idempotency-Key": "t1"})
+    assert r.status_code == 202, r.text
+    async with db() as s:
+        job = (await s.execute(text("UPDATE bso.processing_job SET status = 'SUCCEEDED' "
+                                    "WHERE experiment_id = CAST(:e AS uuid) RETURNING id"), {"e": exp})).scalar_one()
+        att = (await s.execute(text("""INSERT INTO bso.processing_attempt
+                                           (processing_job_id, attempt_number, state, worker_id, lease_generation,
+                                            lease_expires_at, heartbeat_at, started_at, finished_at)
+                                       VALUES (:j, 1, 'SUCCEEDED', 'test', 1, now(), now(), now(), now())
+                                       RETURNING id"""), {"j": job})).scalar_one()
+        await s.execute(text("""INSERT INTO bso.processing_manifest (processing_job_id, processing_attempt_id,
+                                    manifest_uri, manifest_content, manifest_checksum, schema_version,
+                                    technical_validation, scientific_validation)
+                                VALUES (:j, :a, :u, CAST(:c AS jsonb), 'x', '1', '{}', '{}')"""),
+                        {"j": job, "a": att, "u": f"s3://bso-products/manifests/{uuid4()}.json",
+                         "c": json.dumps({"output": {"s3_uri": uri}})})
+    return str(exp)
+
+
+async def test_owner_gets_a_private_tile_rendered_from_the_stored_object(tiler: list) -> None:
+    async with client() as c:
+        a = await _login(c, f"tile-{uuid4().hex[:6]}")
+        exp = await _published(a)
+        r = await a.c.get(f"/api/v1/processing-experiments/{exp}/tiles/3/5/2.png", headers=a.h)
+        assert r.status_code == 200 and r.content == PNG
+        assert r.headers["content-type"] == "image/png"
+        assert r.headers["cache-control"] == "private, no-store"
+        assert tiler == [("http://tiler:80/cog/tiles/WebMercatorQuad/3/5/2.png",
+                          {"url": "s3://bso-products/ndvi/run-1.tif", "rescale": "-1,1", "colormap_name": "rdylgn"})]
+
+
+async def test_hidden_experiment_tiles_look_missing(tiler: list) -> None:
+    async with client() as c:
+        a = await _login(c, f"tile-{uuid4().hex[:6]}")
+        outsider = await _login(c, f"out-{uuid4().hex[:6]}")
+        exp = await _published(a)
+        url = f"/api/v1/processing-experiments/{exp}/tiles/0/0/0.png"
+        for who in (outsider.h, {}):  # another user, and no token at all
+            r = await c.get(url, headers=who)
+            assert (r.status_code, r.json()["detail"]) == (404, "Not Found")
+        assert tiler == []
+
+
+@pytest.mark.parametrize("uri", [
+    "s3://other-bucket/x.tif",
+    "https://evil.example/x.tif",
+    "/vsicurl/https://evil.example/x.tif",
+    "s3://bso-products/../secrets/x.tif",
+    "s3://bso-products/x.tif?y=1",
+    "s3://bso-products/x.vrt",
+])
+async def test_only_products_bucket_objects_are_rendered(tiler: list, uri: str) -> None:
+    async with client() as c:
+        a = await _login(c, f"tile-{uuid4().hex[:6]}")
+        exp = await _published(a, uri)
+        r = await a.c.get(f"/api/v1/processing-experiments/{exp}/tiles/0/0/0.png", headers=a.h)
+        assert r.status_code == 502
+        assert tiler == []
+
+
+async def test_tile_coordinates_and_tiler_answers(tiler: list, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with client() as c:
+        a = await _login(c, f"tile-{uuid4().hex[:6]}")
+        exp = await _published(a)
+        base = f"/api/v1/processing-experiments/{exp}/tiles"
+        for zxy in ("2/4/0", "2/0/4", "23/0/0", "-1/0/0"):
+            assert (await a.c.get(f"{base}/{zxy}.png", headers=a.h)).status_code == 422, zxy
+        assert tiler == []
+
+        async def answer(status: int, ctype: str) -> Any:
+            async def fake(url: str, params: dict[str, str]) -> httpx.Response:
+                return httpx.Response(status, content=b"x", headers={"content-type": ctype})
+            return fake
+        monkeypatch.setattr(processing, "fetch_tile", await answer(404, "application/json"))
+        r = await a.c.get(f"{base}/1/0/0.png", headers=a.h)
+        assert r.status_code == 204 and r.headers["cache-control"] == "private, no-store"
+        monkeypatch.setattr(processing, "fetch_tile", await answer(200, "text/html"))  # never relayed
+        assert (await a.c.get(f"{base}/1/0/0.png", headers=a.h)).status_code == 502
+        monkeypatch.setattr(settings, "tiler_url", "")
+        assert (await a.c.get(f"{base}/1/0/0.png", headers=a.h)).status_code == 503

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
+import { getToken } from "../api/auth";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 export interface RasterLayer {
@@ -202,6 +203,13 @@ export function InvestigationMap({
       center,
       zoom,
       interactive,
+      // Our own tile endpoint needs the caller's token (private investigations); no other host gets it.
+      transformRequest: (url) => {
+        const token = getToken();
+        return token && url.startsWith(`${window.location.origin}/api/`)
+          ? { url, headers: { Authorization: `Bearer ${token}` } }
+          : { url };
+      },
     });
     mapRef.current = map;
 

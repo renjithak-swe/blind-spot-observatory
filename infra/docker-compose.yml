@@ -62,6 +62,8 @@ services:
       BSO_ENV: development
       DEV_AUTH_ENABLED: "true"
       DEV_STEWARDS: steward
+      TILER_URL: http://tiler:80  # internal network only (M02-S4)
+    networks: [default, tiles]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -103,6 +105,7 @@ services:
       MINIO_ROOT_PASSWORD: bso_dev_secret
     volumes:
       - minio_data:/data
+    networks: [default, tiles]
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
@@ -112,10 +115,13 @@ services:
       - storage
 
   tiler:
-    # Digest of :latest on 2026-12-08 (the image has no version label). M02-S4 makes the tiler internal-only.
+    # Digest of :latest on 2026-12-08 (titiler 2.5.1; the image has no version label).
+    # Internal-only (M02-S4): no published port, and only the `tiles` network, which has no route
+    # out. The browser reaches rasters through the API tile endpoint; GDAL cannot fetch the internet.
     image: ghcr.io/developmentseed/titiler:latest@sha256:f3aa515c7cc1b0d17103882f15e77eca931b56bdebd719de0e0801dd5bfc6ae2
-    ports:
-      - "127.0.0.1:8080:80"
+    <<: *hardening
+    mem_limit: 2g
+    networks: [tiles]
     environment:
       AWS_ACCESS_KEY_ID: bso_dev
       AWS_SECRET_ACCESS_KEY: bso_dev_secret
@@ -125,6 +131,10 @@ services:
       VSI_CACHE: "TRUE"
     profiles:
       - tiler
+
+networks:
+  tiles:
+    internal: true
 
 volumes:
   postgres_data:

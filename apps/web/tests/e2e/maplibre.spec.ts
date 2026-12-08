@@ -2,7 +2,9 @@
 // sources/layers, shows attribution, navigates and handles its interactions with no runtime errors.
 // Synthetic fixtures only; external tile requests are recorded and blocked (see fixtures.ts).
 import { expect, test, type Page } from "@playwright/test";
-import { INV_ID, investigation, ivoryPixelCount, mockApp } from "./fixtures";
+import { INV_ID, investigation, ivoryPixelCount, mockApp, PNG_1PX } from "./fixtures";
+
+const TOKEN_KEY_E2E = "bso_token"; // shared/api/auth.ts TOKEN_KEY
 
 /** Collects page errors and console errors, ignoring the blocked-network noise we cause on purpose. */
 function watchErrors(page: Page): string[] {
@@ -101,8 +103,16 @@ test("investigation map: AOI boundary, raster tile layer from a processing manif
       produced_at: "2026-12-01T00:00:00Z",
     },
   });
-  const tileRequests: string[] = [];
-  page.on("request", (r) => { if (r.url().includes("/tiles/")) tileRequests.push(r.url()); });
+  // M02-S4: tiles come only from our API, by experiment id, with the caller's token. Registered
+  // after mockApp, so this route answers tile requests first.
+  const tileRequests: { url: string; auth: string | undefined }[] = [];
+  await page.route("**/api/v1/processing-experiments/*/tiles/**", (route) => {
+    tileRequests.push({ url: route.request().url(), auth: route.request().headers()["authorization"] });
+    return route.fulfill({ contentType: "image/png", body: PNG_1PX, headers: { "Cache-Control": "private, no-store" } });
+  });
+  const allRequests: string[] = [];
+  page.on("request", (r) => allRequests.push(r.url()));
+  await page.addInitScript((key) => localStorage.setItem(key, "e2e-token"), TOKEN_KEY_E2E);
   await page.goto(`/investigations/${INV_ID}`);
   await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
@@ -112,5 +122,11 @@ test("investigation map: AOI boundary, raster tile layer from a processing manif
   await expect.poll(() => tileRequests.length, { timeout: 15_000 }).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Zoom in" }).click();
   await page.getByRole("button", { name: "Zoom out" }).click();
+  const origin = new URL(page.url()).origin;
+  for (const t of tileRequests) {
+    expect(t.url.startsWith(`${origin}/api/v1/processing-experiments/${expId}/tiles/`)).toBe(true);
+    expect(t.auth).toBe("Bearer e2e-token");
+  }
+  expect(allRequests.filter((u) => /:8080|s3%3A|s3:\/\/|\/cog\//.test(u))).toEqual([]); // never the tiler or a raw object
   expect(errors).toEqual([]);
 });

@@ -43,7 +43,11 @@ class Settings(BaseSettings):
     # shortcut: until the M02-S5 worker moves jobs on, only jobs queued within this window count
     # towards quotas, so never-run jobs cannot lock an account (or everyone) out for good.
     job_quota_window_hours: int = 24
-    provider_deadline_seconds: float = 45.0  # whole provider call, all requests and retries
+    provider_deadline_seconds: float = 45.0
+    # M02-S4 raster delivery: TiTiler is reachable only from the API, on an internal network.
+    tiler_url: str = ""  # e.g. http://tiler:80; empty = tiles answer 503
+    products_bucket: str = "bso-products"  # tiles are served only from this bucket
+    tiles_per_minute: int = 1200  # whole provider call, all requests and retries
     max_job_pixels: float = 300_000_000.0  # budget at a nominal 10 m grid; not an effective resolution
 
     @property

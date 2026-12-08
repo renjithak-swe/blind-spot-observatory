@@ -65,7 +65,8 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
 
   tiler:
-    <<: *contained
+    # Base hardening (cap_drop ALL, no-new-privileges, pids) already applies; the tiles network
+    # is internal (no egress) and the tiler publishes no port.
     mem_limit: 2g
     ports: !reset []
     environment:

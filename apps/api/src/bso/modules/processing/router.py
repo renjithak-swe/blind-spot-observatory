@@ -14,10 +14,12 @@ Pass Python datetime for timestamptz, Python list for text[].
 from __future__ import annotations
 
 import logging
+import re
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException
+import httpx
+from fastapi import APIRouter, Header, HTTPException, Path, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 
@@ -404,9 +406,7 @@ async def list_investigation_jobs(investigation_id: UUID, db: DbDep, actor: Opti
 # GET /api/v1/processing-experiments/{experiment_id}/manifest
 # ---------------------------------------------------------------------------
 
-@router.get("/api/v1/processing-experiments/{experiment_id}/manifest")
-async def get_manifest(experiment_id: UUID, db: DbDep, actor: OptionalActorDep) -> dict[str, Any]:
-    await policy.require_child(db, actor, "processing_experiment", experiment_id)
+async def _latest_manifest(db: Any, experiment_id: UUID) -> Any:
     row = await db.execute(
         text("""
             SELECT pm.id, pm.manifest_content, pm.manifest_checksum,
@@ -426,6 +426,13 @@ async def get_manifest(experiment_id: UUID, db: DbDep, actor: OptionalActorDep) 
             status_code=404,
             detail="No successful manifest for this experiment yet",
         )
+    return r
+
+
+@router.get("/api/v1/processing-experiments/{experiment_id}/manifest")
+async def get_manifest(experiment_id: UUID, db: DbDep, actor: OptionalActorDep) -> dict[str, Any]:
+    await policy.require_child(db, actor, "processing_experiment", experiment_id)
+    r = await _latest_manifest(db, experiment_id)
     return {
         "manifest_id": str(r.id),
         "schema_version": r.schema_version,
@@ -433,3 +440,67 @@ async def get_manifest(experiment_id: UUID, db: DbDep, actor: OptionalActorDep) 
         "published_at": r.published_at,
         "manifest": r.manifest_content,
     }
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/processing-experiments/{experiment_id}/tiles/{z}/{x}/{y}.png  (M02-S4)
+# ---------------------------------------------------------------------------
+# The browser never names a raster: the experiment id is the opaque handle, the object comes
+# from the stored manifest, and only objects in our products bucket are rendered, with fixed
+# parameters. TiTiler sits on an internal network with no egress and no published port.
+
+_OBJECT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,500}\.tif")
+_RENDER = {"rescale": "-1,1", "colormap_name": "rdylgn"}  # NDVI range; M05 owns styling choices
+
+
+def _product_uri(manifest: Any) -> str:
+    """The stored output URI if it names an object in the products bucket, else a 502."""
+    uri = ((manifest or {}).get("output") or {}).get("s3_uri")
+    prefix = f"s3://{settings.products_bucket}/"
+    key = uri[len(prefix):] if isinstance(uri, str) and uri.startswith(prefix) else ""
+    if not _OBJECT_KEY.fullmatch(key) or ".." in key.split("/"):
+        log.warning("manifest output is not a products-bucket object; tile refused")
+        raise HTTPException(status_code=502, detail="Raster unavailable")
+    return f"{prefix}{key}"
+
+
+@router.get(
+    "/api/v1/processing-experiments/{experiment_id}/tiles/{z}/{x}/{y}.png",
+    dependencies=[admission.rate_limit("tiles", lambda: admission.Limit(
+        settings.tiles_per_minute, settings.tiles_per_minute // 4))],
+    response_class=Response,
+)
+async def get_tile(
+    experiment_id: UUID,
+    z: Annotated[int, Path(ge=0, le=22)],
+    x: Annotated[int, Path(ge=0)],
+    y: Annotated[int, Path(ge=0)],
+    db: DbDep,
+    actor: OptionalActorDep,
+) -> Response:
+    if x >= 2**z or y >= 2**z:
+        raise HTTPException(status_code=422, detail="tile outside the zoom level")
+    await policy.require_child(db, actor, "processing_experiment", experiment_id)
+    uri = _product_uri((await _latest_manifest(db, experiment_id)).manifest_content)
+    if not settings.tiler_url:
+        raise HTTPException(status_code=503, detail="Raster tiles are not configured")
+    resp = await fetch_tile(f"{settings.tiler_url.rstrip('/')}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png",
+                            {"url": uri, **_RENDER})
+    # Restricted imagery must never sit in a shared cache: every tile is private and unstored.
+    headers = {"Cache-Control": "private, no-store", "Vary": "Authorization"}
+    if resp.status_code == 404:  # outside the raster's bounds
+        return Response(status_code=204, headers=headers)
+    if resp.status_code != 200 or resp.headers.get("content-type") != "image/png":
+        log.warning("tiler answered %s for an experiment tile", resp.status_code)
+        raise HTTPException(status_code=502, detail="Raster unavailable")
+    return Response(content=resp.content, media_type="image/png", headers=headers)
+
+
+async def fetch_tile(url: str, params: dict[str, str]) -> httpx.Response:
+    """One request to the internal tiler (no redirects, no proxy environment)."""
+    try:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
+            return await client.get(url, params=params)
+    except httpx.HTTPError as exc:
+        log.warning("tiler unreachable: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Raster unavailable") from exc

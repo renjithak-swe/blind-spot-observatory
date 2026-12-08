@@ -6,26 +6,10 @@ import { annotationsApi } from "../../annotations/api";
 import { InvestigationMap, type RasterLayer, type AnnotationFeature } from "../../../shared/map/InvestigationMap";
 import { Spinner } from "../../../shared/components/Spinner";
 
-// shortcut: hardcoded dev default; use VITE_TITILER_URL env var in production
-const TITILER_BASE = "http://localhost:8080";
-
-function cogTileUrl(cogUri: string): string {
-  return `${TITILER_BASE}/cog/tiles/{z}/{x}/{y}?url=${encodeURIComponent(cogUri)}&rescale=-1,1&colormap_name=rdylgn`;
-}
-
-interface ManifestOutput {
-  s3_uri: string;
-  sha256: string;
-  crs: string;
-  shape: [number, number];
-}
-
-interface ManifestContent {
-  schema_version: string;
-  operation: { name: string; version: string };
-  inputs: string[];
-  output: ManifestOutput;
-  produced_at: string;
+// Tiles come only from the API (M02-S4): it checks access, picks the stored object and renders it
+// with fixed parameters. The browser never names a raster and never reaches the tiler.
+function experimentTileUrl(experimentId: string): string {
+  return `${window.location.origin}/api/v1/processing-experiments/${encodeURIComponent(experimentId)}/tiles/{z}/{x}/{y}.png`;
 }
 
 function LayerRow({
@@ -56,8 +40,7 @@ function LayerRow({
   // Opacity is applied by the parent, so it is not a dependency here.
   useEffect(() => {
     if (enabled && manifest) {
-      const content = manifest as unknown as ManifestContent;
-      onLayer({ id: experimentId, tileUrl: cogTileUrl(content.output.s3_uri), opacity, label });
+      onLayer({ id: experimentId, tileUrl: experimentTileUrl(experimentId), opacity, label });
     } else if (!enabled) {
       onLayer(null);
     }

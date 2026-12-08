@@ -31,7 +31,7 @@ Module completion contract: `docs/implementation/BSO_Module_Definition_of_Done.m
 **PostGIS** — `ST_AsGeoJSON(geometry)` → nullable `str` in response model; `ST_GeomFromGeoJSON()` for inserts.  
 **DB session** — `async with async_session_factory() as s: async with s.begin(): yield s` — no variation.  
 **Frontend fetch** — `apiFetch<T>(path)` from `shared/api/client.ts`; throws `ApiError` with `.status`.  
-**TiTiler** — container port **80**, host port **8080**: `"127.0.0.1:8080:80"`. Profile: `tiler`.
+**TiTiler** — container port **80**, internal only (M02-S4, D-S4-2): no host port, only the `tiles` network (`internal: true`, no egress). Browsers get tiles from `GET /api/v1/processing-experiments/{id}/tiles/{z}/{x}/{y}.png`. Profile: `tiler`.
 
 ## Scientific invariants — never violate
 1. Non-detection ≠ absence. Unknown ≠ zero. Missing ≠ unchanged.
