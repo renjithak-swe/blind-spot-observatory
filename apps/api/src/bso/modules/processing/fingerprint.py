@@ -14,8 +14,10 @@ def config_hash(
     parameters: dict[str, Any],
     input_version_ids: list[UUID],
     aoi_version_id: UUID | None,
+    ordered: bool = False,
 ) -> str:
-    """SHA-256 of the canonical experiment definition.
+    """SHA-256 of the canonical experiment definition. `ordered`: the operation gives its inputs
+    roles by position (ndvi_difference: earlier, later), so their order is part of the definition.
 
     Two experiments with the same hash have the same computational definition;
     their scientific identities (IDs) remain distinct.
@@ -24,7 +26,7 @@ def config_hash(
         "operation": operation_name,
         "version": operation_version,
         "parameters": parameters,
-        "inputs": sorted(str(v) for v in input_version_ids),
+        "inputs": [str(v) for v in input_version_ids] if ordered else sorted(str(v) for v in input_version_ids),
         "aoi": str(aoi_version_id) if aoi_version_id else None,
     }
     return hashlib.sha256(

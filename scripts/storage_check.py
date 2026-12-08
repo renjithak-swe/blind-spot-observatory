@@ -232,6 +232,7 @@ def real_chain() -> dict[str, str]:
     check("tile is private, no-store", t.headers.get("cache-control") == "private, no-store")
     check("guest tile -> 404", c.get(path).status_code == 404)
     check("other account tile -> 404", c.get(path, headers=other).status_code == 404)
+    stale_sweep(uri, sha)
     panning_burst(c, owner, exp_id)
     source_preview(c, owner, inv_id, reg.json()["evidence_version_id"], aoi.json()["aoi_id"])
     difference_chain(c, owner, inv_id, aoi.json()["aoi_id"], items, item, reg.json()["evidence_version_id"])
@@ -309,6 +310,43 @@ def difference_chain(c: httpx.Client, owner: dict[str, str], inv_id: str, aoi_id
           f"{by_date[0][0][:10]} -> {by_date[1][0][:10]}: common {st.get('common_valid_area_m2', 0) / 1e6:.3f} km², "
           f"missing {st.get('missing_area_m2')}, mean diff {(st.get('difference') or {}).get('mean_area_weighted')}")
     stored_matches_manifest("NDVI difference", str(m["output"]["s3_uri"]), str(m["output"]["sha256"]))
+    replay_check(c, owner, exp.json()["experiment_id"], "NDVI 2.0.0 (source reads pinned by ETag)")
+    replay_check(c, owner, did, "NDVI difference (products pinned by sha256)")
+
+
+def replay_check(c: httpx.Client, owner: dict[str, str], exp_id: str, label: str) -> None:
+    """T34: replay a published result with pinned inputs and compare with the stored one."""
+    r = c.post(f"/api/v1/processing-experiments/{exp_id}/replay", headers=owner)
+    check(f"replay {label}: experiment", r.status_code == 201, r.text[:200])
+    if r.status_code != 201:
+        return
+    rid = r.json()["experiment_id"]
+    job = c.post(f"/api/v1/processing-experiments/{rid}/jobs", headers={**owner, "Idempotency-Key": f"storagecheck-{rid}"})
+    status, body, took = wait_job(c, owner, job.json()["job_id"])
+    rep = ((c.get(f"/api/v1/processing-experiments/{rid}/manifest", headers=owner).json().get("manifest") or {})
+           .get("method") or {}).get("replay") or {}
+    check(f"replay {label}: reproduced within tolerance", status == "SUCCEEDED" and rep.get("reproduced") is True,
+          f"{status} in {took:.0f}s {body.get('error_code') or ''} max |diff| {rep.get('max_abs_difference')} over "
+          f"{rep.get('compared_pixels')} px, stats equal {rep.get('statistics_equal')}, pinned {rep.get('inputs_pinned')}")
+
+
+def stale_sweep(published_uri: str, published_sha: str) -> None:
+    """T07: an object a fenced-out attempt uploaded is found and removed by the operator sweep;
+    the published object is not touched."""
+    import uuid as _uuid
+    key = f"jobs/{_uuid.uuid4()}/{_uuid.uuid4()}/output.tif"
+    put = mc('mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && '
+             f"echo stale | mc pipe root/bso-products/{key}")
+    check("plant an unpublished attempt object", put.returncode == 0, put.stderr[-200:])
+    sweep = [sys.executable, str(ROOT / "scripts/sweep_stale_products.py"), "--project", COMPOSE[3], "--min-age-hours", "0"]
+    dry = subprocess.run(sweep, capture_output=True, text=True)
+    check("sweep dry run lists it and nothing published", dry.returncode == 0 and f"stale  {key}" in dry.stdout
+          and published_uri.removeprefix("s3://bso-products/") not in dry.stdout, dry.stdout[-300:] + dry.stderr[-200:])
+    rm = subprocess.run([*sweep, "--delete"], capture_output=True, text=True)
+    gone = mc('mc alias set root http://storage:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && '
+              f"mc stat root/bso-products/{key}")
+    check("sweep --delete removes it", rm.returncode == 0 and gone.returncode != 0, rm.stdout[-200:])
+    stored_matches_manifest("published NDVI after the sweep", published_uri, published_sha)
 
 
 def stored_matches_manifest(what: str, uri: str, sha: str) -> None:

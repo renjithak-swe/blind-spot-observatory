@@ -284,8 +284,8 @@ def test_a_dropped_kept_alive_connection_is_retried_once_then_reported_as_retrya
     from bso_worker.errors import OperationError
     from bso_worker.rangefile import RangeReader as Real
 
-    def reader(url: str, hosts: list[str], *, max_bytes: int) -> Real:
-        return Real(url, hosts, max_bytes=max_bytes, client=_dropping(1, 100))
+    def reader(url: str, hosts: list[str], *, max_bytes: int, expected_etag: str | None = None) -> Real:
+        return Real(url, hosts, max_bytes=max_bytes, expected_etag=expected_etag, client=_dropping(1, 100))
 
     import bso_worker.rangefile as rf
     real, rf.RangeReader = rf.RangeReader, reader  # type: ignore[assignment,misc]
@@ -296,3 +296,21 @@ def test_a_dropped_kept_alive_connection_is_retried_once_then_reported_as_retrya
     finally:
         rf.RangeReader = real  # type: ignore[misc]
     assert err.value.code == "INPUT_DOWNLOAD_RETRYABLE" and err.value.retryable
+
+
+def test_a_replay_pinned_to_a_recorded_etag_reports_the_original_as_unavailable(monkeypatch) -> None:
+    """T34: the source now serves another version, so the original bytes are gone; the replay
+    says so instead of silently reading the new object."""
+    import bso_worker.rangefile as rf
+    from bso_worker import ops
+    from bso_worker.errors import OperationError
+
+    real = rf.RangeReader
+    monkeypatch.setattr(rf, "RangeReader", lambda url, hosts, *, max_bytes, expected_etag=None:
+                        real(url, hosts, max_bytes=max_bytes, expected_etag=expected_etag, client=_server()[0]))
+    spec = {"allowed_hosts": [HOST], "max_download_bytes": len(DATA), "pinned_etags": {URL: '"v0"'}}
+    with pytest.raises(OperationError) as err:
+        ops._read_guarded(spec, [URL], lambda op: None)
+    assert err.value.code == "ORIGINAL_INPUT_UNAVAILABLE" and '"v0"' in str(err.value)
+    spec["pinned_etags"] = {URL: '"v1"'}   # the recorded version is still served: reads proceed
+    assert ops._read_guarded(spec, [URL], lambda op: "read")[0] == "read"

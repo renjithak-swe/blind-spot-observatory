@@ -37,6 +37,16 @@ class TestFingerprint:
         h2 = config_hash("op", "1", {"k": 2}, [], None)
         assert h1 != h2
 
+    def test_changed_inputs_give_a_new_fingerprint(self) -> None:
+        """T34: a different input version is a different experiment definition."""
+        a, b = uuid4(), uuid4()
+        assert config_hash("op", "1", {}, [a], None) != config_hash("op", "1", {}, [b], None)
+
+    def test_ordered_operations_keep_input_order_in_the_fingerprint(self) -> None:
+        a, b = uuid4(), uuid4()  # later − earlier is not earlier − later
+        assert config_hash("ndvi_difference", "1.0.0", {}, [a, b], None, ordered=True) != \
+            config_hash("ndvi_difference", "1.0.0", {}, [b, a], None, ordered=True)
+
     def test_request_fingerprint_stable(self) -> None:
         fp = request_fingerprint({"experiment_id": "abc"})
         assert fp == request_fingerprint({"experiment_id": "abc"})

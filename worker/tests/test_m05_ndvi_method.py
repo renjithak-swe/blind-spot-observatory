@@ -90,3 +90,55 @@ def test_difference_uses_only_pixels_valid_in_both_and_counts_what_is_missing() 
     assert s["common_valid_area_m2"] == 100.0
     assert s["missing_area_m2"] == {"in_earlier_only": 100.0, "in_later_only": 100.0, "in_both": 100.0}
     assert s["difference"]["mean_area_weighted"] == pytest.approx(0.4, abs=1e-6)
+
+
+def _product(path, values, transform) -> None:
+    import rasterio
+
+    with rasterio.open(path, "w", driver="GTiff", dtype="float32", count=1, width=values.shape[1],
+                       height=values.shape[0], crs="EPSG:32643", transform=transform, nodata=float("nan")) as d:
+        d.write(values.astype(np.float32), 1)
+
+
+def test_replay_reproduces_a_stored_difference_and_detects_a_different_one(tmp_path) -> None:
+    """T34 for staged products: same inputs (by sha256) -> same result within tolerance."""
+    import shutil
+
+    from bso_worker import ops
+    from rasterio.transform import from_origin
+
+    t = from_origin(600000, 1440000, 10, 10)
+    aoi = {"type": "Polygon", "coordinates": [[[75.8, 13.2], [76.1, 13.2], [76.1, 12.9], [75.8, 12.9], [75.8, 13.2]]]}
+    src = tmp_path / "src"
+    src.mkdir()
+    _product(src / "a.tif", np.array([[0.2, 0.4], [np.nan, 0.5]]), t)
+    _product(src / "b.tif", np.array([[0.3, 0.1], [0.2, np.nan]]), t)
+
+    def stage(d):
+        d.mkdir()
+        shutil.copy(src / "a.tif", d / "input_0.tif")
+        shutil.copy(src / "b.tif", d / "input_1.tif")
+        product = {"sha256": "x", "s3_uri": "s3://bso-products/x"}
+        return [{"version_id": "a", "order": 0, "staged": "input_0.tif", "product": product},
+                {"version_id": "b", "order": 1, "staged": "input_1.tif", "product": product}]
+
+    first = tmp_path / "first"
+    original = ops.ndvi_difference({"inputs": stage(first), "aoi": aoi}, first)
+    manifest = {"operation": {"name": "ndvi_difference", "version": "1.0.0", "parameters": {}},
+                "input_details": original["input_details"], "method": original["method"]}
+
+    def replay(name, tamper=False):
+        d = tmp_path / name
+        inputs = stage(d)
+        shutil.copy(first / "output.tif", d / "original.tif")
+        if tamper:
+            _product(d / "original.tif", np.array([[0.9, 0.1], [np.nan, np.nan]]), t)
+        return ops.replay({"inputs": inputs, "aoi": aoi, "replay": {"manifest_id": "m", "manifest": manifest,
+                                                                     "staged_original": "original.tif"}}, d)
+
+    assert original["method"]["statistics"]["common_valid_area_m2"] == 200.0  # the AOI covers the pixels
+    ok = replay("again")["method"]["replay"]
+    assert ok["reproduced"] and ok["max_abs_difference"] == 0.0 and ok["statistics_equal"]
+    assert ok["inputs_pinned"] == {"etag": 0, "sha256": 2}
+    bad = replay("tampered", tamper=True)["method"]["replay"]
+    assert not bad["reproduced"] and bad["max_abs_difference"] > 0.1

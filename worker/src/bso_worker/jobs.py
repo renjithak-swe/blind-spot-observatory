@@ -58,10 +58,29 @@ RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a 
 OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi",
                                               ("source_preview", "1.0.0"): "bso_worker.ops:source_preview",
                                               ("sentinel2_ndvi", "2.0.0"): "bso_worker.ops:sentinel2_ndvi_v2",
-                                              ("ndvi_difference", "1.0.0"): "bso_worker.ops:ndvi_difference"}
+                                              ("ndvi_difference", "1.0.0"): "bso_worker.ops:ndvi_difference",
+                                              ("replay", "1.0.0"): "bso_worker.ops:replay"}
 # Operations over earlier published products: the parent (which holds storage credentials) copies
 # each input product into the attempt directory and checks its sha256; the child reads local files.
 STAGED_INPUT_OPERATIONS = frozenset({("ndvi_difference", "1.0.0")})
+
+
+def _op_key(manifest: dict[str, Any]) -> tuple[str, str]:
+    return (str(manifest["operation"]["name"]), str(manifest["operation"]["version"]))
+
+
+async def _replay_of(conn: asyncpg.Connection, experiment_id: uuid.UUID) -> dict[str, Any]:
+    """The published manifest of the experiment a replay re-runs (its parent)."""
+    row = await conn.fetchrow("""
+        SELECT pm.id, pm.manifest_content FROM bso.processing_experiment rx
+        JOIN bso.processing_job pj ON pj.experiment_id = rx.parent_experiment_id AND pj.status = 'SUCCEEDED'
+        JOIN bso.processing_manifest pm ON pm.id = pj.result_manifest_id
+        WHERE rx.id = $1 ORDER BY pm.published_at DESC LIMIT 1
+    """, experiment_id)
+    if row is None:
+        raise OperationError("REPLAY_NOTHING_PUBLISHED", "the replayed experiment has no published result", retryable=False)
+    content = row["manifest_content"]
+    return {"manifest_id": str(row["id"]), "manifest": json.loads(content) if isinstance(content, str) else dict(content)}
 
 
 async def _stage_products(spec: dict[str, Any], storage: Storage, workdir: Path, limits: Limits) -> None:
@@ -339,8 +358,15 @@ async def _attempt(pool: asyncpg.Pool, claim: ClaimResult, storage: Storage,
                                  retryable=False)
         async with pool.acquire() as conn:
             spec = await _spec(conn, claim, limits)
-        if (claim.operation_name, claim.operation_version) in STAGED_INPUT_OPERATIONS:
+            if claim.operation_name == "replay":
+                spec["replay"] = await _replay_of(conn, claim.experiment_id)
+        if (claim.operation_name, claim.operation_version) in STAGED_INPUT_OPERATIONS or (
+                "replay" in spec and _op_key(spec["replay"]["manifest"]) in STAGED_INPUT_OPERATIONS):
             await _stage_products(spec, storage, workdir, limits)
+        if "replay" in spec:  # the stored original, to compare against; checked by its sha256
+            out = spec["replay"]["manifest"]["output"]
+            await storage.get(str(out["s3_uri"]), workdir / "original.tif", str(out["sha256"]), limits.max_download_bytes)
+            spec["replay"]["staged_original"] = "original.tif"
         work = asyncio.ensure_future(_run_child(target, spec, workdir, limits))
         stopped = asyncio.ensure_future(stop.wait())
         await asyncio.wait({work, stopped}, return_when=asyncio.FIRST_COMPLETED)

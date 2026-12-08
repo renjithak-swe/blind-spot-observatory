@@ -64,6 +64,10 @@ _OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
 }
 
 
+# Operations whose inputs have roles by position: input order is part of their fingerprint.
+_ORDERED_INPUTS = frozenset({"ndvi_difference"})
+
+
 class CreateExperimentRequest(BaseModel):
     investigation_id: UUID
     name: str
@@ -158,8 +162,9 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
         operation_name=body.operation_name,
         operation_version=body.operation_version,
         parameters=body.parameters,
-        input_version_ids=[i.evidence_version_id for i in body.inputs],
+        input_version_ids=[i.evidence_version_id for i in sorted(body.inputs, key=lambda i: i.input_order)],
         aoi_version_id=body.aoi_version_id,
+        ordered=body.operation_name in _ORDERED_INPUTS,
     )
 
     # Parent experiment and AOI must belong to the same investigation (422, identical for
@@ -515,6 +520,8 @@ _RENDER: dict[str, dict[str, str]] = {
 
 def _render_params(manifest: Any) -> dict[str, str]:
     name = ((manifest or {}).get("operation") or {}).get("name")
+    if name == "replay":  # a replay's raster is the re-run of its original operation
+        name = (((manifest.get("method") or {}).get("replay") or {}).get("operation") or {}).get("name")
     if name not in _RENDER:
         log.warning("no render rule for operation %r; tile refused", name)
         raise HTTPException(status_code=502, detail="Raster unavailable")
@@ -601,3 +608,47 @@ async def check_compatibility(version_id: UUID, other_version_id: UUID, db: DbDe
         await policy.require_evidence_version(db, actor, v)
     fa, fb = [await compatibility.load_facts(db, str(v)) for v in (a, b)]
     return compatibility.evaluate(fa, fb)
+
+
+# Operations whose published results can be replayed (worker ops._REPLAYABLE).
+_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"), ("ndvi_difference", "1.0.0")}
+
+
+@router.post("/api/v1/processing-experiments/{experiment_id}/replay", response_model=CreateExperimentResponse,
+             status_code=201)
+async def create_replay(experiment_id: UUID, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
+    """A replay experiment (T34): same inputs and area, parent = the replayed experiment. Queue it
+    like any experiment; the worker pins inputs to the recorded versions and compares results."""
+    row = (await db.execute(text("""
+        SELECT x.investigation_id, x.operation_name, x.operation_version, x.aoi_version_id, x.name,
+               EXISTS (SELECT 1 FROM bso.processing_job j WHERE j.experiment_id = x.id AND j.status = 'SUCCEEDED')
+                 AS published
+        FROM bso.processing_experiment x WHERE x.id = CAST(:id AS uuid)
+    """), {"id": str(experiment_id)})).first()
+    if row is None:
+        raise policy.not_found()
+    await policy.require_investigation(db, actor, row.investigation_id, "write")
+    if (row.operation_name, row.operation_version) not in _REPLAYABLE:
+        raise HTTPException(status_code=422, detail=f"{row.operation_name} {row.operation_version} cannot be replayed")
+    if not row.published:
+        raise HTTPException(status_code=422, detail="nothing to replay: the experiment has no published result")
+    inputs = (await db.execute(text("""
+        SELECT evidence_version_id, input_role, input_order FROM bso.processing_experiment_input
+        WHERE experiment_id = CAST(:id AS uuid) ORDER BY input_order, evidence_version_id
+    """), {"id": str(experiment_id)})).fetchall()
+    cfg_hash = config_hash(operation_name="replay", operation_version="1.0.0", parameters={"of": str(experiment_id)},
+                           input_version_ids=[i.evidence_version_id for i in inputs], aoi_version_id=row.aoi_version_id)
+    new_id = str((await db.execute(text("""
+        INSERT INTO bso.processing_experiment (name, operation_name, operation_version, parameter_set,
+                                               investigation_id, aoi_version_id, config_hash, parent_experiment_id)
+        VALUES (:name, 'replay', '1.0.0', '{}'::jsonb, CAST(:inv AS uuid), CAST(:aoi AS uuid), :h, CAST(:parent AS uuid))
+        RETURNING id
+    """), {"name": f"Replay of {row.name}"[:200], "inv": str(row.investigation_id),
+           "aoi": str(row.aoi_version_id) if row.aoi_version_id else None, "h": cfg_hash,
+           "parent": str(experiment_id)})).scalar_one())
+    for i in inputs:
+        await db.execute(text("""
+            INSERT INTO bso.processing_experiment_input (experiment_id, evidence_version_id, input_role, input_order)
+            VALUES (CAST(:e AS uuid), CAST(:v AS uuid), :r, :o)
+        """), {"e": new_id, "v": str(i.evidence_version_id), "r": i.input_role, "o": i.input_order})
+    return CreateExperimentResponse(experiment_id=new_id, config_hash=cfg_hash)

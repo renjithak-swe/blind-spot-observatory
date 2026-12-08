@@ -91,9 +91,14 @@ def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any) -> tuple[An
     plus what was actually read (invariant 5). Reader failures, which GDAL wraps, are reported
     under their own codes."""
     from bso_worker.assets import DownloadError, DownloadRetryableError
-    from bso_worker.rangefile import RangeReader, opener_for
+    from bso_worker.rangefile import ObjectChanged, RangeReader, opener_for
+
+    pinned: dict[str, str] = spec.get("pinned_etags") or {}
 
     def failed(exc: DownloadError | DownloadRetryableError) -> OperationError:
+        if isinstance(exc, ObjectChanged) and pinned:
+            return OperationError("ORIGINAL_INPUT_UNAVAILABLE",
+                                  f"the recorded version of an input is no longer served: {exc}", retryable=False)
         if isinstance(exc, DownloadRetryableError):
             return OperationError("INPUT_DOWNLOAD_RETRYABLE", str(exc), retryable=True)
         return OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False)
@@ -102,7 +107,8 @@ def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any) -> tuple[An
     try:
         try:
             for href in hrefs:
-                readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"]))
+                readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"],
+                                           expected_etag=pinned.get(href)))
         except (DownloadError, DownloadRetryableError) as exc:
             raise failed(exc) from exc
         try:
@@ -321,3 +327,61 @@ def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
                 "method": {"profile": {"id": "ndvi-difference/1", "definition": "later − earlier, common valid pixels",
                                        "validation": "NOT_VALIDATED"},
                            "grid": {"crs": str(a.crs), "transform": list(a.transform)[:6]}, "statistics": stats}}
+
+
+# Operations a replay can re-run, and the tolerance it declares (T34).
+_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"): "sentinel2_ndvi_v2", ("ndvi_difference", "1.0.0"): "ndvi_difference"}
+REPLAY_TOLERANCE = 1e-6
+
+
+def replay(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """replay 1.0.0 (T34): re-run a published result with the inputs pinned to the versions its
+    manifest recorded (ETag for source reads; sha256 for staged products), then compare with the
+    stored original. An input whose recorded version is gone fails with ORIGINAL_INPUT_UNAVAILABLE."""
+    import numpy as np
+    import rasterio
+
+    original = spec["replay"]
+    op = original["manifest"]["operation"]
+    target = _REPLAYABLE.get((op["name"], op["version"]))
+    if target is None:
+        raise OperationError("REPLAY_UNSUPPORTED", f"{op['name']} {op['version']} cannot be replayed", retryable=False)
+    pins = {d["href"]: d["etag"] for d in original["manifest"].get("input_details", []) if d.get("href") and d.get("etag")}
+    run_dir = workdir / "rerun"
+    run_dir.mkdir()
+    for inp in spec["inputs"]:  # staged products live in the attempt directory
+        if inp.get("staged"):
+            (workdir / inp["staged"]).rename(run_dir / inp["staged"])
+    result = globals()[target]({**spec, "parameters": op.get("parameters") or {}, "pinned_etags": pins}, run_dir)
+    with rasterio.open(workdir / original["staged_original"], driver="GTiff") as a, \
+         rasterio.open(run_dir / result["path"], driver="GTiff") as b:
+        same_grid = (a.crs, a.transform, a.shape) == (b.crs, b.transform, b.shape)
+        va, vb = a.read(1).astype(np.float64), b.read(1).astype(np.float64)
+    nan_equal = same_grid and bool(np.array_equal(np.isnan(va), np.isnan(vb)))
+    both = ~np.isnan(va) & ~np.isnan(vb) if same_grid else np.zeros((1,), bool)
+    max_diff = float(np.abs(va[both] - vb[both]).max()) if same_grid and both.any() else (0.0 if same_grid else None)
+    stats_then = (original["manifest"].get("method") or {}).get("statistics")
+    stats_now = (result.get("method") or {}).get("statistics")
+    report = {"original_manifest_id": original["manifest_id"], "operation": op, "tolerance": REPLAY_TOLERANCE,
+              "same_grid": same_grid, "nodata_mask_equal": nan_equal, "max_abs_difference": max_diff,
+              "statistics_equal": _close(stats_then, stats_now),
+              "inputs_pinned": {"etag": len(pins), "sha256": sum(1 for i in spec["inputs"] if i.get("staged"))}}
+    report["compared_pixels"] = int(both.sum()) if same_grid else 0
+    # Nothing compared proves nothing: an all-missing result is not "reproduced".
+    report["reproduced"] = bool(same_grid and nan_equal and report["compared_pixels"] > 0 and max_diff is not None
+                                and max_diff <= REPLAY_TOLERANCE and report["statistics_equal"])
+    (run_dir / result["path"]).rename(workdir / "output.tif")
+    return {"path": "output.tif", "crs": result["crs"], "shape": result["shape"], "software": _software(),
+            "input_details": result.get("input_details", []),
+            "method": {"profile": {"id": "replay/1", "validation": "NOT_VALIDATED"}, "replay": report}}
+
+
+def _close(a: Any, b: Any) -> bool:
+    """Equal within REPLAY_TOLERANCE for numbers, exactly otherwise (nested dicts and lists)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_close(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_close(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        return abs(float(a) - float(b)) <= REPLAY_TOLERANCE * max(1.0, abs(float(a)))
+    return bool(a == b)

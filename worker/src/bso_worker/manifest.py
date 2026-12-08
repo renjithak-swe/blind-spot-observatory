@@ -25,10 +25,10 @@ import asyncpg
 
 MANIFEST_SCHEMA_VERSION = "1.0"
 
-# Operations whose output is for looking at, not a measurement: their manifest and object are
-# published (tiles, provenance), but no evidence is created, so they can never be cited, compared or
-# derived from as data (D-M04-8).
-VISUAL_ONLY_OPERATIONS = frozenset({"source_preview"})
+# Operations whose output is not new evidence: previews are for looking, not measuring (D-M04-8);
+# a replay re-checks an existing result (T34). Their manifest and object are published (tiles,
+# provenance), but no evidence is created, so they can never be cited, compared or derived from.
+VISUAL_ONLY_OPERATIONS = frozenset({"source_preview", "replay"})
 
 
 class StaleLease(Exception):

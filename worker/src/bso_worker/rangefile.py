@@ -22,11 +22,17 @@ MAX_BLOCKS = 256       # block cache bound: 16 MiB
 _RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
 
 
+class ObjectChanged(DownloadError):
+    """The object is no longer the version that was (or is to be) read: its ETag differs."""
+
+
 class RangeReader:
-    """Read-only, seekable file object over one remote object."""
+    """Read-only, seekable file object over one remote object. `expected_etag` pins the object
+    version from the first request on (replay, T34): another version raises ObjectChanged."""
 
     def __init__(self, url: str, allowed_hosts: list[str], *, max_bytes: int,
-                 timeout: float = 60.0, client: httpx.Client | None = None) -> None:
+                 timeout: float = 60.0, client: httpx.Client | None = None,
+                 expected_etag: str | None = None) -> None:
         try:
             assert_safe_url(url, allowed_hosts)
         except SsrfError as exc:
@@ -41,7 +47,10 @@ class RangeReader:
         self._client = client or pinned_sync_client(timeout)
         try:
             for _hop in range(MAX_REDIRECTS + 1):
-                first, _ = self._get(self.url, 0, 0, etag=None)
+                try:
+                    first, _ = self._get(self.url, 0, 0, etag=expected_etag)
+                except ObjectChanged as exc:
+                    raise ObjectChanged(f"the recorded version {expected_etag} is no longer served") from exc
                 try:
                     target = next_hop(self.url, first, allowed_hosts)
                 except SsrfError as exc:
@@ -58,6 +67,8 @@ class RangeReader:
             self.etag: str | None = first.headers.get("etag")
             if not self.etag:
                 raise DownloadError("no ETag: the object could change between range reads")
+            if expected_etag is not None and self.etag != expected_etag:
+                raise ObjectChanged(f"object is {self.etag}, not the recorded {expected_etag}")
             self.last_modified = first.headers.get("last-modified")
         except BaseException:
             self._client.close()
@@ -102,7 +113,7 @@ class RangeReader:
 
     def _check(self, r: httpx.Response) -> None:
         if r.status_code == 412:
-            raise DownloadError("object changed during the read (ETag no longer matches)")
+            raise ObjectChanged("object changed (ETag no longer matches)")
         if r.status_code >= 500:
             raise DownloadRetryableError(f"Server error {r.status_code}: {self.url}")
         if r.status_code != 206:
@@ -113,7 +124,7 @@ class RangeReader:
         start, end = first * BLOCK, min((last + 1) * BLOCK, self.size) - 1
         r, body = self._get(self.url, start, end, self.etag)
         if r.headers.get("etag") not in (None, self.etag):
-            raise DownloadError("object changed during the read (ETag differs)")
+            raise ObjectChanged("object changed during the read (ETag differs)")
         if len(body) != end - start + 1:
             raise DownloadError("short range response")
         for i in range(first, last + 1):
