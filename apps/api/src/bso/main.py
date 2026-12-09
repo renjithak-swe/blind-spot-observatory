@@ -31,6 +31,7 @@ from bso.modules.places.router import router as places_router
 from bso.modules.processing.router import router as processing_router
 from bso.modules.proposals.router import router as proposals_router
 from bso.modules.provenance.router import router as provenance_router
+from bso.modules.contributions.constellation import router as constellation_router
 from bso.modules.proposals.collab import router as proposal_collab_router
 from bso.modules.reviews.dialogue import router as dialogue_router
 from bso.modules.reviews.router import router as reviews_router
@@ -108,6 +109,7 @@ app.include_router(provenance_router)
 app.include_router(reviews_router)
 app.include_router(dialogue_router)
 app.include_router(proposal_collab_router)
+app.include_router(constellation_router)
 app.include_router(annotations_router)
 app.include_router(places_router)
 app.include_router(aoi_router)

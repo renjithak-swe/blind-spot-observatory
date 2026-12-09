@@ -100,6 +100,9 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/proposals/{proposal_id}/join"): "visible",
     ("GET", "/api/v1/proposals/{proposal_id}/discussion"): "visible",
     ("POST", "/api/v1/proposals/{proposal_id}/discussion"): "visible",
+    ("GET", "/api/v1/investigations/{investigation_id}/constellation"): "visible",
+    ("POST", "/api/v1/contributions/{contribution_id}/relations"): "owner",
+    ("DELETE", "/api/v1/contribution-relations/{relation_id}"): "owner",
     ("POST", "/api/v1/contributions/{contribution_id}/assets"): "owner",
     ("GET", "/api/v1/contributions/{contribution_id}/assets"): "owner",
     ("GET", "/api/v1/contribution-assets/{asset_id}/content"): "owner",
@@ -265,7 +268,7 @@ async def scene() -> Any:
 _PARAM_IDS = {"investigation_id": "inv", "claim_id": "claim", "assessment_id": "ca", "disagreement_id": "dis",
               "contribution_id": "visible_contrib", "withdrawal_id": "wdr", "evidence_id": "ev", "version_id": "ver",
               "other_version_id": "ver",
-              "limitation_id": "lim", "asset_id": "asset", "assignment_id": "asset", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
+              "limitation_id": "lim", "asset_id": "asset", "assignment_id": "asset", "relation_id": "asset", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
 
 
 def _url(path: str, ids: dict[str, str]) -> str:
