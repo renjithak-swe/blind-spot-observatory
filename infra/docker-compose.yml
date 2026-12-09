@@ -1,0 +1,181 @@
+# Development stack. Credentials below are dev-only, published on 127.0.0.1 only.
+# Production: add docker-compose.prod.yml, which requires real secrets and fails closed
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file prod.env up -d --quiet-pull
+#   (the override sets the project name bso-prod, so it never touches this dev project)
+# Images are pinned by digest; refresh deliberately, never by tag drift.
+
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+
+services:
+  db:
+    build: ./db  # digest-pinned PostGIS 16-3.5 + Alpine security updates (infra/db/Dockerfile)
+    image: bso-db:local
+    environment:
+      POSTGRES_DB: bso
+      POSTGRES_USER: bso
+      POSTGRES_PASSWORD: bso_dev
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bso -d bso"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    image: bso-api:local  # same image as `api`, built once there (no second concurrent build)
+    command: alembic upgrade head
+    <<: *hardening
+    mem_limit: 512m
+    environment:
+      BSO_ENV: development
+      DATABASE_URL: postgresql+asyncpg://bso:bso_dev@db:5432/bso
+      JWT_SECRET: change-me-before-any-real-deployment-32-chars-min
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: bso-api:local
+    <<: *hardening
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      # Same read-only key as the tiler (review): the API holds no write or root storage credential.
+      OBJECT_STORAGE_ACCESS_KEY: bso-tiler
+      OBJECT_STORAGE_SECRET_KEY: bso_dev_tiler_secret
+      DATABASE_URL: postgresql+asyncpg://bso:bso_dev@db:5432/bso
+      JWT_SECRET: change-me-before-any-real-deployment-32-chars-min
+      # Dev identity only: username login, no passwords. Refused when BSO_ENV=production.
+      BSO_ENV: development
+      DEV_AUTH_ENABLED: "true"
+      DEV_STEWARDS: steward
+      TILER_URL: http://tiler:80  # internal network only
+      # OIDC (Auth0). Off unless set in the shell or a gitignored infra/.env; see
+      # The browser origin is the Vite dev server.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:5173}
+    networks: [default, tiles]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    develop:
+      watch:
+        - action: sync
+          path: ../apps/api/src
+          target: /app/apps/api/src
+        - action: sync
+          path: ../packages/domain/src
+          target: /app/packages/domain/src
+
+  worker:
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+    <<: *hardening
+    mem_limit: 2g
+    restart: unless-stopped
+    # shortcut: no worker health check yet (liveness is visible as lease renewals in the DB).
+    environment:
+      DATABASE_URL: postgresql://bso:bso_dev@db:5432/bso
+      S3_ENDPOINT_URL: http://storage:9000
+      # Scoped identity from storage-init: put/get under bso-products/jobs/ only, no delete.
+      S3_ACCESS_KEY: bso-worker
+      S3_SECRET_KEY: bso_dev_worker_secret
+      S3_BUCKET: bso-products
+      BSO_ENV: development
+      WORK_DIR: /scratch
+    volumes:
+      - worker_scratch:/scratch
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  storage:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    command: server /data --console-address ":9001"
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    environment:
+      MINIO_ROOT_USER: bso_dev
+      MINIO_ROOT_PASSWORD: bso_dev_secret
+    volumes:
+      - minio_data:/data
+    networks: [default, tiles]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    profiles:
+      - storage
+
+  storage-init:
+    # One-shot: create the products bucket the worker writes and the tiler reads.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    entrypoint: ["sh", "/storage-init.sh"]
+    volumes:
+      - ./storage-init.sh:/storage-init.sh:ro
+    environment:
+      MINIO_ROOT_USER: bso_dev
+      MINIO_ROOT_PASSWORD: bso_dev_secret
+      TILER_S3_ACCESS_KEY: bso-tiler
+      TILER_S3_SECRET_KEY: bso_dev_tiler_secret
+      WORKER_S3_ACCESS_KEY: bso-worker
+      WORKER_S3_SECRET_KEY: bso_dev_worker_secret
+    depends_on:
+      storage:
+        condition: service_healthy
+    restart: "no"
+    profiles:
+      - storage
+
+  tiler:
+    # Digest of :latest on 2026-12-08 (titiler 2.5.1; the image has no version label).
+    # Internal-only: no published port, and only the `tiles` network, which has no route
+    # out. The browser reaches rasters through the API tile endpoint; GDAL cannot fetch the internet.
+    image: ghcr.io/developmentseed/titiler:latest@sha256:f3aa515c7cc1b0d17103882f15e77eca931b56bdebd719de0e0801dd5bfc6ae2
+    <<: *hardening
+    mem_limit: 2g
+    networks: [tiles]
+    # Read-only root; the only writable path is a bounded tmpfs.
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    environment:
+      # Scoped identity from storage-init: GetObject under bso-products/jobs/ only.
+      AWS_ACCESS_KEY_ID: bso-tiler
+      AWS_SECRET_ACCESS_KEY: bso_dev_tiler_secret
+      AWS_S3_ENDPOINT: http://storage:9000
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_VIRTUAL_HOSTING: "FALSE"  # path-style: bucket.storage does not resolve (S4 review M1)
+      GDAL_DISABLE_READDIR_ON_OPEN: EMPTY_DIR
+      VSI_CACHE: "TRUE"
+    profiles:
+      - tiler
+
+networks:
+  tiles:
+    internal: true
+
+volumes:
+  worker_scratch:
+  postgres_data:
+  minio_data:

@@ -1,0 +1,587 @@
+/**
+ * PlaceObservatoryPage — Place Observatory, slice C.
+ * Reached from Map and Area Selection "Explore this area"; the area travels in memory only.
+ * Shows what the connected catalogue holds for the area and period, and says what it does not:
+ * failure ≠ no scenes, capped ≠ complete, not connected ≠ nothing observed, scene cloud ≠ area cover.
+ * Nothing is registered or saved unless the person asks for it.
+ */
+
+import { questionsApi } from "../../questions/api";
+import { screenPath } from "../../../shared/navigation";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { usePlaceSelection, setPlaceSelection, type Bbox, type CompareCandidate } from "../../../shared/map/placeSelection";
+import { handoffApi } from "../../../shared/api/handoff";
+import { discoveryApi, bboxToPolygon, describeDiscoveryError, type CandidateItem } from "../../discovery/api";
+import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
+import { investigationsApi } from "../../investigations/api";
+import { CandidatePassport } from "../../evidence/components/SensorPassport";
+import { useSession } from "../../../shared/api/useSession";
+import { useNarrow } from "../../../shared/hooks/useNarrow";
+import { Spinner } from "../../../shared/components/Spinner";
+import { ErrorMessage } from "../../../shared/components/ErrorMessage";
+import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
+
+// The one connected source. Everything else on the mockup's source list is "not connected".
+const PROVIDER = "earth_search";
+const COLLECTION = "sentinel2_l2a_collection1";
+const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
+
+export const C = { ink: "#1A3A2C", body: "#4A6B55", muted: "#7A9E82", line: "#D4E4D0", paper: "#F5F0E8", sel: "#EDE7DA", warn: "#B8762A" };
+
+// ─── helpers ──────────────────────────────────────────────────────────────────
+interface Observation {
+  key: string;              // acquisition identity, or the item id when the identity is unknown
+  identityKnown: boolean;
+  items: CandidateItem[];   // scene records (tiles) of one physical acquisition
+  first: CandidateItem;
+  thumb: string | null;     // only reviewed provider origins (thumbnailPolicy)
+}
+
+// Groups scene records by acquisition. An unknown identity is never merged with another record.
+function groupObservations(items: CandidateItem[]): Observation[] {
+  const groups = new Map<string, Observation>();
+  for (const it of items) {
+    const known = it.acquisition_key != null;
+    const key = known ? `acq:${it.acquisition_key}` : `item:${it.provider_item_id}`;
+    const g = groups.get(key);
+    if (g) { g.items.push(it); g.thumb ??= itemThumbnailUrl(it); }
+    else groups.set(key, { key, identityKnown: known, items: [it], first: it, thumb: itemThumbnailUrl(it) });
+  }
+  return [...groups.values()].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
+}
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+function defaultWindow(): { start: string; end: string } {
+  const end = new Date();
+  const start = new Date(end);
+  start.setFullYear(start.getFullYear() - 1);
+  return { start: isoDay(start), end: isoDay(end) };
+}
+
+export const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
+
+export function platformName(item: CandidateItem): string {
+  const p = item.platform.value == null ? "" : String(item.platform.value);
+  if (!p) return "Platform unknown";
+  return p.replace(/^sentinel-(\d)([a-z]?)$/i, (_, n: string, l: string) => `Sentinel-${n}${l.toUpperCase()}`);
+}
+
+export function sceneCloud(item: CandidateItem): string {
+  const v = item.scene_cloud_cover.value;
+  return typeof v === "number" ? `${Math.round(v)}% of the whole scene` : "not reported";
+}
+
+export function bboxArea(b: Bbox): string {
+  const midLat = (b.s + b.n) / 2;
+  const km2 = (b.e - b.w) * 111.32 * Math.cos(midLat * Math.PI / 180) * (b.n - b.s) * 111.32;
+  return km2 < 1 ? `${km2.toFixed(2)} km²` : `${Math.round(km2).toLocaleString("en-GB")} km²`;
+}
+
+class PartialSave extends Error {
+  constructor(readonly investigationId: string, cause: unknown) {
+    super(`The investigation was created, but its area was not saved: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+}
+
+// ─── Narrow sidebar (matches MapExplorePage) ──────────────────────────────────
+const CSP_NAV_ITEMS = [
+  { to: "/map", label: "Explore", path: "/map", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><circle cx={11} cy={11} r={9} /><ellipse cx={11} cy={11} rx={4} ry={9} /><line x1={2} y1={11} x2={20} y2={11} /></svg> },
+  { to: "/investigations", label: "Investigate", path: "/investigations", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><circle cx={9.5} cy={9.5} r={6} /><line x1={14} y1={14} x2={19} y2={19} /></svg> },
+  { to: "/investigations", label: "Contribute", path: "contribute", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><line x1={11} y1={4} x2={11} y2={18} /><line x1={4} y1={11} x2={18} y2={11} /></svg> },
+  { to: "/", label: "Learn", path: "learn", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h5a2 2 0 0 1 2 2v12a1 1 0 0 0-1-1H4z" /><path d="M18 4h-5a2 2 0 0 0-2 2v12a1 1 0 0 1 1-1h5z" /></svg> },
+];
+
+export function NarrowSidebar({ activePath }: { activePath: string }) {
+  return (
+    <aside style={{
+      width: 112, flexShrink: 0, background: C.ink,
+      display: "flex", flexDirection: "column", alignItems: "center",
+      padding: "20px 0 20px", borderRight: "1px solid rgba(122,158,130,0.15)",
+    }}>
+      <Link to="/" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, textDecoration: "none", marginBottom: 28 }}>
+        <svg width={52} height={52} viewBox="0 0 52 52" aria-label="BSO home">
+          <circle cx={26} cy={26} r={24} fill="none" stroke="rgba(122,158,130,0.4)" strokeWidth={1.2} />
+          <circle cx={26} cy={26} r={16} fill="none" stroke="rgba(122,158,130,0.28)" strokeWidth={1} />
+          <circle cx={26} cy={26} r={9}  fill="none" stroke="rgba(122,158,130,0.28)" strokeWidth={1} />
+          <circle cx={26} cy={26} r={3}  fill="rgba(122,158,130,0.5)" />
+        </svg>
+        <div style={{ textAlign: "center", lineHeight: 1.2 }}>
+          <div style={{ fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: C.paper, fontWeight: 700 }}>Blind Spot</div>
+          <div style={{ fontSize: 9, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(245,240,232,0.6)" }}>Observatory</div>
+        </div>
+      </Link>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", flex: 1, width: "100%", padding: "0 10px", gap: 4 }}>
+        {CSP_NAV_ITEMS.map(item => {
+          const active = activePath === item.path || activePath.startsWith(item.path + "/");
+          return (
+            <Link key={item.label} to={item.to} style={{
+              display: "flex", flexDirection: "column", alignItems: "center", gap: 5,
+              padding: "10px 8px", borderRadius: 10, textDecoration: "none",
+              background: active ? "rgba(122,158,130,0.18)" : "transparent",
+              color: active ? C.paper : "rgba(245,240,232,0.42)",
+              transition: "background 0.15s, color 0.15s",
+            }}>
+              {item.icon}
+              <span style={{ fontSize: 9, letterSpacing: "0.09em", textTransform: "uppercase", fontWeight: active ? 600 : 400 }}>{item.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </aside>
+  );
+}
+
+// ─── small pieces ─────────────────────────────────────────────────────────────
+function Thumb({ obs, size, round }: { obs: Observation; size: number; round?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const box: CSSProperties = { width: size, height: size, borderRadius: round ? "50%" : 6, overflow: "hidden", background: C.ink, flexShrink: 0 };
+  if (!obs.thumb || failed) {
+    return <div role="img" aria-label="Thumbnail unavailable" title="Thumbnail unavailable" style={{ ...box, display: "flex", alignItems: "center", justifyContent: "center", color: C.muted, fontSize: 9 }}>n/a</div>;
+  }
+  // An approved image that fails to load is reported as unavailable, not left blank.
+  return <div style={box}><img src={obs.thumb} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", height: "100%", objectFit: "cover" }} /></div>;
+}
+
+function Section({ title, children, tone }: { title: string; children: ReactNode; tone?: "warn" }) {
+  return (
+    <section style={{ padding: "14px 16px 12px", borderBottom: `1px solid ${C.line}`, background: tone === "warn" ? "#F3E8D6" : undefined }}>
+      <h2 style={{ margin: "0 0 8px", fontSize: 12, fontWeight: 700, color: C.ink, letterSpacing: "0.04em" }}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+const pill = (on: boolean): CSSProperties => ({
+  display: "flex", alignItems: "center", gap: 4, padding: "5px 12px", borderRadius: 7, border: "none",
+  fontSize: 11, fontWeight: on ? 700 : 400, fontFamily: "inherit",
+  background: on ? C.ink : "transparent", color: on ? C.paper : C.body,
+});
+const ctrl: CSSProperties = {
+  width: 32, height: 32, background: "rgba(245,240,232,0.97)", border: "1px solid rgba(200,216,200,0.6)",
+  borderRadius: 7, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+  color: C.ink, boxShadow: "0 2px 6px rgba(26,58,44,0.12)", fontSize: 17, fontFamily: "inherit",
+};
+const primary: CSSProperties = {
+  width: "100%", padding: "9px 14px", borderRadius: 8, background: C.ink, color: C.paper,
+  border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "inherit", textAlign: "left",
+};
+export const note: CSSProperties = { fontSize: 11, color: C.body, lineHeight: 1.5, margin: "0 0 6px" };
+
+// ─── Map: area outline, selected scene footprint, selected-observation card ───
+function ObservatoryMap({ bbox, label, selected }: { bbox: Bbox; label: string; selected: Observation | null }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const footprints = selected?.items.map((i) => i.footprint).filter((f): f is Record<string, unknown> => f != null) ?? [];
+  const fc = { type: "FeatureCollection" as const, features: footprints.map((g) => ({ type: "Feature" as const, geometry: g as unknown as GeoJSON.Geometry, properties: {} })) };
+  const fcRef = useRef(fc);
+  fcRef.current = fc;
+
+  const fit = () => mapRef.current?.fitBounds([[bbox.w, bbox.s], [bbox.e, bbox.n]], { padding: 60, animate: false });
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: {
+        version: 8,
+        sources: { esri: { type: "raster", tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"], tileSize: 256, attribution: ESRI_IMAGERY_ATTRIBUTION } },
+        layers: [{ id: "base", type: "raster", source: "esri" }],
+      },
+      center: [(bbox.w + bbox.e) / 2, (bbox.s + bbox.n) / 2],
+      zoom: 12,
+    });
+    const ring = [[bbox.w, bbox.s], [bbox.e, bbox.s], [bbox.e, bbox.n], [bbox.w, bbox.n], [bbox.w, bbox.s]];
+    map.on("load", () => {
+      map.addSource("footprint", { type: "geojson", data: fcRef.current });
+      map.addLayer({ id: "footprint-line", type: "line", source: "footprint", paint: { "line-color": "#E8B04A", "line-width": 1.5 } });
+      map.addSource("aoi", { type: "geojson", data: { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} } });
+      map.addLayer({ id: "aoi-fill", type: "fill", source: "aoi", paint: { "fill-color": C.paper, "fill-opacity": 0.07 } });
+      map.addLayer({ id: "aoi-line", type: "line", source: "aoi", paint: { "line-color": C.paper, "line-width": 2, "line-dasharray": [4, 2] } });
+      map.fitBounds([[bbox.w, bbox.s], [bbox.e, bbox.n]], { padding: 60, animate: false });
+    });
+    mapRef.current = map;
+    return () => { map.remove(); mapRef.current = null; };
+  }, [bbox]);
+
+  // The source exists only after "load"; before that, load picks up fcRef.
+  const fcKey = selected?.key ?? "";
+  useEffect(() => {
+    (mapRef.current?.getSource("footprint") as maplibregl.GeoJSONSource | undefined)?.setData(fcRef.current);
+  }, [fcKey]);
+
+  const first = selected?.first;
+  return (
+    <div style={{ flex: 1, position: "relative", overflow: "hidden", minHeight: 320 }}>
+      <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
+      <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 5, textAlign: "center", pointerEvents: "none" }}>
+        <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 20, fontWeight: 700, color: C.paper, textShadow: "0 1px 8px rgba(0,0,0,0.6)" }}>{label}</div>
+        <div style={{ fontSize: 11, color: "rgba(245,240,232,0.85)", textShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>{bboxArea(bbox)}</div>
+      </div>
+
+      {/* Display modes: only the basemap is drawn on this screen; the rest say why not. */}
+      <div style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+        <div role="group" aria-label="Display mode" style={{ display: "flex", background: "rgba(245,240,232,0.97)", borderRadius: 10, padding: 3, gap: 1, border: "1px solid rgba(200,216,200,0.6)", boxShadow: "0 2px 8px rgba(26,58,44,0.14)" }}>
+          <button type="button" aria-pressed="true" style={pill(true)}>True colour</button>
+          <button type="button" disabled title="NDVI is computed inside a saved investigation (sign in and save this area)" style={{ ...pill(false), opacity: 0.5, cursor: "not-allowed" }}>NDVI</button>
+          <button type="button" disabled title="No radar source is connected" style={{ ...pill(false), opacity: 0.5, cursor: "not-allowed" }}>Radar</button>
+        </div>
+        <span style={{ fontSize: 10, color: C.paper, background: "rgba(26,58,44,0.75)", padding: "2px 8px", borderRadius: 6 }}>
+          True colour is the Esri basemap: mixed dates, not evidence
+        </span>
+      </div>
+
+      <div style={{ position: "absolute", top: 12, right: 12, zIndex: 10, display: "flex", flexDirection: "column", gap: 2 }}>
+        <button type="button" aria-label="Zoom in" title="Zoom in" style={ctrl} onClick={() => mapRef.current?.zoomIn()}>+</button>
+        <button type="button" aria-label="Zoom out" title="Zoom out" style={ctrl} onClick={() => mapRef.current?.zoomOut()}>−</button>
+        <button type="button" aria-label="Fit to area" title="Fit to area" style={{ ...ctrl, fontSize: 12 }} onClick={fit}>⤢</button>
+      </div>
+
+      {selected && first && (
+        <div aria-label="Selected observation" role="region" style={{ position: "absolute", left: 12, bottom: 12, zIndex: 10, width: 230, background: "rgba(245,240,232,0.97)", borderRadius: 10, padding: 10, boxShadow: "0 2px 10px rgba(26,58,44,0.2)" }}>
+          {selected.thumb && <Thumb obs={selected} size={210} />}
+          <div style={{ fontSize: 10, color: C.muted, margin: "6px 0 4px" }}>
+            {selected.thumb ? "Provider quicklook: whole scene, display only, not evidence" : "No approved quicklook for this scene"}
+          </div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: C.ink }}>{platformName(first)} · {formatDate(first.acquired_at)}</div>
+          <div style={{ fontSize: 11, color: C.body }}>Scene cloud cover: {sceneCloud(first)} (scene-wide, not this area)</div>
+          {footprints.length === 0 && <div style={{ fontSize: 11, color: C.warn }}>Footprint not reported by the provider</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Observation Ribbon ───────────────────────────────────────────────
+function ObservationRibbon({ rows, selectedKey, onSelect }: { rows: Observation[]; selectedKey: string | null; onSelect: (k: string) => void }) {
+  const [asTable, setAsTable] = useState(false);
+  if (rows.length === 0) return null;
+  return (
+    <div style={{ background: C.paper, borderTop: `1px solid ${C.line}`, flexShrink: 0, padding: "10px 16px", maxHeight: asTable ? 260 : undefined, overflowY: "auto" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
+        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: C.ink, fontFamily: "'Playfair Display', Georgia, serif" }}>Observation Ribbon</h2>
+        <span style={{ fontSize: 10, color: C.muted }}>Only Sentinel-2 L2A is connected; radar, Landsat, weather and ground sources were not searched.</span>
+        <button type="button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)} style={{ fontSize: 11, padding: "3px 10px", borderRadius: 20, border: `1px solid ${C.line}`, background: asTable ? C.ink : "transparent", color: asTable ? C.paper : C.body, cursor: "pointer", fontFamily: "inherit" }}>
+          Show as table
+        </button>
+      </div>
+      {asTable ? (
+        <table style={{ width: "100%", fontSize: 11, color: C.ink, borderCollapse: "collapse" }}>
+          <caption style={{ textAlign: "left", fontSize: 10, color: C.muted, paddingBottom: 4 }}>Acquisitions found, newest first. Scene cloud cover describes the whole scene, not this area.</caption>
+          <thead><tr>{["Date", "Platform", "Scene records", "Scene cloud (scene-wide)", "Quicklook"].map((h) => <th key={h} scope="col" style={{ textAlign: "left", padding: "3px 6px", borderBottom: `1px solid ${C.line}` }}>{h}</th>)}</tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.key} style={{ background: r.key === selectedKey ? C.sel : undefined }}>
+              <td style={{ padding: "3px 6px" }}><button type="button" onClick={() => onSelect(r.key)} aria-pressed={r.key === selectedKey} style={{ background: "none", border: "none", padding: 0, color: C.ink, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: 11 }}>{formatDate(r.first.acquired_at)}</button></td>
+              <td style={{ padding: "3px 6px" }}>{platformName(r.first)}</td>
+              <td style={{ padding: "3px 6px" }}>{r.items.length}{r.identityKnown ? "" : " (identity unknown)"}</td>
+              <td style={{ padding: "3px 6px" }}>{sceneCloud(r.first)}</td>
+              <td style={{ padding: "3px 6px" }}>{r.thumb ? "yes" : "no"}</td>
+            </tr>))}
+          </tbody>
+        </table>
+      ) : (
+        <div role="list" style={{ display: "flex", gap: 4, overflowX: "auto", paddingBottom: 4, position: "relative" }}>
+          {rows.map((r) => {
+            const on = r.key === selectedKey;
+            return (
+              <div role="listitem" key={r.key} style={{ flexShrink: 0 }}>
+                <button type="button" aria-pressed={on} onClick={() => onSelect(r.key)}
+                  aria-label={`${platformName(r.first)}, ${formatDate(r.first.acquired_at)}`}
+                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, width: 72, padding: "6px 0", borderRadius: 8, border: on ? `2px solid ${C.ink}` : "2px solid transparent", background: on ? C.sel : "transparent", cursor: "pointer", fontFamily: "inherit" }}>
+                  <Thumb obs={r} size={40} round />
+                  <span style={{ fontSize: 11, fontWeight: 700, color: C.ink }}>S2</span>
+                  <span style={{ fontSize: 10, color: C.muted }}>{shortDate(r.first.acquired_at)}</span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Save (explicit; never automatic) ─────────────────────────────────────────
+export function SaveArea({ bbox, label, region, isLoggedIn }: { bbox: Bbox; label: string; region: string; isLoggedIn: boolean }) {
+  const navigate = useNavigate();
+  const [title, setTitle] = useState(label);
+  const [question, setQuestion] = useState("");
+  const geometry = { type: "Polygon" as const, coordinates: bboxToPolygon(bbox.w, bbox.s, bbox.e, bbox.n).coordinates };
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const { investigation_id } = await investigationsApi.create({
+        slug: `place-${Date.now()}`, title: title.trim(), questions: question.trim() ? [question.trim()] : [],
+      });
+      try { await investigationsApi.setAoi(investigation_id, label, geometry); }
+      catch (err) { throw new PartialSave(investigation_id, err); }
+      return investigation_id;
+    },
+  });
+  // Guest: the area is held server-side for 15 minutes (cookie only) and offered after sign-in.
+  const handoff = useMutation({ mutationFn: () => handoffApi.save(geometry, label, region), onSuccess: () => navigate("/handoff") });
+
+  const savedId = save.data;
+  if (savedId) {
+    return (
+      <div role="status">
+        <p style={note}>Saved as an investigation. Blind spots and other ways of knowing are worked out there.</p>
+        <Link to={screenPath("compare", savedId)} style={{ display: "block", fontSize: 12, color: C.warn, marginBottom: 6 }}>Open the Comparison Studio →</Link>
+        <Link to={screenPath("blind-spots", savedId)} style={{ ...primary, display: "block", textDecoration: "none", marginBottom: 6 }}>Open Blind Spot Explorer →</Link>
+        <Link to={screenPath("ways-of-knowing", savedId)} style={{ fontSize: 12, color: C.warn }}>Open Many Ways of Knowing →</Link>
+      </div>
+    );
+  }
+  if (!isLoggedIn) {
+    return (
+      <>
+        <p style={note}>Blind Spot Explorer and Many Ways of Knowing work on a saved investigation. Sign in to save this area; nothing is saved until you do.</p>
+        <button type="button" style={primary} disabled={handoff.isPending} onClick={() => handoff.mutate()}>
+          {handoff.isPending ? "Keeping this area…" : "Sign in to save this area →"}
+        </button>
+        {handoff.error && <ErrorMessage error={handoff.error} />}
+      </>
+    );
+  }
+  const partial = save.error instanceof PartialSave ? save.error : null;
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (title.trim()) save.mutate(); }}>
+      <p style={note}>Blind Spot Explorer and Many Ways of Knowing work on a saved investigation. Nothing is saved until you press Save.</p>
+      <label style={{ display: "block", fontSize: 11, color: C.ink, marginBottom: 6 }}>Investigation title
+        <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 2, padding: "5px 7px", fontSize: 12, border: `1px solid ${C.line}`, borderRadius: 6 }} />
+      </label>
+      <label style={{ display: "block", fontSize: 11, color: C.ink, marginBottom: 8 }}>Your question (optional)
+        <input value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={2000} style={{ display: "block", width: "100%", boxSizing: "border-box", marginTop: 2, padding: "5px 7px", fontSize: 12, border: `1px solid ${C.line}`, borderRadius: 6 }} />
+      </label>
+      <button type="submit" style={primary} disabled={save.isPending || !title.trim()}>
+        {save.isPending ? "Saving…" : "Save this area as an investigation"}
+      </button>
+      {partial
+        ? <p role="alert" style={{ ...note, color: "#9B2C2C", marginTop: 6 }}>{partial.message} <Link to={`/investigations/${partial.investigationId}`}>Open the investigation to set its area</Link></p>
+        : save.error && <ErrorMessage error={save.error} />}
+    </form>
+  );
+}
+
+// ─── Main page ────────────────────────────────────────────────────────────────
+export function PlaceObservatoryPage() {
+  const navigate = useNavigate();
+  const selection = usePlaceSelection();
+  const narrow = useNarrow();
+  const isLoggedIn = !!useSession()?.authenticated;
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [compareKeys, setCompareKeys] = useState<string[]>([]);
+  const [leftTab, setLeftTab] = useState<"observations" | "about">("observations");
+
+  // In memory only. No selection (reload, direct link) -> the page asks for a place below.
+  const bbox: Bbox = selection?.bbox ?? { w: 0, s: 0, e: 0, n: 0 };
+  const label = selection?.label || "Selected area";
+  const region = selection?.region ?? "";
+  const win = selection?.window ?? defaultWindow();
+
+  // Source list: derived from the public capability registry projection, not hard-coded.
+  const registry = useQuery({ queryKey: ["ways-of-knowing", "public", null], queryFn: () => questionsApi.publicWaysOfKnowing(null), staleTime: 60_000 });
+  const sourceMethods = (registry.data?.all_methods ?? []).filter((m) => m.pathway === "remote_sensing" || m.pathway === "field_measurement");
+  const discovery = useQuery({
+    queryKey: ["observatory-discovery", bbox.w, bbox.s, bbox.e, bbox.n, win.start, win.end],
+    queryFn: ({ signal }) => discoveryApi.search({  // keyed by area: superseded requests abort
+      provider: PROVIDER, collection: COLLECTION,
+      aoi: bboxToPolygon(bbox.w, bbox.s, bbox.e, bbox.n),
+      datetime: { start: `${win.start}T00:00:00Z`, end: `${win.end}T23:59:59Z` },
+      maxItems: MAX_ITEMS,
+    }, signal),
+    enabled: selection !== null,
+    retry: false,
+  });
+
+  if (selection === null) {
+    return (
+      <main style={{ display: "flex", height: "100vh", alignItems: "center", justifyContent: "center", background: C.paper }}>
+        <div style={{ textAlign: "center" }}>
+          <p style={{ color: C.muted, marginBottom: 16 }}>No area selected. Areas are kept in this tab only and are not in the link.</p>
+          <Link to="/map" style={{ color: C.ink, fontWeight: 600 }}>← Choose an area on the map</Link>
+        </div>
+      </main>
+    );
+  }
+
+  const d = discovery.data;
+  const items = d?.items ?? [];
+  const rows = groupObservations(items);
+  const truncated = d?.truncated === true;
+  const distinct = d?.distinct_acquisitions ?? rows.length;
+  const unknownIdentity = d?.unknown_identity ?? rows.filter((r) => !r.identityKnown).length;
+  const selected = rows.find((r) => r.key === selectedKey) ?? null;
+  const compareRows = compareKeys.map((k) => rows.find((r) => r.key === k)).filter((r): r is Observation => !!r);
+  const latest = rows[0]?.first.acquired_at;
+  const period = `${formatDate(`${win.start}T00:00:00Z`)} to ${formatDate(`${win.end}T00:00:00Z`)}`;
+
+  function toggleCompare(k: string) {
+    setCompareKeys((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : prev.length < 2 ? [...prev, k] : prev);
+  }
+  function openCompare() {
+    if (compareRows.length !== 2 || !selection) return;
+    const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first });
+    setPlaceSelection({ ...selection, compare: [pick(compareRows[0]), pick(compareRows[1])] });
+    navigate("/explore/compare");
+  }
+
+  const discoveryState = discovery.isLoading ? <div style={{ padding: "12px 20px" }}><Spinner label="Searching the Sentinel-2 catalogue…" /></div>
+    : discovery.error ? (
+      <div role="alert" style={{ margin: "8px 20px", padding: 10, borderRadius: 8, background: "#F8E5E0", fontSize: 12, color: "#7A2E1E", lineHeight: 1.5 }}>
+        <strong>Discovery unavailable: this is not the same as no scenes.</strong> {describeDiscoveryError(discovery.error)}
+        <div><button type="button" onClick={() => discovery.refetch()} style={{ marginTop: 6, fontSize: 11, padding: "3px 10px", borderRadius: 6, border: "1px solid #7A2E1E", background: "transparent", color: "#7A2E1E", cursor: "pointer" }}>Try again</button></div>
+      </div>
+    ) : d && items.length === 0 ? (
+      <div style={{ padding: "8px 20px", fontSize: 12, color: C.warn, lineHeight: 1.5 }}>
+        No Sentinel-2 scenes matched this area and period: a possible observation gap. Not finding scenes is not evidence that nothing is there.
+      </div>
+    ) : truncated ? (
+      <div role="status" style={{ margin: "4px 20px 8px", padding: 8, borderRadius: 8, background: "#F3E8D6", fontSize: 11, color: "#6B4A1A", lineHeight: 1.5 }}>
+        At least {items.length} scene records; results are capped at {MAX_ITEMS}, so this list is incomplete. Narrow the period on the map to see all of them.
+      </div>
+    ) : null;
+
+  const leftPanel = (
+    <div style={{ width: narrow ? "auto" : 300, flexShrink: 0, background: C.paper, borderRight: narrow ? undefined : `1px solid ${C.line}`, display: "flex", flexDirection: "column", overflow: narrow ? "visible" : "hidden" }}>
+      <div style={{ padding: "14px 20px 10px", flexShrink: 0 }}>
+        <Link to="/map" style={{ fontSize: 11, color: C.muted, textDecoration: "none", display: "inline-block", marginBottom: 10 }}>← Back to map</Link>
+        <h1 style={{ margin: "0 0 4px", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 24, fontWeight: 700, color: C.ink, lineHeight: 1.15 }}>{label}</h1>
+        <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>{bboxArea(bbox)}{region ? ` • ${region}` : ""}</div>
+        <div style={{ fontSize: 11, color: C.body, marginBottom: 4 }}>
+          {selection.origin === "user" ? "User-defined area" : `Bounding box of the searched place "${label}", not its boundary`}
+        </div>
+        <div style={{ fontSize: 11, color: C.body }}>Period: {period}{selection.window ? "" : " (default: last 12 months)"}</div>
+      </div>
+
+      <div role="group" aria-label="Panel" style={{ display: "flex", borderBottom: `1px solid ${C.line}`, padding: "0 20px", flexShrink: 0 }}>
+        {(["observations", "about"] as const).map((t) => (
+          <button type="button" key={t} aria-pressed={leftTab === t} onClick={() => setLeftTab(t)} style={{
+            padding: "7px 10px 6px", fontSize: 12, fontWeight: leftTab === t ? 600 : 400, background: "none", border: "none", cursor: "pointer",
+            borderBottom: leftTab === t ? `2px solid ${C.ink}` : "2px solid transparent", marginBottom: -1, color: leftTab === t ? C.ink : C.muted, textTransform: "capitalize", fontFamily: "inherit",
+          }}>{t}</button>
+        ))}
+      </div>
+
+      {leftTab === "about" ? (
+        <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px", fontSize: 12, color: C.body, lineHeight: 1.6 }}>
+          <p style={{ marginTop: 0 }}>This screen lists what the connected catalogue holds for this area and period. Each system has its own geometry, revisit and detection limits; only one system is connected so far.</p>
+          <p style={{ fontStyle: "italic", color: C.muted }}>Non-detection is not absence. Unknown is not zero. Missing is not unchanged.</p>
+        </div>
+      ) : (
+        <div style={{ flex: 1, overflowY: "auto", maxHeight: narrow ? "55vh" : undefined }}>
+          <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "10px 20px 6px" }}>What have different systems observed?</h2>
+          <ul style={{ listStyle: "none", margin: "0 0 8px", padding: "0 20px", fontSize: 12 }}>
+            {sourceMethods.map((m) => {
+              const searched = m.id === "optical_multispectral" && m.availability === "connected";  // the only source this screen searches
+              const status = searched ? (discovery.isLoading ? "searching…" : discovery.error ? "unavailable" : `${truncated ? "at least " : ""}${distinct} acquisition${distinct === 1 ? "" : "s"}`)
+                : m.availability === "connected" ? "connected: not searched on this screen"
+                : m.availability === "not_connected" ? "not connected: not searched"
+                : "needs fieldwork: not a catalogue source";
+              return (
+                <li key={m.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: `1px solid ${C.sel}`, color: searched ? C.body : C.muted }}>
+                  <span style={{ color: searched ? C.ink : C.muted, fontWeight: searched ? 600 : 400 }}>{m.label}</span><span>{status}</span>
+                </li>
+              );
+            })}
+            {registry.isError && <li style={{ color: C.muted, padding: "5px 0" }}>The source list could not be read; other systems are not shown, which says nothing about them.</li>}
+          </ul>
+          {discoveryState}
+          {rows.length > 0 && (
+            <>
+              <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 20px 2px" }}>Acquisitions</h2>
+              <p style={{ fontSize: 10, color: C.muted, margin: "0 20px 4px" }}>Select one to inspect it. Tick two to compare them.</p>
+              {rows.map((r) => {
+                const on = r.key === selectedKey;
+                const date = formatDate(r.first.acquired_at);
+                return (
+                  <div key={r.key} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 20px", background: on ? C.sel : "transparent", borderBottom: `1px solid ${C.sel}` }}>
+                    <button type="button" aria-pressed={on} onClick={() => setSelectedKey(on ? null : r.key)}
+                      style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 10, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}>
+                      <Thumb obs={r} size={40} />
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: "block", fontSize: 12, fontWeight: 600, color: C.ink }}>{platformName(r.first)} · {date}</span>
+                        <span style={{ display: "block", fontSize: 10, color: C.muted }}>
+                          {r.items.length} scene record{r.items.length === 1 ? "" : "s"}{r.identityKnown ? "" : " · identity unknown"} · scene cloud {sceneCloud(r.first)}
+                        </span>
+                      </span>
+                    </button>
+                    <input type="checkbox" aria-label={`Compare ${platformName(r.first)}, ${date}`} checked={compareKeys.includes(r.key)}
+                      disabled={!compareKeys.includes(r.key) && compareKeys.length >= 2} onChange={() => toggleCompare(r.key)} />
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const rightPanel = (
+    <div style={{ width: narrow ? "auto" : 300, flexShrink: 0, background: C.paper, borderLeft: narrow ? undefined : `1px solid ${C.line}`, display: "flex", flexDirection: "column", overflowY: narrow ? "visible" : "auto" }}>
+      <Section title="✦ Key Insights">
+        {discovery.isLoading ? <p style={note}>Searching…</p>
+          : discovery.error ? <p style={note}>No facts yet: the catalogue search failed, so nothing is known about this area.</p>
+          : <ul style={{ ...note, paddingLeft: 16 }}>
+              <li>{truncated ? "At least " : ""}{distinct} distinct Sentinel-2 acquisition{distinct === 1 ? "" : "s"} between {period}.</li>
+              {latest && <li>Latest acquisition: {formatDate(latest)}.</li>}
+              {items.length > rows.length && <li>{items.length} scene records were grouped into acquisitions (one acquisition can span several tiles).</li>}
+              {unknownIdentity > 0 && <li>{unknownIdentity} scene record{unknownIdentity === 1 ? "" : "s"} could not be matched to an acquisition and {unknownIdentity === 1 ? "is" : "are"} listed separately.</li>}
+            </ul>}
+      </Section>
+
+      <Section title="Sensor Passport">
+        {selected
+          ? <>
+              <p style={{ ...note, color: C.muted }}>Read live from the provider for {platformName(selected.first)}, {formatDate(selected.first.acquired_at)}. Not registered as evidence.</p>
+              <CandidatePassport provider={selected.first.provider_id} collection={selected.first.collection_id} itemId={selected.first.provider_item_id} />
+            </>
+          : <p style={note}>Select an acquisition to read its Sensor Passport.</p>}
+      </Section>
+
+      <Section title="⚠ Areas of Uncertainty" tone="warn">
+        <ul style={{ ...note, paddingLeft: 16 }}>
+          <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A on Earth Search only."}</li>
+          <li>Radar, Landsat, weather models and ground sensors are not connected. Their absence here says nothing about the place.</li>
+          <li>Scene cloud cover describes the whole scene, not this area. Usable coverage of the area is computed in a saved investigation.</li>
+          <li>Sentinel-2's 10 m grid spacing is nominal; effective resolution is coarser and varies.</li>
+        </ul>
+      </Section>
+
+      <Section title="Next steps">
+        <button type="button" style={{ ...primary, marginBottom: 4, opacity: compareRows.length === 2 ? 1 : 0.5, cursor: compareRows.length === 2 ? "pointer" : "not-allowed" }}
+          disabled={compareRows.length !== 2} aria-describedby="compare-reason" onClick={openCompare}>
+          Compare observations →
+        </button>
+        <p id="compare-reason" style={{ ...note, color: C.muted }}>
+          {compareRows.length === 2 ? "Opens the two ticked acquisitions side by side." : `Tick two acquisitions to compare (${compareRows.length} of 2 chosen).`}
+        </p>
+        <p style={{ ...note, marginTop: 8 }}>
+          <Link to="/explore/blind-spots" style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
+          <Link to="/explore/ways-of-knowing" style={{ color: C.warn }}>Many ways of knowing →</Link>{" · "}
+          <Link to="/explore/question-lab" style={{ color: C.warn }}>Ask a question →</Link>
+        </p>
+        <SaveArea bbox={bbox} label={label} region={region} isLoggedIn={isLoggedIn} />
+      </Section>
+    </div>
+  );
+
+  return (
+    <div style={{ display: "flex", height: narrow ? "auto" : "100vh", minHeight: "100vh", overflow: narrow ? "visible" : "hidden", fontFamily: "inherit" }}>
+      {!narrow && <NarrowSidebar activePath="/map" />}
+      <main style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: narrow ? "column" : "row", overflow: narrow ? "visible" : "hidden" }}>
+        {leftPanel}
+        <div style={{ flex: narrow ? "none" : 1, height: narrow ? "70vh" : undefined, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          <ObservatoryMap bbox={bbox} label={label} selected={selected} />
+          <ObservationRibbon rows={rows} selectedKey={selectedKey} onSelect={setSelectedKey} />
+        </div>
+        {rightPanel}
+      </main>
+    </div>
+  );
+}

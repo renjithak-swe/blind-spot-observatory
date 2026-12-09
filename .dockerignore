@@ -1,0 +1,17 @@
+# Build context for apps/api and worker images: never ship local secrets, caches or tests.
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/node_modules
+**/.playwright-cli
+apps/api/tests
+worker/tests
+apps/web
+docs
+challenge
+.git

@@ -1,0 +1,107 @@
+name: CI
+
+# Steps call Makefile targets only, so scripts/ci_local.sh runs the same commands.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}  # every main commit keeps its result
+
+jobs:
+  python:
+    name: API + worker — migrations, tests, lint/type ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Same image and credentials as infra/docker-compose.test.yml (disposable test DB, no secret).
+        image: postgis/postgis:16-3.5-alpine@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
+        env:
+          POSTGRES_DB: bso_test
+          POSTGRES_USER: bso_test
+          POSTGRES_PASSWORD: bso_test_only
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U bso_test -d bso_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      BSO_TEST_DATABASE_URL: postgresql+asyncpg://bso_test:bso_test_only@127.0.0.1:55432/bso_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+      - name: Install (lockfile-exact; --locked fails if uv.lock is stale)
+        run: uv sync --locked --all-packages --all-extras
+      - name: Migration round-trip
+        run: make migrate-roundtrip
+      - name: Tests (API + worker)
+        run: make test
+      - name: Lint/type ratchet
+        if: ${{ !cancelled() }}  # report new lint/type debt even when tests fail
+        run: make ratchet
+
+  images:
+    # Owner item 4: pinned Trivy binary (sha256-checked by the script; no trivy-action/setup-trivy),
+    # vulnerability scanner only, nothing uploaded. Fails on CRITICAL without a dated exception.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+      - name: Image vulnerability scan
+        run: make image-scan
+
+  web:
+    name: Web — typecheck, build, assets, security regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install, typecheck, build
+        run: make web-check
+      - name: Referenced assets exist
+        if: ${{ !cancelled() }}
+        run: make check-assets
+      - name: Raw-HTML sink guard + URL policy unit tests
+        if: ${{ !cancelled() }}
+        run: make web-security
+      - name: Install Playwright browser (version from package-lock.json)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: npx --no-install playwright install --with-deps chromium  # fail closed if npm ci did not install it
+      - name: Security regressions in a real browser (Playwright)
+        if: ${{ !cancelled() }}
+        run: make web-e2e
+      - name: Upload Playwright traces on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: apps/web/test-results/
+          retention-days: 7

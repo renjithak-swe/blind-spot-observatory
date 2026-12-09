@@ -1,0 +1,36 @@
+# BSO provider configuration
+# collection keys are BSO identifiers; .id is the STAC collection id on that provider.
+# asset_hosts: trusted hosts for asset-access verification (HEAD requests).
+# Keep this list current with actual fixture observations.
+
+[providers.copernicus]
+endpoint = "https://stac.opensearch.dataspace.copernicus.eu/v1"
+enabled = true
+timeout_seconds = 30
+max_items = 100
+# resolved: new CDSE endpoint (old deprecated 2027-01-12)
+# Note: band assets use s3:// scheme (NOT_HTTP_SCHEME); only thumbnail/Product use https.
+# asset_hosts covers the https assets verified from live fixtures (2026-11-30).
+asset_hosts = [
+    "zipper.dataspace.copernicus.eu",
+    "catalogue.dataspace.copernicus.eu",
+]
+
+[providers.copernicus.collections.sentinel2_l2a]
+id = "sentinel-2-l2a"
+product_family = "sentinel-2-l2a"
+
+[providers.earth_search]
+endpoint = "https://earth-search.aws.element84.com/v1"
+enabled = true
+timeout_seconds = 30
+max_items = 100
+# Verified from live fixtures (2026-11-30): COG assets served from S3.
+asset_hosts = [
+    "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com",
+    "earth-search.aws.element84.com",
+]
+
+[providers.earth_search.collections.sentinel2_l2a_collection1]
+id = "sentinel-2-c1-l2a"
+product_family = "sentinel-2-l2a"

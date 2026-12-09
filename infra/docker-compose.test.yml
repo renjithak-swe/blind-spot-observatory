@@ -1,0 +1,22 @@
+# Disposable test database. A separate compose project (bso-test), so `down -v` can never touch the dev stack.
+# Data lives in tmpfs: every `up` starts from an empty database.
+#   docker compose -f infra/docker-compose.test.yml up -d --quiet-pull --wait
+#   export BSO_TEST_DATABASE_URL=postgresql+asyncpg://bso_test:bso_test_only@127.0.0.1:55432/bso_test
+name: bso-test
+services:
+  db-test:
+    build: ./db  # same patched PostGIS image as dev/prod (infra/db/Dockerfile)
+    image: bso-db:local
+    environment:
+      POSTGRES_DB: bso_test
+      POSTGRES_USER: bso_test
+      POSTGRES_PASSWORD: ${BSO_TEST_DB_PASSWORD:-bso_test_only}
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bso_test -d bso_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

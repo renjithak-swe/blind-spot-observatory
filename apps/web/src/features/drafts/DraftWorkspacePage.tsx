@@ -1,0 +1,86 @@
+// reusable private draft workspace (no original mockup: engineering infrastructure UI that the
+// pathway screens 07-11 will embed). Explicit save, revision conflict handling, explicit discard,
+// consent, disclosure preview, submission with reasons. Content lives in memory and on the server only:
+// no localStorage, so a shared device keeps nothing after sign-out.
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { draftsApi } from "./api";
+import { DraftSharePanel } from "./DraftSharePanel";
+import { ScreenShell, card } from "../../shared/components/ScreenShell";
+import { ErrorMessage } from "../../shared/components/ErrorMessage";
+import { Spinner } from "../../shared/components/Spinner";
+import { useSession } from "../../shared/api/useSession";
+import { C } from "../explore/pages/PlaceObservatoryPage";
+
+export function DraftListPage() {
+  const { id } = useParams<{ id: string }>();
+  const nav = useNavigate();
+  const signedIn = useSession()?.authenticated === true;
+  const drafts = useQuery({ queryKey: ["my-drafts"], queryFn: draftsApi.mine, enabled: signedIn });
+  const create = useMutation({ mutationFn: () => draftsApi.create(id!, "OBSERVATION", "SITUATED", { account: "" }), onSuccess: (r) => nav(`/investigations/${id}/drafts/${r.contribution_id}`) });
+  return (
+    <ScreenShell back={{ to: `/investigations/${id}`, label: "Back to the investigation" }} title="My private drafts" subtitle="Only you can see a draft until you choose otherwise.">
+      {!signedIn ? <p role="status">Sign in to write a draft. Nothing is stored for guests.</p> : (
+        <section style={card}>
+          <button type="button" onClick={() => create.mutate()} disabled={create.isPending} style={{ padding: "8px 16px", borderRadius: 10, border: "none", background: C.ink, color: C.paper, cursor: "pointer", fontFamily: "inherit" }}>+ Start a private draft</button>
+          <p style={{ fontSize: 11, color: C.muted }}>Starting a draft stores an empty private draft for you on the server; discard it any time.</p>
+          {create.error && <ErrorMessage error={create.error} />}
+          {drafts.isLoading ? <Spinner label="Loading drafts…" /> : drafts.error ? <ErrorMessage error={drafts.error} />
+            : drafts.data?.length ? <ul style={{ paddingLeft: 18 }}>{drafts.data.filter((d) => d.investigation_id === id).map((d) => (
+              <li key={d.id}><Link to={`/investigations/${id}/drafts/${d.id}`} style={{ color: C.warn }}>Draft (revision {d.revision})</Link> <span style={{ fontSize: 11, color: C.muted }}>updated {d.updated_at.slice(0, 16)}</span></li>))}</ul>
+            : <p style={{ fontSize: 13 }}>You have no private drafts.</p>}
+        </section>
+      )}
+    </ScreenShell>
+  );
+}
+
+export function DraftWorkspacePage() {
+  const { id, cid } = useParams<{ id: string; cid: string }>();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const d = useQuery({ queryKey: ["draft", cid], queryFn: () => draftsApi.get(cid!) });
+  const [text, setText] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<{ current_revision: number; current_content: { account?: string } } | null>(null);
+  useEffect(() => { if (d.data && text === null) setText(d.data.content.account ?? ""); }, [d.data, text]);
+  const save = useMutation({
+    mutationFn: () => draftsApi.save(cid!, d.data!.revision, { ...d.data!.content, account: text ?? "" }),
+    onSuccess: () => { setConflict(null); void qc.invalidateQueries({ queryKey: ["draft", cid] }); },
+    onError: (e: Error) => { try { const b = JSON.parse(e.message); if (b.error === "revision_conflict") setConflict(b); } catch { /* shown below */ } },
+  });
+  const dirty = d.data && text !== null && text !== (d.data.content.account ?? "");
+  const submitted = d.data?.status !== "DRAFT";
+
+  return (
+    <ScreenShell back={{ to: `/investigations/${id}/drafts`, label: "Back to my drafts" }} title="Your draft" subtitle="In your own words. Saved only when you press Save.">
+      {d.isLoading ? <Spinner label="Loading…" /> : d.error ? <ErrorMessage error={d.error} /> : d.data && (
+        <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", alignItems: "start" }}>
+          <section style={card} aria-labelledby="dw-text">
+            <h2 id="dw-text" style={{ margin: "0 0 6px", fontSize: 17, color: C.ink }}>What did you observe? <span style={{ fontSize: 11, color: C.muted }}>revision {d.data.revision} · {submitted ? "submitted" : "private draft"}</span></h2>
+            <textarea aria-label="Your account" rows={7} maxLength={20000} disabled={submitted} value={text ?? ""} onChange={(e) => setText(e.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", padding: 8, fontFamily: "inherit", fontSize: 14, border: `1px solid ${C.line}`, borderRadius: 8 }} />
+            <p style={{ fontSize: 11, color: C.muted, margin: "4px 0" }}>This is saved as you wrote it. Nothing here is turned into a measurement.</p>
+            {!submitted && <>
+              <button type="button" disabled={!dirty || save.isPending} onClick={() => save.mutate()} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: C.ink, color: C.paper, cursor: dirty ? "pointer" : "not-allowed", fontFamily: "inherit" }}>
+                {save.isPending ? "Saving…" : "Save draft"}</button>
+              {dirty && <span style={{ marginLeft: 8, fontSize: 12, color: C.warn }}>Unsaved changes</span>}
+            </>}
+            {save.isSuccess && !dirty && <span role="status" style={{ marginLeft: 8, fontSize: 12 }}>Saved.</span>}
+            {conflict && (
+              <div role="alert" style={{ marginTop: 8, padding: 8, border: `1px solid ${C.warn}`, borderRadius: 8, fontSize: 12 }}>
+                This draft changed elsewhere (now revision {conflict.current_revision}). Nothing was overwritten.
+                <div style={{ marginTop: 4 }}>
+                  <button type="button" onClick={() => { setText(conflict.current_content.account ?? ""); setConflict(null); void qc.invalidateQueries({ queryKey: ["draft", cid] }); }}>Load the newer version (discard my edit)</button>{" "}
+                  <button type="button" onClick={() => { void qc.invalidateQueries({ queryKey: ["draft", cid] }).then(() => setConflict(null)); }}>Keep mine and save again on top</button>
+                </div>
+              </div>)}
+            {save.error && !conflict && <ErrorMessage error={save.error} />}
+            <p style={{ fontSize: 11, color: C.muted, marginTop: 10 }}>On a shared device: sign out when you finish. Drafts are kept on the server under your account, not in this browser.</p>
+          </section>
+
+          <DraftSharePanel cid={cid!} draft={d.data} dirty={!!dirty} onDiscarded={() => nav(`/investigations/${id}/drafts`)} />
+        </div>)}
+    </ScreenShell>
+  );
+}

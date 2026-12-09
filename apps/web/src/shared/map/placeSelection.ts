@@ -1,0 +1,38 @@
+/**
+ * The place a guest is exploring, held in memory only (no geometry in URLs).
+ *
+ * Pages pass the selection through this store instead of query parameters, so a bbox never
+ * lands in browser history, server logs or a shared link. It is lost on reload; keeping an
+ * exploration across sign-in is the explicit handoff. Cleared on sign-out.
+ */
+import { useSyncExternalStore } from "react";
+import type { CandidateItem } from "../../features/discovery/api";
+
+export interface Bbox { w: number; s: number; e: number; n: number }
+// origin: "place" = the bounding box of a searched place (not its boundary); "user" = drawn,
+// moved or typed by the user. window: the inquiry period chosen on Map and Area Selection (YYYY-MM-DD).
+// compare: the two catalogue candidates chosen on Place Observatory for the Comparison Studio (03a).
+export interface PlaceSelection { bbox: Bbox; label: string; region: string; origin?: "place" | "user";
+  window?: { start: string; end: string }; compare?: [CompareCandidate, CompareCandidate] }
+export interface CompareCandidate { provider: string; collection: string; itemId: string; acquiredAt: string; item: CandidateItem }
+
+let current: PlaceSelection | null = null;
+const listeners = new Set<() => void>();
+
+export function setPlaceSelection(next: PlaceSelection | null): void {
+  current = next;
+  listeners.forEach((l) => l());
+}
+
+export function getPlaceSelection(): PlaceSelection | null {
+  return current;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function usePlaceSelection(): PlaceSelection | null {
+  return useSyncExternalStore(subscribe, getPlaceSelection);
+}

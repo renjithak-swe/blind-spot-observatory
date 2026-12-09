@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.uv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Node
+node_modules/
+apps/web/dist/
+
+# Data and reports
+data/
+reports/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+infra/postgres/data/
+
+# Playwright and tool caches
+.playwright-cli/
+apps/api/.playwright-cli/
+
+# Playwright run output
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Unverified assets kept out of public/ (never served or committed)
+apps/web/.unverified-assets/
+# Production secrets for compose; only prod.env.example is tracked
+prod.env
