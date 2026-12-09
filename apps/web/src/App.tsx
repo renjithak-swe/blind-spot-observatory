@@ -16,6 +16,7 @@ import { GovernancePage, MyContributionsPage, ReviewQueuePage, ReviewRecordPage 
 import { PerspectivesGatewayPage } from "./features/perspectives/PerspectivesGatewayPage";
 import { PathwayPage } from "./features/perspectives/PathwayPage";
 import { ProposalDesignPage, ProposalStudioPage, ProposalWorkspacePage } from "./features/proposals/ProposalStudioPages";
+import { ConstellationPage } from "./features/constellation/ConstellationPage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -46,6 +47,7 @@ export default function App() {
         <Route path="/explore/ways-of-knowing" element={<WaysOfKnowingPage />} />
         <Route path="/explore/question-lab" element={<QuestionLabPage />} />
         <Route path="/investigations/:id/compare" element={<ComparisonStudioPage />} />
+        <Route path="/investigations/:id/perspectives" element={<ConstellationPage />} />
         <Route path="/investigations/:id/drafts" element={<DraftListPage />} />
         <Route path="/investigations/:id/drafts/:cid" element={<DraftWorkspacePage />} />
         <Route path="/investigations/:id/blind-spots" element={<BlindSpotExplorerPage />} />

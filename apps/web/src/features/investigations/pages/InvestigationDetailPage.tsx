@@ -313,6 +313,8 @@ export function InvestigationDetailPage() {
               <Link to={screenPath("ways-of-knowing", inv.id)}>Many Ways of Knowing →</Link>{" · "}
               <Link to={screenPath("question-lab", inv.id)}>Question Lab →</Link>{" · "}
               <Link to={`/investigations/${inv.id}/drafts`}>My private drafts →</Link>{" · "}
+              <Link to={`/investigations/${inv.id}/perspectives`}>Collective perspectives →</Link>{" · "}
+              <Link to="/proposals">Observe differently →</Link>{" · "}
               <Link to="/review">Review & governance →</Link>
             </p>
             <div className="page-header">
