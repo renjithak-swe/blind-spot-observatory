@@ -166,11 +166,10 @@ export function WaysOfKnowingPage() {
               {ctx.investigationId ? `${data.inputs.evidence_count} registered evidence item(s); ${data.inputs.spatial_missingness_assessments ?? 0} missing-map assessment(s). ` : "No saved area: existing evidence is not consulted. "}
               Recommendations use: {data.inputs.used.join(", ").replaceAll("_", " ")}. Not used: {data.inputs.not_used.join(", ").replaceAll("_", " ")}.
             </p>
-            <Link to={ctx.investigationId ? `/investigations/${ctx.investigationId}?tab=interpretations` : "/investigations"}
+            <Link to="/perspectives"
               style={{ ...darkCard, display: "inline-block", padding: "9px 16px", borderRadius: 10, textDecoration: "none", fontSize: 13 }}>
               Contribute a perspective →
             </Link>
-            <p style={{ fontSize: 11, color: C.muted }}>Interim: opens the investigation's contribution form until the Perspectives Gateway (Screen 06, M10).</p>
           </section>
         </div>
       )}
