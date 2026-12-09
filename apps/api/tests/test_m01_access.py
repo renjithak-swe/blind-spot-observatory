@@ -83,6 +83,12 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/consent/options"): "public",
     ("POST", "/api/v1/contribution-drafts"): "write",
     ("GET", "/api/v1/me/contribution-drafts"): "authenticated",
+    ("GET", "/api/v1/me/contributions"): "owner",  # the caller's own list; covered by test_m09_dialogue.py
+    ("GET", "/api/v1/review/queue"): "owner",
+    ("GET", "/api/v1/contributions/{contribution_id}/dialogue"): "owner",  # participants only
+    ("POST", "/api/v1/contributions/{contribution_id}/dialogue"): "owner",
+    ("POST", "/api/v1/investigations/{investigation_id}/reviewer-assignments"): "steward",
+    ("DELETE", "/api/v1/reviewer-assignments/{assignment_id}"): "steward",
     ("GET", "/api/v1/contributions/{contribution_id}/draft"): "owner",
     ("PUT", "/api/v1/contributions/{contribution_id}/draft"): "owner",
     ("DELETE", "/api/v1/contributions/{contribution_id}/draft"): "owner",
@@ -254,7 +260,7 @@ async def scene() -> Any:
 _PARAM_IDS = {"investigation_id": "inv", "claim_id": "claim", "assessment_id": "ca", "disagreement_id": "dis",
               "contribution_id": "visible_contrib", "withdrawal_id": "wdr", "evidence_id": "ev", "version_id": "ver",
               "other_version_id": "ver",
-              "limitation_id": "lim", "asset_id": "asset", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
+              "limitation_id": "lim", "asset_id": "asset", "assignment_id": "asset", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
 
 
 def _url(path: str, ids: dict[str, str]) -> str:
