@@ -89,6 +89,10 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/contributions/{contribution_id}/revisions"): "owner",
     ("GET", "/api/v1/contributions/{contribution_id}/disclosure-preview"): "owner",
     ("POST", "/api/v1/contributions/{contribution_id}/submit"): "owner",
+    ("POST", "/api/v1/contributions/{contribution_id}/assets"): "owner",
+    ("GET", "/api/v1/contributions/{contribution_id}/assets"): "owner",
+    ("GET", "/api/v1/contribution-assets/{asset_id}/content"): "owner",
+    ("DELETE", "/api/v1/contribution-assets/{asset_id}"): "owner",
     ("GET", "/api/v1/contributions/{contribution_id}"): "visible",
     ("POST", "/api/v1/contributions/{contribution_id}/consent"): "owner",
     ("GET", "/api/v1/contributions/{contribution_id}/evidence-links"): "visible",
@@ -194,7 +198,7 @@ async def scene() -> Any:
                             {"i": inv, "e": ev2})
             await s.execute(text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id) VALUES (CAST(:i AS uuid), :v)"),
                             {"i": inv, "v": ver2})
-        ids: dict[str, str] = {"inv": inv, "ev": str(ev), "ver": str(ver)}
+        ids: dict[str, str] = {"inv": inv, "ev": str(ev), "ver": str(ver), "asset": str(uuid4())}  # asset routes: 401 inventory only; behaviour in test_m08_media.py
         r = await a.post("/api/v1/comparison-assessments", {
             "investigation_id": inv, "purpose": "x", "suitability": "CONDITIONAL", "temporal_assessment": {},
             "spatial_assessment": {}, "spectral_assessment": {}, "processing_assessment": {}, "quality_assessment": {},
@@ -250,7 +254,7 @@ async def scene() -> Any:
 _PARAM_IDS = {"investigation_id": "inv", "claim_id": "claim", "assessment_id": "ca", "disagreement_id": "dis",
               "contribution_id": "visible_contrib", "withdrawal_id": "wdr", "evidence_id": "ev", "version_id": "ver",
               "other_version_id": "ver",
-              "limitation_id": "lim", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
+              "limitation_id": "lim", "asset_id": "asset", "experiment_id": "exp", "job_id": "job", "proposal_id": "prop"}
 
 
 def _url(path: str, ids: dict[str, str]) -> str:

@@ -16,13 +16,14 @@ import json
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from bso import policy
 from bso.auth import ActorDep
 from bso.db.session import DbDep
+from bso.modules.contributions import media
 
 router = APIRouter(tags=["contribution-drafts"])
 
@@ -206,7 +207,69 @@ async def submit(contribution_id: UUID, db: DbDep, actor: ActorDep) -> dict[str,
     why = eligibility(r.content, consent)
     if why:
         raise HTTPException(status_code=422, detail={"error": "not_eligible", "reasons": why})
-    d = digest(r.content, r.revision, consent)
+    assets = (await db.execute(text("SELECT sha256 FROM bso.contribution_asset WHERE contribution_id = CAST(:c AS uuid) ORDER BY created_at, id"), {"c": str(contribution_id)})).scalars().all()
+    d = digest({**r.content, "_assets": list(assets)}, r.revision, consent)
     await db.execute(text("""UPDATE bso.contribution SET status = 'SUBMITTED', submitted_digest = :d, submitted_at = now()
                              WHERE id = CAST(:c AS uuid)"""), {"d": d, "c": str(contribution_id)})
     return {"contribution_id": str(contribution_id), "status": "SUBMITTED", "revision": r.revision, "digest": d, "review_state": "NOT_REVIEWED"}
+
+
+# ---- sanitised image assets (M08-S2) -----------------------------------------------------------
+
+@router.post("/api/v1/contributions/{contribution_id}/assets", status_code=201)
+async def upload_asset(contribution_id: UUID, db: DbDep, actor: ActorDep, file: UploadFile = File(...), alt_text: str = Form(..., min_length=1, max_length=500)) -> dict[str, Any]:
+    await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
+    st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
+    if st != "DRAFT":
+        raise HTTPException(status_code=409, detail="Images can only be added to a private draft")
+    n = (await db.execute(text("SELECT count(*) FROM bso.contribution_asset WHERE contribution_id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
+    if n >= media.MAX_ASSETS_PER_DRAFT:
+        raise HTTPException(status_code=422, detail=f"At most {media.MAX_ASSETS_PER_DRAFT} images per draft")
+    if not alt_text.strip():
+        raise HTTPException(status_code=422, detail="Describe the image in a few words (alternative text)")
+    raw = await file.read(media.MAX_UPLOAD_BYTES + 1)  # bounded read; the client's filename and Content-Type are ignored
+    try:
+        clean = media.sanitize(raw)
+    except media.MediaRejected as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    row = (await db.execute(text("""INSERT INTO bso.contribution_asset (contribution_id, media_type, width, height, byte_size, sha256, alt_text, data)
+        VALUES (CAST(:c AS uuid), :m, :w, :h, :n, :s, :a, :d) RETURNING id::text"""),
+        {"c": str(contribution_id), "m": clean.media_type, "w": clean.width, "h": clean.height, "n": len(clean.data),
+         "s": hashlib.sha256(clean.data).hexdigest(), "a": alt_text.strip(), "d": clean.data})).one()
+    return {"asset_id": row.id, "media_type": clean.media_type, "width": clean.width, "height": clean.height, "byte_size": len(clean.data),
+            "note": "Re-encoded: location, camera and other embedded data were removed. The original file was not kept."}
+
+
+@router.get("/api/v1/contributions/{contribution_id}/assets")
+async def list_assets(contribution_id: UUID, db: DbDep, actor: ActorDep) -> list[dict[str, Any]]:
+    await policy.require_contribution(db, actor, contribution_id, "own")
+    rows = (await db.execute(text("""SELECT id::text AS id, media_type, width, height, byte_size, alt_text FROM bso.contribution_asset
+        WHERE contribution_id = CAST(:c AS uuid) ORDER BY created_at, id"""), {"c": str(contribution_id)})).fetchall()
+    return [dict(r._mapping) for r in rows]
+
+
+async def _asset_owner_check(db: Any, actor: Any, asset_id: UUID, lock: bool = False) -> Any:
+    r = (await db.execute(text("SELECT contribution_id FROM bso.contribution_asset WHERE id = CAST(:a AS uuid)"), {"a": str(asset_id)})).fetchone()
+    if r is None:
+        raise HTTPException(status_code=404, detail="Not Found")
+    await policy.require_contribution(db, actor, r.contribution_id, "own", lock=lock)  # 404 when not visible, 403 when visible but not yours
+    return r.contribution_id
+
+
+@router.get("/api/v1/contribution-assets/{asset_id}/content")
+async def asset_content(asset_id: UUID, db: DbDep, actor: ActorDep) -> Response:
+    """Authorised delivery only (owner in M08; scoped reviewer delivery arrives with M09). Never a reusable public URL."""
+    await _asset_owner_check(db, actor, asset_id)
+    r = (await db.execute(text("SELECT media_type, data FROM bso.contribution_asset WHERE id = CAST(:a AS uuid)"), {"a": str(asset_id)})).one()
+    return Response(content=bytes(r.data), media_type=r.media_type, headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-origin"})
+
+
+@router.delete("/api/v1/contribution-assets/{asset_id}", status_code=204)
+async def delete_asset(asset_id: UUID, db: DbDep, actor: ActorDep) -> None:
+    cid = await _asset_owner_check(db, actor, asset_id, lock=True)
+    st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(cid)})).scalar_one()
+    if st != "DRAFT":
+        raise HTTPException(status_code=409, detail="Only an image on a private draft can be removed here; a submitted one is withdrawn")
+    await db.execute(text("DELETE FROM bso.contribution_asset WHERE id = CAST(:a AS uuid)"), {"a": str(asset_id)})
