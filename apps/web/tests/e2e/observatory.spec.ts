@@ -96,7 +96,7 @@ test("acquisitions are grouped, the ribbon is keyboard-selectable, the table is 
   await expect(table).toContainText("Scene cloud (scene-wide)");
 });
 
-test("compare needs two acquisitions; saving is explicit and opens the Blind Spot Explorer", async ({ page }) => {
+test("compare needs at least two acquisitions; saving is explicit and opens the Blind Spot Explorer", async ({ page }) => {
   const calls = apiCalls(page);
   await mockApp(page, {
     "GET /api/v1/auth/session": SIGNED_IN,
@@ -107,11 +107,11 @@ test("compare needs two acquisitions; saving is explicit and opens the Blind Spo
   await openStudio(page);
   const compare = page.getByRole("button", { name: "Compare observations →" });
   await expect(compare).toBeDisabled();
-  await expect(page.getByText("Tick two acquisitions to compare (0 of 2 chosen).")).toBeVisible();
+  await expect(page.getByText("Tick 2 to 8 acquisitions to compare (0 of 8 chosen).")).toBeVisible();
   const boxes = page.getByRole("checkbox", { name: /^Compare / });
   await boxes.nth(0).check();
   await boxes.nth(1).check();
-  await expect(boxes.nth(2)).toBeDisabled();  // at most two
+  await expect(boxes.nth(2)).toBeEnabled();  // up to eight may be chosen
   await expect(compare).toBeEnabled();
 
   expect(calls.filter((c) => c.startsWith("POST /api/v1/investigations"))).toEqual([]);  // nothing saved yet
@@ -123,7 +123,7 @@ test("compare needs two acquisitions; saving is explicit and opens the Blind Spo
   await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/blind-spots$`));
 });
 
-test("Comparison Studio: two observations side by side, quantitative comparison disabled with its reason, no auto-save", async ({ page }) => {
+test("Comparison Studio: observations side by side, quantitative comparison disabled with its reason, no auto-save", async ({ page }) => {
   const calls = apiCalls(page);
   await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT });
   await openStudio(page);
@@ -135,7 +135,7 @@ test("Comparison Studio: two observations side by side, quantitative comparison 
   await expect(page.getByRole("heading", { name: "Comparison Studio" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Observation A" })).toContainText("23 Nov 2026");
   await expect(page.getByRole("region", { name: "Observation B" })).toContainText("13 Nov 2026");
-  await expect(page.getByRole("region", { name: "Observation timeline" })).toContainText("10 days apart");
+  await expect(page.getByRole("region", { name: "Observation timeline" })).toContainText("10 days from the first to the last");
   await expect(page.getByRole("button", { name: "Compare quantitatively" })).toBeDisabled();
   await expect(page.getByText("Not available yet: Difference, area statistics")).toBeVisible();
   await page.getByRole("region", { name: "Observation A" }).getByRole("button", { name: "Show sensor passport" }).click();
@@ -146,7 +146,7 @@ test("Comparison Studio: two observations side by side, quantitative comparison 
 test("Comparison Studio with nothing chosen says so", async ({ page }) => {
   await mockApp(page, {});
   await page.goto("/explore/compare");
-  await expect(page.getByRole("status")).toContainText("No two observations are chosen");
+  await expect(page.getByRole("status")).toContainText("No observations are chosen");
 });
 
 // Screen 01 (FIXTURE-BASED): entries and the How BSO works page; unavailable items say why, nothing is invented.
@@ -159,4 +159,30 @@ test("landing: Observe/Question/Participate entries, How the observatory works, 
   await page.getByRole("link", { name: "How the observatory works" }).click();
   await expect(page).toHaveURL(/\/how-it-works$/);
   await expect(page.getByText(/Not yet decided/)).toBeVisible();
+});
+
+
+test("up to eight acquisitions can be ticked, no more, and the Studio shows all of them", async ({ page }) => {
+  const many = Array.from({ length: 9 }, (_, i) => item(`S2_${i}`, `2026-11-${String(20 - i).padStart(2, "0")}T05:00:00Z`, `k${i}`));
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery({ items: many, total_returned: 9, total_matched: 9, distinct_acquisitions: 9, unknown_identity: 0 }) });
+  await openStudio(page);
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  for (let i = 0; i < 8; i++) await boxes.nth(i).check();
+  await expect(boxes.nth(8)).toBeDisabled();  // the ninth is refused
+  await expect(page.getByText("Opens the 8 ticked acquisitions side by side.")).toBeVisible();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  for (const side of ["A", "B", "H"]) await expect(page.getByRole("region", { name: `Observation ${side}` })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Observation timeline" })).toContainText("H: ");
+  await expect(page.getByText("a difference is computed from two scenes at a time")).toBeVisible();
+});
+
+test("NDVI and Radar on the Place Observatory open a 'not live' popup instead of doing nothing", async ({ page }) => {
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery() });
+  await openStudio(page);
+  await page.getByRole("button", { name: "NDVI", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "NDVI is not live here" })).toContainText("saved investigation");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Radar", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Radar is not live" })).toContainText("No radar source is connected");
 });

@@ -27,6 +27,20 @@ export function parseArea(mode: Mode, v: Record<string, string>): Bbox | string 
 }
 
 
+/** Default area: a small square (about 4.4 km across) around a clicked point or a searched place's centre.
+ *  Sentinel-2 covers the whole Earth; the area is small so it can be analysed, never because the satellite
+ *  only sees small places. A place's own extent (often a whole city) is not used as the area. */
+export const DEFAULT_AREA_HALF_DEG = 0.02;
+export function areaAround(lon: number, lat: number, half = DEFAULT_AREA_HALF_DEG) {
+  return { w: lon - half, s: lat - half, e: lon + half, n: lat + half };
+}
+
+/** The default inquiry window: the last 5 days (about one Sentinel-2 revisit). A short window often finds no scene; the pages say so and ask for a longer one. */
+export const DEFAULT_WINDOW_DAYS = 5;
+export function defaultWindow(now: Date = new Date()): { start: string; end: string } {
+  return { start: new Date(now.getTime() - DEFAULT_WINDOW_DAYS * 864e5).toISOString().slice(0, 10), end: now.toISOString().slice(0, 10) };
+}
+
 /** 02-05: an inquiry window. Dates are YYYY-MM-DD (UTC days). Guests may ask for at most 365 days. */
 export function parseWindow(start: string, end: string, today = new Date().toISOString().slice(0, 10)): { start: string; end: string } | string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return "Enter both dates.";

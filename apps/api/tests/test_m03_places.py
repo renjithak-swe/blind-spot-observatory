@@ -157,3 +157,42 @@ def test_no_query_text_in_logs(caplog: pytest.LogCaptureFixture, monkeypatch: py
     asyncio.run(run())
     assert "private farm" not in caplog.text
     assert json.dumps("private farm") not in caplog.text
+
+
+def _answer_only_for(monkeypatch: pytest.MonkeyPatch, known: str, seen: list[str]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        q = request.url.params["q"]
+        seen.append(q)
+        return httpx.Response(200, json=[NOMINATIM_ROW] if q == known else [])
+
+    monkeypatch.setattr(places, "_client", lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(places, "_check_url", lambda url: None)
+    monkeypatch.setattr(settings, "geocoder_min_interval_seconds", 0.0)
+    places.reset()
+    admission.reset()
+
+
+async def test_unknown_landmark_falls_back_to_the_trailing_locality(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    _answer_only_for(monkeypatch, "belathur", seen)
+    async with client() as c:
+        r = await c.post("/api/v1/places/search", json={"q": "whitestone landmark belathur"})
+    data = r.json()
+    assert r.status_code == 200 and len(data["results"]) == 1
+    assert data["matched_query"] == "belathur"  # the UI says this is not an exact match
+    assert seen == ["whitestone landmark belathur", "landmark belathur", "belathur"]
+
+
+async def test_no_match_anywhere_is_an_empty_answer_with_bounded_upstream_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    _answer_only_for(monkeypatch, "nothing-matches", seen)
+    async with client() as c:
+        r = await c.post("/api/v1/places/search", json={"q": "one two three four"})
+    assert r.json()["results"] == [] and r.json()["matched_query"] is None
+    assert len(seen) == 1 + places.MAX_FALLBACKS
+
+
+async def test_exact_match_does_not_fall_back(upstream: list[httpx.Request]) -> None:
+    async with client() as c:
+        r = await c.post("/api/v1/places/search", json={"q": "Bellandur Lake"})
+    assert r.json()["matched_query"] is None and len(upstream) == 1

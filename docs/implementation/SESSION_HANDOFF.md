@@ -13,7 +13,7 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | Mockup | Screen | Route in the app | Status | Last slice |
 |---|---|---|---|---|
 | (01 landing; no file) | Landing | `/` | search + explore work; 01-03 unanswered questions (needs M14) and 01-04 How BSO works not built | audit A |
-| `02-map.jpg` | Map and Area Selection | `/map` | **built and verified**: search, click, mouse/touch drag, coordinate editor (bounds/radius, resize), observation period, footprints layer, honest sources, phone layout. No polygon drawing (owner, D-M03-5) | **B (D-M03-6)** |
+| `02-map.jpg` | Map and Area Selection | `/map` | **built and verified**: search, click, mouse/touch drag, coordinate editor (bounds/radius, resize), observation period, footprints layer, honest sources, phone layout. Polygon drawing + resize handles (D-UX-2, reverses D-M03-5) | **B (D-M03-6)** |
 | `03-observatory.jpg` | Place Observatory | `/explore/place` (also `/explore/compare` until slice D) | **built (slice C)**: honest discovery states, sources, ribbon + table, quicklook card, candidate passport, explicit save. Live passport check done 2026-12-09 | **C (D-M04-9)** |
 | `03a-comparison.jpg` | Comparison Studio / Many Eyes Lens | `/explore/compare` | **built (slice D)**: A/B metadata + quicklooks + passports, timeline, quantitative disabled with reason, explicit save. Quantitative tools remain in the investigation Map tab | **D (D-M05-7)** |
 | `04-blindspot.jpg` | Blind Spot Explorer | investigation → Blind Spots tab | **built (slice E)**: Coverage / Uncertainty / Observation gaps views, why / might-be-missing / observe-better panels; no confidence rings by design (D-M06-3) | **E (D-M06-3)** |
@@ -30,6 +30,9 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | E ✅ | M06 Screen 04 Blind Spot Explorer structure (Coverage / Uncertainty / Observation gaps; why / what might be missing / how to observe better), detectability, capability, human limitations separate | done (D-M06-3) |
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
+
+## Latest (D-UX-1, D-UX-2; uncommitted on this branch)
+UI batch from the owner: README prod section removed; place-search fallback (`matched_query`); 25 km no longer a default (about 4.4 km square); 5-day default period; area-visibility prompt; NDVI/Radar "not live" dialog; compare 2–8; landing hero; polygon draw + handles (`shared/map/areaGeometry.ts`). Verified: API 496, worker 96, unit 18, e2e 87, typecheck/build 0. **Gotcha:** serving the web on 4173 needs the API started with `PUBLIC_BASE_URL=http://localhost:4173`, else handoff returns `Origin check failed`. Kill any stale `vite preview` on 4173 by PID before Playwright. **Next:** owner decides commit; whether to port to `main` (scrubbed reviewer branch); no push.
 
 ## Resume here: M08–M12 built; live verification pending (approval `M08_M12_BATCH_APPROVAL.md`, G17–G19)
 **Done (local commits, last: docs commit after 57c83ad):** Phase A; M08-S1/S2 (0031, 0032); M09-S1 Screen 14 (0033); M10 Screens 06-10; M11 Screens 12/12A-C (0034); M12 Screen 13 (0035); imagery; report `M08_M12_PARTICIPATION_REPORT.md`. API 493 + worker 96 passed; web e2e 78 passed; typecheck/build/check-assets exit 0.

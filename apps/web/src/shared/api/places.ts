@@ -15,6 +15,8 @@ export interface PlaceResult {
 export interface PlaceSearchResponse {
   results: PlaceResult[];
   attribution: string;
+  /** Set when the full query found nothing and these are the results for a shorter, trailing part of it. */
+  matched_query?: string | null;
 }
 
 export const OSM_ATTRIBUTION = "© OpenStreetMap contributors";

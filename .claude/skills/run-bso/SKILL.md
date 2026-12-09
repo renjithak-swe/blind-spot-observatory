@@ -63,3 +63,5 @@ Open http://localhost:5173, type any name in **Dev username** at the bottom left
 | `page.waitForLoadState: Timeout 30000ms exceeded` | Replace the `networkidle` wait with an element wait |
 | Driver times out waiting for the title; `failure.png` shows "slug is not available" | Use a unique title (the committed driver does) |
 | `Bind for 127.0.0.1:5432 failed` | Use the no-port override in Gotchas |
+
+**Origin gotcha:** the API accepts browser writes only from `PUBLIC_BASE_URL` (default `http://localhost:5173`). If the web app is served on 4173, start the API with `PUBLIC_BASE_URL=http://localhost:4173`, or handoff/login return `Origin check failed`.

@@ -188,6 +188,8 @@ cd apps/web && npm ci && npm run dev
 # API: http://localhost:8000  (health: /health; Swagger at /docs in development only)
 ```
 
+The API only accepts browser writes from the origin named in `PUBLIC_BASE_URL` (default `http://localhost:5173`, the Vite dev server). If you serve the web app on another port, for example `vite preview` on 4173, start the stack with `PUBLIC_BASE_URL=http://localhost:4173` or guest saves and sign-in answer `Origin check failed`.
+
 After API code changes: `docker compose -p infra -f infra/docker-compose.yml up -d --quiet-pull --build api`.
 
 Stop: `make down`. Logs: `docker compose -f infra/docker-compose.yml logs --tail 50 api worker`.
@@ -201,10 +203,6 @@ cd apps/web && npm run typecheck && npm run build
 cd apps/web && npx playwright test --workers=2
 make ci-local                     # everything CI runs, on a clean clone
 ```
-
-### Production deployment
-
-`infra/docker-compose.prod.yml` with `infra/prod.env.example` is the template. Do not deploy publicly until the open authorization, XSS, TiTiler and dependency items in `docs/implementation/PROJECT_STATE.md` are closed.
 
 ## More
 

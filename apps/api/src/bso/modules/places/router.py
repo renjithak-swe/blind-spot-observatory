@@ -37,7 +37,9 @@ _CACHE_MAX = 2_000
 _limit = admission.peer_rate_limit(
     "places", lambda: admission.Limit(settings.places_per_minute, settings.places_per_minute))
 
-_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+# key -> (expires, results, the shorter query that produced them, or None for an exact answer)
+_cache: dict[str, tuple[float, list[dict[str, Any]], str | None]] = {}
+MAX_FALLBACKS = 2
 _gate = asyncio.Lock()
 _last_call = -math.inf
 _waiting = 0
@@ -87,6 +89,20 @@ class PlaceSearchResponse(BaseModel):
     results: list[PlaceResult]
     attribution: str = ATTRIBUTION
     cached: bool
+    # Set when the full query found nothing and these are the results for a shorter, trailing part
+    # of it (the specific landmark is usually unknown to the geocoder, the locality is not).
+    matched_query: str | None = None
+
+
+def _fallback_queries(q: str) -> list[str]:
+    """Shorter queries from the end of the words (the locality), longest first, at most MAX_FALLBACKS."""
+    words = q.split()
+    out: list[str] = []
+    for k in range(min(len(words) - 1, 2), 0, -1):
+        part = " ".join(words[-k:])
+        if len(part) >= 3 and part.casefold() != q.casefold() and part not in out:
+            out.append(part)
+    return out[:MAX_FALLBACKS]
 
 
 def _clean(raw: Any) -> list[dict[str, Any]]:
@@ -137,9 +153,15 @@ async def search_places(body: PlaceSearchRequest) -> PlaceSearchResponse:
     now = time.monotonic()
     hit = _cache.get(key)
     if hit and hit[0] > now:
-        return PlaceSearchResponse(results=[PlaceResult(**r) for r in hit[1]], cached=True)
+        return PlaceSearchResponse(results=[PlaceResult(**r) for r in hit[1]], cached=True, matched_query=hit[2])
+    matched: str | None = None
     try:
         results = await _upstream(body.q)
+        for shorter in () if results else _fallback_queries(body.q):  # each call stays behind the shared pacing gate
+            results = await _upstream(shorter)
+            if results:
+                matched = shorter
+                break
     except HTTPException:
         raise
     except (SsrfError, httpx.HTTPError, ValueError) as exc:
@@ -147,5 +169,5 @@ async def search_places(body: PlaceSearchRequest) -> PlaceSearchResponse:
         raise HTTPException(status_code=502, detail="Place search is unavailable. Try entering coordinates.") from exc
     if len(_cache) >= _CACHE_MAX:
         _cache.pop(next(iter(_cache)))
-    _cache[key] = (now + settings.geocoder_cache_seconds, results)
-    return PlaceSearchResponse(results=[PlaceResult(**r) for r in results], cached=False)
+    _cache[key] = (now + settings.geocoder_cache_seconds, results, matched)
+    return PlaceSearchResponse(results=[PlaceResult(**r) for r in results], cached=False, matched_query=matched)

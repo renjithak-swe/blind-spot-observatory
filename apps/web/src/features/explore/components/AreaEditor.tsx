@@ -7,7 +7,7 @@ import { KM_PER_DEG, parseArea, type Mode } from "../areaInput";
 
 const f = (x: number) => x.toFixed(5);
 
-export function AreaEditor({ bbox, onApply }: { bbox: Bbox | null; onApply: (b: Bbox) => void }) {
+export function AreaEditor({ bbox, onApply, isPolygon = false }: { bbox: Bbox | null; onApply: (b: Bbox) => void; isPolygon?: boolean }) {
   const [mode, setMode] = useState<Mode>("bounds");
   const [v, setV] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +47,7 @@ export function AreaEditor({ bbox, onApply }: { bbox: Bbox | null; onApply: (b: 
             ? [field("n", "North (lat)"), field("s", "South (lat)"), field("w", "West (lon)"), field("e", "East (lon)")]
             : [field("lat", "Centre lat"), field("lon", "Centre lon"), field("r", "Radius km")]}
         </div>
+        {isPolygon && <p style={{ margin: "4px 0 0", fontSize: 10, color: "#9B4E2F" }}>Your drawn polygon is shown here by its bounds. Applying coordinates replaces it with this rectangle.</p>}
         {mode === "radius" && <p style={{ margin: "4px 0 0", fontSize: 10, color: "#7A9E82" }}>The area is the square that contains this circle.</p>}
         {error && <p role="alert" style={{ margin: "6px 0 0", fontSize: 11, color: "#9B4E2F" }}>{error}</p>}
         <button type="submit" style={{ marginTop: 8, padding: "6px 12px", fontSize: 12, fontWeight: 600, borderRadius: 6, border: "1px solid #1A3A2C", background: "#1A3A2C", color: "#F5F0E8", cursor: "pointer", fontFamily: "inherit" }}>
