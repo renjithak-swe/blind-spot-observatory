@@ -16,6 +16,9 @@ import { Spinner } from "../../shared/components/Spinner";
 import { useSession } from "../../shared/api/useSession";
 import { C } from "../explore/pages/PlaceObservatoryPage";
 
+// jsonb does not keep key order, so compare content independent of it.
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+
 const DEFAULTS: Record<string, Content> = {
   "field-notebook": { pathway: "field_notebook", motive: "CHANGED", account: "" },
   "research-studio": { pathway: "research_studio", kind: "METHODOLOGICAL_LIMITATION", title: "", account: "" },
@@ -43,7 +46,7 @@ export function PathwayPage() {
   const type = slug === "research-studio" ? (kindType ?? p.contributionType) : p.contributionType;
   const created = !!cid;
   const submitted = !!draft.data && draft.data.status !== "DRAFT";
-  const dirty = !!draft.data && c !== null && JSON.stringify(c) !== JSON.stringify(draft.data.content);
+  const dirty = !!draft.data && c !== null && canon(c) !== canon(draft.data.content);
 
   const create = useMutation({ mutationFn: () => draftsApi.create(inv, type, cls, content), onSuccess: (r) => nav(`/perspectives/${slug}/${r.contribution_id}`, { replace: true }) });
   const save = useMutation({

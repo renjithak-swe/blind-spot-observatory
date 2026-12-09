@@ -13,7 +13,7 @@ Date: 2026-12-09. Branch `100x/bso-product-design`, local commits only (nothing 
 | M11 proposals | 12, 12A, 12B, 12C | 0034 participants and discussion | `/proposals`, `/proposals/new`, `/proposals/:id` | `test_m11_collab`, `proposals.spec.ts` |
 | M12 constellation | 13 | 0035 explicit relations | `/investigations/:id/perspectives` | `test_m12_constellation`, `constellation.spec.ts` |
 
-Latest verified results (real exit codes): `make test` API 493 passed, worker 96 passed; `npx playwright test --workers=2` 78 passed (fixture/mocked API); `npm run typecheck` and `npm run build` exit 0; `make check-assets` exit 0; `make lint` reports only two findings that predate this batch (`catalogue/providers.py` B904, `worker/ndvi.py` SIM108).
+Latest verified results (real exit codes): `make test` API 493 passed, worker 96 passed; `npx playwright test --workers=2` 78 passed (fixture/mocked API); live participation journey exit 0; `npm run typecheck` and `npm run build` exit 0; `make check-assets` exit 0; `make lint` reports only two findings that predate this batch (`catalogue/providers.py` B904, `worker/ndvi.py` SIM108).
 
 ## What the scientific and ethical invariants look like in the product
 
@@ -30,8 +30,8 @@ Not built, and shown as "not yet available" where the mockup has the control: vo
 
 ## Not verified, not done, or risky
 
-- **Real-stack check of M08-M12 is pending.** The live API image rebuild (about 40 min on this link) was still running; M09-M12 migrations 0033-0035 are applied only on the disposable test DB. The Phase A and M08-S1 real-stack screenshots exist (`docs/product/fidelity/phaseA/`); M08-M12 have fixture-based e2e only, so a mocked contract could differ from the live API.
-- No before/after fidelity screenshots yet for Screens 06-14.
+- **Real-stack check done** (`.claude/skills/run-bso/journey-participation.mjs`, live API at migration 0035, desktop and phone, exit 0): sign-in, Field Notebook draft, photo upload with re-encode, explicit consent, submit, review record and dialogue reply, governance page, proposal create/join/discuss, constellation. It found one defect the mocked tests could not: the draft looked "unsaved" after saving because the server reorders JSON keys, which blocked Submit; fixed (order-independent comparison) with a regression test. Not exercised live: reviewer assignment and the reviewer's own view (covered by API tests only), stating a relationship in the UI, the Research Studio, Beyond the Visible and Living Systems save paths, and withdrawal from the UI.
+- Screenshots for Screens 06-14 are in `docs/product/fidelity/phaseB-E/` (desktop and phone). Visible gaps against the mockups, beyond those listed above: Screen 14 has no contribution photo, location or date chips and no "..." menu; the lifecycle is a plain numbered list, not the flow diagram; Screen 13 has no per-node photos and uses a simple ring layout; Screen 12 lacks per-proposal photos. No side-by-side mockup comparison has been done.
 - Reviewer appointment, consent wording, review criteria, community rules and ethics approval are provisional or absent: they need real authority (G19) and are not simulated.
 - Drafts keep image bytes in Postgres (`shortcut`: move to private object storage if volume grows). No virus scanning; the sanitiser decodes and re-encodes in a limited child process.
 - A reviewer can record outcomes through the older review form; the review-checks list shows only facts the system holds (consent recorded, reviews recorded), not scientific suitability.

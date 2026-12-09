@@ -22,7 +22,7 @@ test("field notebook: nothing is created by opening it; save creates a private d
   const posted: string[] = [];
   await mockApp(page, base);
   await page.route("**/api/v1/contribution-drafts", (r) => { posted.push(r.request().postData() ?? ""); return r.fulfill({ status: 201, json: { contribution_id: CID, revision: 1 } }); });
-  await page.route(`**/api/v1/contributions/${CID}/draft`, (r) => r.fulfill({ json: draft(JSON.parse(posted[0]).content) }));
+  await page.route(`**/api/v1/contributions/${CID}/draft`, (r) => r.fulfill({ json: draft(Object.fromEntries(Object.entries(JSON.parse(posted[0]).content).reverse())) }));
   await page.route(`**/api/v1/contributions/${CID}/disclosure-preview`, (r) => r.fulfill({ json: { status: "DRAFT", only_you_can_see_this_now: true, consent_chosen: false, audiences: [] } }));
   await page.route(`**/api/v1/contributions/${CID}/assets`, (r) => r.fulfill({ json: [] }));
   await page.goto("/perspectives/field-notebook");
@@ -39,6 +39,7 @@ test("field notebook: nothing is created by opening it; save creates a private d
   expect(body).toMatchObject({ contribution_type: "OBSERVATION", epistemic_class: "SITUATED", content: { pathway: "field_notebook", motive: "UNUSUAL", account: "The water looks greener." } });
   await expect(page.getByRole("button", { name: "Submit" })).toBeDisabled();
   await expect(page.getByText("Right now only you can see this.")).toBeVisible();
+  await expect(page.getByText("Unsaved changes")).toHaveCount(0);   // reordered keys are not an edit
 });
 
 test("living systems keeps the four observation states distinct and never calls non-detection absence", async ({ page }) => {
