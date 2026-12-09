@@ -31,13 +31,11 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Resume here: batch M03–M07 engineering is complete locally and live-checked; no active slice
-All slices A–G are done. Verified: API 455 + worker 96 (host), migration roundtrip 0, web typecheck + build 0, e2e 56 passed, unit 12 passed.
-- **Live stack (2026-12-09):** API image rebuilt, dev DB migrated to 0029, api running. Driven in a real browser: Perspectives panel, `/explore/place` (88 real acquisitions), `/explore/compare`, candidate passport. One bug found and fixed (D-VS-3, `3c869dc`: quicklook picked an overview GeoTIFF).
-- **Not yet checked live** (needs an investigation with an area, signed in): saving question details as a new version, signed-in save from 03/03a, Blind Spot Explorer on a saved area, phone width on real data.
-- Remaining engineering, not started: replace Screen 03's hardcoded `NOT_CONNECTED` list with the registry derivation (needs a public registry endpoint); clean-clone `make ci-local` at the final HEAD.
-- Owner items: Auth0 tenant, push / remote CI, expert review of the registry and M06 thresholds, scientific reviewer for M05, participants (release conditions M03–M07).
-- M08+ is outside the batch approval: do not start without the owner.
+## Resume here: G18 Phase A in progress (D-B-1, D-B-2); approval `M08_M12_BATCH_APPROVAL.md`
+**Done (local commits 85f6467, 1e1dba6 + this one):** G18, approval, `docs/product/SCREEN_NAVIGATION_CONTRACT.md`, Screens 04/05/11 as own routes (D-B-2), public ways-of-knowing endpoint, real-stack journey + screenshots (`docs/product/fidelity/phaseA/`), traceability rows 04/05/11 updated. Earlier "built" rows above for 04/05/11 are SUPERSEDED.
+**Exact next actions, in order:**
+1. Screen 03a: bring ProcessingPanel/ComparisonMapView analytics into `/explore/compare` (signed-in via saved investigation id), keep guest read-only. 2. Screen 03: replace hardcoded NOT_CONNECTED list with a public registry projection. 3. Screen 01: How BSO works (01-04). 4. Hero imagery decision for 04/05/11 (needs licence-cleared assets; owner). 5. Independent product review of Phase A (ask: silently simplified?). 6. Real-stack: signed-in save from 03/03a, Screen 04 on a saved AOI with a real missingness job, phone width on real data; `make ci-local` on a clean checkout; refresh M03–M07 report and PROJECT_STATE summary. 7. Then M08 (drafts, assets, consent).
+**Gotchas:** API image rebuild on this slow link takes ~40 min (run detached with nohup; do not kill). Run API tests with `BSO_TEST_DB_PASSWORD=bso_test_only BSO_TEST_DATABASE_URL=postgresql+asyncpg://bso_test:bso_test_only@127.0.0.1:55432/bso_test uv run --frozen pytest` (stale recovery flag fixed by `make test-db-down test-db-up`). Playwright: use `--workers=2` (default parallelism flakes).
 
 ## Open items
 - Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`, scientific reviewer for M05, expert thresholds for M06 policies.
