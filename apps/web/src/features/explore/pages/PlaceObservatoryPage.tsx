@@ -469,7 +469,7 @@ export function PlaceObservatoryPage() {
           <p style={{ fontStyle: "italic", color: C.muted }}>Non-detection is not absence. Unknown is not zero. Missing is not unchanged.</p>
         </div>
       ) : (
-        <div style={{ flex: 1, overflowY: narrow ? "visible" : "auto" }}>
+        <div style={{ flex: 1, overflowY: "auto", maxHeight: narrow ? "55vh" : undefined }}>
           <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "10px 20px 6px" }}>What have different systems observed?</h2>
           <ul style={{ listStyle: "none", margin: "0 0 8px", padding: "0 20px", fontSize: 12 }}>
             <li style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: `1px solid ${C.sel}` }}>

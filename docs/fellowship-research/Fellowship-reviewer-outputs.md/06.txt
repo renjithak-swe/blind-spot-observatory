@@ -1,0 +1,1806 @@
+# **Experimental Planetary Observatory**
+
+## **Artifact 06 — Executable Engineering Backlog, Dependencies & Acceptance Criteria**
+
+Implementation planning
+
+GitHub-ready backlog
+
+v0.1
+
+This artifact converts Artifacts 01–05 into an ordered engineering backlog. Each issue has a concrete outcome, dependencies, acceptance criteria and test evidence. The intention is that an issue can be assigned and implemented without having to reinterpret the architecture each time.
+
+Before defining the issues, I rechecked the external data assumptions because they affect the very first integration.
+
+## **0. Three implementation facts to lock down**
+
+**Copernicus Data Space has a scheduled STAC endpoint transition.** Its October 16, 2026 announcement says the new endpoint is `https://stac.opensearch.dataspace.copernicus.eu/v1`; the old and new endpoints run in parallel until January 12, 2027, when the old endpoint is replaced. The new endpoint uses the SFEOS OpenSearch backend. We should test the new endpoint first and avoid building around the old one.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://dataspace.copernicus.eu\&sz=32)
+
+Copernicus Data Space Ecosystem
+
+
+
+**Earth Search collection IDs are version-dependent.** Its documentation describes `sentinel-2-l2a` and `sentinel-2-c1-l2a` in v1, while v2 beta uses `sentinel-2-l2a` for the Collection 1 dataset. The Item ID may remain the same while the collection and extension metadata change. Therefore, collection ID must belong to provider configuration; it must not be hardcoded in scientific processing code.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub
+
+
+
+**Sentinel-2 radiometric scaling must be a tested implementation, not an assumed divide-by-10,000 operation.** The Sentinel-2 L2A data quality report specifies the baseline-aware BOA reflectance transformation using `BOA_ADD_OFFSET` and `QUANTIFICATION_VALUE`, with DN zero representing no-data. This must be reflected in the processing issue and its test fixtures.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://sentiwiki.copernicus.eu\&sz=32)
+
+sentiwiki.copernicus.eu
+
+
+
+These three facts translate directly into backlog requirements.
+
+# **1. Delivery strategy and scope**
+
+We should manage the work as **one vertical-slice milestone**, supported by smaller epics.
+
+## **Milestone M1 — Evidence to interpretation**
+
+**Target demonstration date: December 17, 2026**
+
+A reviewer can open a Bengaluru investigation, inspect actual Sentinel-2 source data and metadata, understand its sensor characteristics, see a reproducible derived indicator, inspect limitations and provenance, and compare competing interpretations.
+
+Required milestone outcome
+
+## **1.1 Release boundaries**
+
+| Release                        | Scope                                                                                                           | Priority    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------- |
+| M1 — Laptop demonstration      | One investigation, one provider path, selected scenes, one raster workflow, limitations, provenance, two claims | Must have   |
+| M1.1 — Participatory extension | Contribution creation, annotation targets, safe consent/review demo                                             | Should have |
+| M2 — Research prototype        | Cross-sensor comparison, uncertainty fields, more external catalogues, richer proposal workflow                 | Later       |
+| M3 — Federated platform        | External execution backends, institutional governance, multi-tenant deployment, scale and resilience            | Future      |
+
+Do not describe M1 as a production-ready planetary observatory. It demonstrates the central domain model and a working technical path, not every production capability.
+
+## **1.2 Priority definitions**
+
+- **P0 — Blocking:** Without this, the demonstration or a core invariant fails.
+- **P1 — Important:** Needed for a credible investigation experience, but can be reduced if time is constrained.
+- **P2 — Deferred:** Valuable, but not needed to prove the first architectural thesis.
+
+## **1.3 Work-package dependency graph**
+
+\#chatgpt-mermaid-\_r_1rii\_{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;fill:rgb(13, 13, 13);}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#chatgpt-mermaid-\_r_1rii\_ .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_1rii\_ .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_1rii\_ .error-icon{fill:rgb(243, 243, 243);}#chatgpt-mermaid-\_r_1rii\_ .error-text{fill:rgb(13, 13, 13);stroke:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ .edge-thickness-normal{stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .edge-thickness-thick{stroke-width:3.5px;}#chatgpt-mermaid-\_r_1rii\_ .edge-pattern-solid{stroke-dasharray:0;}#chatgpt-mermaid-\_r_1rii\_ .edge-thickness-invisible{stroke-width:0;fill:none;}#chatgpt-mermaid-\_r_1rii\_ .edge-pattern-dashed{stroke-dasharray:3;}#chatgpt-mermaid-\_r_1rii\_ .edge-pattern-dotted{stroke-dasharray:2;}#chatgpt-mermaid-\_r_1rii\_ .marker{fill:rgb(143, 143, 143);stroke:rgb(143, 143, 143);}#chatgpt-mermaid-\_r_1rii\_ .marker.cross{stroke:rgb(143, 143, 143);}#chatgpt-mermaid-\_r_1rii\_ svg{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;}#chatgpt-mermaid-\_r_1rii\_ p{margin:0;}#chatgpt-mermaid-\_r_1rii\_ .label{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";color:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ .cluster-label text{fill:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ .cluster-label span{color:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ .cluster-label span p{background-color:transparent;}#chatgpt-mermaid-\_r_1rii\_ .label text,#chatgpt-mermaid-\_r_1rii\_ span{fill:rgb(13, 13, 13);color:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ .node rect,#chatgpt-mermaid-\_r_1rii\_ .node circle,#chatgpt-mermaid-\_r_1rii\_ .node ellipse,#chatgpt-mermaid-\_r_1rii\_ .node polygon,#chatgpt-mermaid-\_r_1rii\_ .node path{fill:rgb(222, 234, 251);stroke:rgb(83, 154, 248);stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .rough-node .label text,#chatgpt-mermaid-\_r_1rii\_ .node .label text,#chatgpt-mermaid-\_r_1rii\_ .image-shape .label,#chatgpt-mermaid-\_r_1rii\_ .icon-shape .label{text-anchor:middle;}#chatgpt-mermaid-\_r_1rii\_ .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .rough-node .label,#chatgpt-mermaid-\_r_1rii\_ .node .label,#chatgpt-mermaid-\_r_1rii\_ .image-shape .label,#chatgpt-mermaid-\_r_1rii\_ .icon-shape .label{text-align:center;}#chatgpt-mermaid-\_r_1rii\_ .node.clickable{cursor:pointer;}#chatgpt-mermaid-\_r_1rii\_ .root .anchor path{fill:rgb(143, 143, 143)!important;stroke-width:0;stroke:rgb(143, 143, 143);}#chatgpt-mermaid-\_r_1rii\_ .arrowheadPath{fill:rgb(143, 143, 143);}#chatgpt-mermaid-\_r_1rii\_ .edgePath .path{stroke:rgb(143, 143, 143);stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .flowchart-link{stroke:rgb(143, 143, 143);fill:none;}#chatgpt-mermaid-\_r_1rii\_ .edgeLabel{background-color:rgb(252, 252, 252);text-align:center;}#chatgpt-mermaid-\_r_1rii\_ .edgeLabel p{background-color:rgb(252, 252, 252);}#chatgpt-mermaid-\_r_1rii\_ .edgeLabel rect{opacity:0.5;background-color:rgb(252, 252, 252);fill:rgb(252, 252, 252);}#chatgpt-mermaid-\_r_1rii\_ .labelBkg{background-color:rgba(252, 252, 252, 0.5);}#chatgpt-mermaid-\_r_1rii\_ .cluster rect{fill:rgb(243, 243, 243);stroke:rgba(0, 0, 0, 0.1);stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .cluster text{fill:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ .cluster span{color:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:12px;background:rgb(243, 243, 243);border:1px solid rgba(0, 0, 0, 0.1);border-radius:2px;pointer-events:none;z-index:100;}#chatgpt-mermaid-\_r_1rii\_ .flowchartTitleText{text-anchor:middle;font-size:18px;fill:rgb(13, 13, 13);}#chatgpt-mermaid-\_r_1rii\_ rect.text{fill:none;stroke-width:0;}#chatgpt-mermaid-\_r_1rii\_ .icon-shape,#chatgpt-mermaid-\_r_1rii\_ .image-shape{background-color:rgb(252, 252, 252);text-align:center;}#chatgpt-mermaid-\_r_1rii\_ .icon-shape p,#chatgpt-mermaid-\_r_1rii\_ .image-shape p{background-color:rgb(252, 252, 252);padding:2px;}#chatgpt-mermaid-\_r_1rii\_ .icon-shape .label rect,#chatgpt-mermaid-\_r_1rii\_ .image-shape .label rect{opacity:0.5;background-color:rgb(252, 252, 252);fill:rgb(252, 252, 252);}#chatgpt-mermaid-\_r_1rii\_ .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#chatgpt-mermaid-\_r_1rii\_ .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#chatgpt-mermaid-\_r_1rii\_ .node .neo-node{stroke:rgb(83, 154, 248);}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node rect,#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].cluster rect,#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node polygon{stroke:url(#chatgpt-mermaid-\_r_1rii\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].swimlane.cluster rect{filter:none;}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node path{stroke:url(#chatgpt-mermaid-\_r_1rii\_-gradient);stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node .neo-line path{stroke:rgb(83, 154, 248);filter:none;}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node circle{stroke:url(#chatgpt-mermaid-\_r_1rii\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].node circle .state-start{fill:#000000;}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].icon-shape .icon{fill:url(#chatgpt-mermaid-\_r_1rii\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1rii\_ [data-look="neo"].icon-shape .icon-neo path{stroke:url(#chatgpt-mermaid-\_r_1rii\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1rii\_ .node text{font-size:14px;font-weight:600;letter-spacing:normal;fill:rgb(0, 79, 153);}#chatgpt-mermaid-\_r_1rii\_ .edgeLabels text{font-size:13px;font-weight:600;letter-spacing:-0.08px;fill:rgb(0, 79, 153);}#chatgpt-mermaid-\_r_1rii\_ .node tspan[font-weight="normal"],#chatgpt-mermaid-\_r_1rii\_ .edgeLabels tspan[font-weight="normal"]{font-weight:600;}#chatgpt-mermaid-\_r_1rii\_ .edgeLabel .label rect{opacity:1;rx:13px;ry:13px;fill:rgb(245, 250, 255);stroke:rgb(206, 219, 229);stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .node rect,#chatgpt-mermaid-\_r_1rii\_ .node circle,#chatgpt-mermaid-\_r_1rii\_ .node ellipse,#chatgpt-mermaid-\_r_1rii\_ .node polygon,#chatgpt-mermaid-\_r_1rii\_ .node path{fill:rgb(229, 243, 255);stroke:rgba(0, 0, 0, 0.1);stroke-width:1px;}#chatgpt-mermaid-\_r_1rii\_ .node rect{rx:16px;ry:16px;}#chatgpt-mermaid-\_r_1rii\_ .mermaid-decision .label-container{fill:rgb(245, 250, 255);stroke:rgb(206, 219, 229);stroke-dasharray:2,2;}#chatgpt-mermaid-\_r_1rii\_ .edgePaths .flowchart-link{stroke:rgb(143, 143, 143);stroke-width:1px;stroke-linecap:round;stroke-linejoin:round;}#chatgpt-mermaid-\_r_1rii\_ .marker{fill:rgb(143, 143, 143);stroke:rgb(143, 143, 143);}#chatgpt-mermaid-\_r_1rii\_ :root{--mermaid-font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";}E00: Repository and localinfrastructureE01: Domain model anddatabaseE02: STAC provider anddiscoveryE03: Evidence registration andSensor PassportE04: Raster processing andprovenanceE05: Observability andlimitationsE06: Claims and disagreementE07: Spatial investigation UIE08: Integration, testing anddemo
+
+This is a dependency graph, not a demand that all work must be completed sequentially. For example, UI scaffolding and domain migration work can run in parallel once the API contracts are agreed.
+
+# **2. Backlog conventions**
+
+## **2.1 GitHub labels**
+
+Use a small, consistent label set.
+
+| Label                 | Meaning                            |
+| --------------------- | ---------------------------------- |
+| `epic`                | Groups related issues              |
+| `priority:p0`         | Blocks milestone                   |
+| `priority:p1`         | Important for quality              |
+| `priority:p2`         | Deferred                           |
+| `area:domain`         | Domain model                       |
+| `area:database`       | PostgreSQL/PostGIS                 |
+| `area:stac`           | Provider and catalogue integration |
+| `area:eo-processing`  | Raster and scientific computation  |
+| `area:provenance`     | Lineage                            |
+| `area:frontend`       | Web UI                             |
+| `area:security`       | Authorization and data protection  |
+| `area:testing`        | Tests and validation               |
+| `type:research`       | Technical investigation needed     |
+| `type:decision`       | ADR or design decision             |
+| `type:implementation` | Code change                        |
+| `type:documentation`  | Documentation                      |
+
+Use GitHub Milestones:
+
+- `M1 — Evidence to interpretation`
+- `M1.1 — Participatory extension`
+- `M2 — Research prototype`
+- `M3 — Federated platform`
+
+## **2.2 Definition of Ready**
+
+An issue is ready to start when:
+
+- Its domain owner and boundary are clear.
+- Input and output contracts are defined.
+- Dependencies are complete or explicitly mocked.
+- Acceptance criteria are testable.
+- Scientific assumptions have been documented where relevant.
+- It does not require another unrecorded architectural decision.
+
+## **2.3 Definition of Done**
+
+An issue is done only when:
+
+- Implementation is merged.
+- Automated tests pass.
+- Relevant acceptance criteria are demonstrated.
+- Database changes have migrations.
+- APIs have OpenAPI updates.
+- Scientific assumptions and limitations are recorded.
+- Logs contain useful identifiers but no secrets or unnecessary personal data.
+- Documentation is updated.
+- The change does not violate an existing domain invariant.
+
+For a scientific-processing issue, a visually plausible raster is not sufficient evidence of completion. We also need a reproducible test fixture, input specification and output validation.
+
+# **3. Epic E00 — Repository and development foundation**
+
+P0 — blocking
+
+**Epic outcome:** A new developer can start the API, database and worker locally from a documented repository setup.
+
+| Issue  | Title                                           | Priority | Dependencies |
+| ------ | ----------------------------------------------- | -------- | ------------ |
+| PO-001 | Bootstrap repository and dependency locking     | P0       | None         |
+| PO-002 | Create local infrastructure with Docker Compose | P0       | PO-001       |
+| PO-003 | Add CI and engineering quality gates            | P0       | PO-001       |
+| PO-004 | Record initial architecture decision records    | P1       | PO-001       |
+
+## **PO-001 — Bootstrap repository and dependency locking**
+
+**Deliverable:** Monorepo structure, Python backend skeleton, web application skeleton, configuration example and documented development commands.
+
+Tasks:
+
+- Create `apps/api`, `apps/web`, `contracts`, `infra`, `data`, `scripts` and `docs`.
+- Initialize Python project and lock dependencies using uv.
+- Initialize React + TypeScript + Vite application.
+- Add `.env.example`.
+- Add linting, formatting and type-check configuration.
+- Add root Makefile or equivalent task runner.
+- Document the chosen Python and Node runtimes.
+
+Acceptance criteria:
+
+- Backend and frontend dependencies are lockfile-controlled.
+- No credentials are committed.
+- API starts and responds to a health check.
+- Web application starts and renders a placeholder investigation shell.
+- A new clone can follow the documented startup procedure.
+- The backend imports domain code without depending on FastAPI routers.
+
+Test evidence:
+
+- Clean environment installation.
+- `ruff check`, `mypy` or the selected type-check gate.
+- Frontend type check and build.
+- API health test.
+
+## **PO-002 — Create local infrastructure**
+
+**Deliverable:** Docker Compose environment for PostgreSQL/PostGIS, Redis, API and worker.
+
+Tasks:
+
+- Add database and Redis health checks.
+- Add persistent PostgreSQL development volume.
+- Add API and worker services using the same locked backend environment.
+- Add a one-shot migration service.
+- Mount a local asset directory.
+- Keep external ports bound to localhost.
+- Add optional raster-serving profile.
+
+Acceptance criteria:
+
+- `docker compose up` starts healthy database and Redis services.
+- Migration service completes before API/worker startup.
+- Restarting containers does not lose PostgreSQL data.
+- A worker can connect to the same database and Redis as the API.
+- Raster service is optional and does not block ordinary development.
+- No public network exposure is configured for development databases.
+
+Test evidence:
+
+- Clean Compose startup.
+- Database health check.
+- API-to-database connection test.
+- Worker-to-broker connection test.
+- Stop/start persistence test.
+
+## **PO-003 — CI and quality gates**
+
+**Deliverable:** Automated checks on pull requests.
+
+Tasks:
+
+- Backend lint and unit tests.
+- Frontend lint, type checking and build.
+- PostgreSQL/PostGIS integration test job.
+- OpenAPI validation.
+- Secret scanning.
+- Migration consistency check.
+- Dependency vulnerability review.
+
+Acceptance criteria:
+
+- Pull request checks run automatically.
+- A broken migration or test fails the build.
+- No test silently skips a core domain invariant.
+- CI uses pinned or lockfile-controlled dependencies.
+- External-provider tests are separate from deterministic CI tests.
+
+Test evidence:
+
+- A passing CI run from a clean branch.
+- Demonstrate that a deliberately failing test blocks merge.
+
+## **PO-004 — Initial ADR register**
+
+**Deliverable:** Version-controlled decision records.
+
+Create ADRs for:
+
+- Modular monolith.
+- PostgreSQL/PostGIS.
+- Provider connector boundary.
+- Reference-first evidence registration.
+- Local filesystem asset adapter.
+- Immutable evidence versions.
+- Processing manifest and provenance.
+- No Kafka requirement for M1.
+
+Acceptance criteria:
+
+- Each ADR contains context, decision, alternatives and consequences.
+- Deferred choices are identified as deferred rather than rejected.
+- ADRs do not contradict Artifacts 01–05 without documenting the change.
+
+# **4. Epic E01 — Domain model and persistence foundation**
+
+P0 — blocking
+
+**Epic outcome:** A structurally correct investigation and evidence registry exists, with versioning and spatial integrity enforced.
+
+| Issue  | Title                                            | Priority | Dependencies |
+| ------ | ------------------------------------------------ | -------- | ------------ |
+| PO-010 | Close domain-model gaps before migrations        | P0       | PO-001       |
+| PO-011 | Implement core PostgreSQL/PostGIS migrations     | P0       | PO-010       |
+| PO-012 | Implement immutable version and scope invariants | P0       | PO-011       |
+| PO-013 | Implement idempotency and transactional outbox   | P1       | PO-011       |
+
+## **PO-010 — Close domain-model gaps before migrations**
+
+This is a small design issue, but it should be completed before writing all database migrations.
+
+Tasks:
+
+- Add limitation origin: machine, human, community or imported.
+- Add limitation method/source reference.
+- Add optional origin evidence version.
+- Define how claim/evidence relationships are checked against investigation membership.
+- Define the handling of deleted or withdrawn sensitive contributions.
+- Define which tables use logical withdrawal versus lawful deletion.
+- Resolve evidence version source deduplication.
+
+Acceptance criteria:
+
+- Updated domain model contains all required fields and relationship rules.
+- No limitation requires an evidence item to exist.
+- A claim cannot link to unrelated investigation evidence.
+- Consent and review are version-specific.
+- Retention and erasure are documented separately from ordinary immutability.
+
+## **PO-011 — Core database migrations**
+
+Implement the M1 subset only:
+
+```
+identity.actor
+
+investigation.investigation
+investigation.investigation_area
+investigation.investigation_member
+investigation.investigation_evidence
+
+evidence.evidence_item
+evidence.evidence_version
+evidence.external_source_record
+evidence.evidence_version_source
+evidence.evidence_asset
+evidence.evidence_spatial_support
+evidence.evidence_temporal_support
+evidence.sensor_acquisition
+evidence.evidence_raster_support
+
+assessment.assessment_method
+assessment.assessment
+assessment.assessment_result
+assessment.limitation_type
+assessment.limitation
+assessment.limitation_evidence
+
+platform.processing_job
+platform.event_outbox
+```
+
+Acceptance criteria:
+
+- Migrations run on a clean PostGIS database.
+- Foreign keys and spatial indexes are present.
+- Evidence parent-version ownership is enforced.
+- External source identity is unique under its provider/catalogue/collection/item key.
+- Required domain enums and reference vocabularies are seeded.
+- No source raster data is stored as database binary data.
+- Migrations are repeatable in CI.
+
+Test evidence:
+
+- Clean database migration.
+- Schema inspection test.
+- Spatial index existence check.
+- Referential-integrity negative tests.
+
+## **PO-012 — Enforce immutable versions and domain invariants**
+
+Tasks:
+
+- Add insert-only/version creation repository operations.
+- Add database protection against ordinary update/delete on version records.
+- Lock evidence parent row during version-number allocation.
+- Use composite foreign keys for claim and evidence scope.
+- Test that assessment versions do not overwrite source evidence versions.
+- Add explicit detection outcomes and metric availability states.
+
+Acceptance criteria:
+
+- Updating a historical evidence version fails for normal application roles.
+- Two concurrent requests cannot create duplicate version numbers.
+- Latest-version pointer can only point to its own evidence item.
+- `NOT_DETECTED` cannot be stored as `ABSENT`.
+- `UNKNOWN` is not stored as zero.
+- A claim/evidence link cannot cross investigation scope without an explicit, authorized cross-investigation relationship model.
+
+Test evidence:
+
+- Concurrent version-creation test.
+- Direct SQL negative tests.
+- Domain unit tests for unknown and detection semantics.
+
+## **PO-013 — Idempotency and transactional outbox**
+
+Tasks:
+
+- Implement an idempotency table or equivalent persisted record.
+- Store a request fingerprint and resulting resource identity.
+- Scope idempotency by actor, operation and relevant resource.
+- Add outbox publisher.
+- Implement idempotent event consumer pattern.
+- Add bounded retries and failed-event visibility.
+
+Acceptance criteria:
+
+- Same key and same payload returns original resource.
+- Same key with different payload returns `409`.
+- Domain transaction and event record commit atomically.
+- Publisher crash after publication does not create duplicate business effects.
+- Failed events can be inspected and retried safely.
+
+# **5. Epic E02 — STAC connectors and source discovery**
+
+P0 — blocking
+
+**Epic outcome:** The application can discover real EO records from a provider without coupling its domain model to provider-specific catalogue details.
+
+| Issue  | Title                                                    | Priority | Dependencies |
+| ------ | -------------------------------------------------------- | -------- | ------------ |
+| PO-020 | Implement provider configuration and capability registry | P0       | PO-001       |
+| PO-021 | Implement STAC connector and search use case             | P0       | PO-020       |
+| PO-022 | Build source metadata fixture and compatibility tests    | P0       | PO-020       |
+| PO-023 | Add provider asset-access verification                   | P0       | PO-021       |
+| PO-024 | Add bounded discovery API                                | P0       | PO-021       |
+
+## **PO-020 — Provider configuration and capability registry**
+
+**Deliverable:** Provider configuration independent of domain code.
+
+Provider entries should include:
+
+```
+providers:
+  copernicus:
+    endpoint: https://stac.opensearch.dataspace.copernicus.eu/v1
+
+    collections:
+      sentinel2_l2a:
+        id: sentinel-2-l2a
+        product_family: sentinel-2-l2a
+
+    access:
+      discovery: public_or_authenticated
+      assets: verify_per_asset
+
+  earth_search:
+    endpoint: https://earth-search.aws.element84.com/v1
+
+    collections:
+      sentinel2_l2a_collection1:
+        id: sentinel-2-c1-l2a
+        product_family: sentinel-2-l2a
+
+    access:
+      discovery: public
+      assets: verify_per_asset
+```
+
+These are initial configuration examples, not a claim that every asset from these catalogues has identical access properties. Earth Search's versioned collection documentation demonstrates why collection mapping must be configurable.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub+1
+
+
+
+Tasks:
+
+- Implement provider registry.
+- Implement provider-specific collection mapping.
+- Add configurable timeouts and request limits.
+- Store endpoint, catalogue ID and provider identity.
+- Read provider landing-page conformance information.
+- Record tested endpoint and collection compatibility.
+- Add a provider enable/disable switch.
+
+Acceptance criteria:
+
+- No provider URL or collection ID is embedded in domain or processing code.
+- Each configured provider has a unique provider identity.
+- Connector can report unavailable or unsupported capabilities.
+- Configuration identifies the exact endpoint used for each search.
+- Missing provider configuration produces an explicit, actionable error.
+
+## **PO-021 — Implement STAC connector and search use case**
+
+Tasks:
+
+- Implement `StacConnector` abstraction.
+- Add PySTAC Client implementation.
+- Support AOI geometry, date interval and collection selection.
+- Enforce result limit.
+- Preserve original Item JSON.
+- Normalize source descriptors.
+- Handle pagination without unbounded iteration.
+- Return query and source endpoint information.
+
+Acceptance criteria:
+
+- Query can search the configured collection over a valid AOI and time interval.
+- Connector returns source item ID, collection, properties, geometry, links and assets.
+- Connector does not discard original provider properties.
+- Search uses only provider-advertised capabilities.
+- Search does not iterate an entire catalogue accidentally.
+- Provider timeout and malformed response have separate error categories.
+
+Test evidence:
+
+- Recorded STAC Item fixtures.
+- Unit tests for normalisation.
+- Optional live smoke test for the configured provider.
+- Pagination limit test.
+
+PySTAC Client already supports opening STAC APIs, Item Search, and iterating paginated results. We are building a domain adapter around that capability, not reimplementing STAC search.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://github.com\&sz=32)
+
+GitHub+2
+
+
+
+## **PO-022 — Source metadata fixture and compatibility tests**
+
+Create fixtures for:
+
+- CDSE new endpoint STAC Item.
+- Earth Search v1 Item.
+- A second Earth Search collection/version if needed.
+- Item with missing optional properties.
+- Item with multiple band assets.
+- Item with incomplete projection metadata.
+- Item with an asset using an unsupported media type.
+
+Acceptance criteria:
+
+- Fixture validation catches missing required STAC structure.
+- Provider extensions are retained.
+- Unsupported or missing properties remain explicitly unknown.
+- Different STAC extension versions do not silently map to false equivalences.
+- Source Item snapshots can be round-tripped without losing unrecognized properties.
+
+## **PO-023 — Provider asset-access verification**
+
+This issue is essential because catalogue discovery and asset access are different capabilities.
+
+Tasks:
+
+- Resolve an asset from the trusted STAC Item.
+- Check media type, size or range support where available.
+- Handle redirects safely.
+- Restrict destination hosts and resolved IPs.
+- Capture access-denied, timeout, missing and available statuses.
+- Never accept arbitrary user-provided URLs for server-side fetching.
+- Preserve original `href` and any resolved access mechanism separately.
+
+Acceptance criteria:
+
+- An asset that appears in STAC but cannot be retrieved is not marked as materialized.
+- Authentication failures are distinct from unavailable assets.
+- A redirect to a prohibited host is blocked.
+- A temporary timeout does not mutate the historical source record.
+- Asset access status includes check time and evidence reference.
+- No credentials or signed URL tokens appear in logs.
+
+## **PO-024 — Bounded discovery API**
+
+Implement:
+
+```
+POST /api/v1/discovery/search
+```
+
+Tasks:
+
+- Validate geometry, temporal range and collection mapping.
+- Enforce maximum result count and AOI/time limits.
+- Add API response DTO.
+- Return source references and normalized metadata.
+- Include pagination cursor if results continue.
+- Include trace ID and provider failure details.
+- Add OpenAPI examples.
+
+Acceptance criteria:
+
+- Invalid geometry receives a validation error.
+- Unsupported collection mapping is rejected.
+- Search returns no more than the configured limit.
+- A provider timeout becomes a structured `502` or `504`, not a misleading empty result.
+- No domain evidence is created by discovery alone.
+- API response can be validated against OpenAPI.
+
+# **6. Epic E03 — Evidence registration and Sensor Passport**
+
+P0 — blocking
+
+**Epic outcome:** A selected external source becomes an immutable, inspectable evidence record.
+
+| Issue  | Title                                            | Priority | Dependencies   |
+| ------ | ------------------------------------------------ | -------- | -------------- |
+| PO-030 | Implement evidence registration use case         | P0       | PO-011, PO-021 |
+| PO-031 | Implement source and asset snapshot persistence  | P0       | PO-030         |
+| PO-032 | Implement Sensor Passport read model             | P0       | PO-031         |
+| PO-033 | Implement evidence version retrieval and history | P0       | PO-012, PO-030 |
+
+## **PO-030 — Evidence registration**
+
+Implement:
+
+```
+POST /api/v1/investigations/{id}/evidence
+```
+
+Tasks:
+
+- Revalidate selected external source descriptor.
+- Resolve canonical source record.
+- Create evidence identity and version.
+- Link evidence to investigation.
+- Register selected asset references.
+- Persist source metadata snapshot and digest.
+- Apply idempotency.
+- Emit `EvidenceRegistered` through outbox.
+
+Acceptance criteria:
+
+- Source identity uses provider, catalogue, collection and item.
+- Registration is atomic at the domain database boundary.
+- Repeated registration of the same source in the same investigation does not create unintended duplicate evidence.
+- Original STAC JSON is retained.
+- Source URL and selected asset keys are recorded.
+- No raster bytes are downloaded during metadata registration.
+- Registration identifies the source collection version and endpoint.
+- The API returns a stable evidence ID and evidence-version ID.
+
+## **PO-031 — Source and asset snapshot persistence**
+
+Tasks:
+
+- Persist source Item snapshot.
+- Persist asset key, role, media type, source URL and access classification.
+- Store checksum only when actually available or computed.
+- Add asset availability-check history.
+- Store provider and collection identity separately from evidence version.
+
+Acceptance criteria:
+
+- A later provider metadata change does not change the stored snapshot.
+- A missing asset does not cause the entire STAC Item to disappear.
+- Asset availability is time-dependent and separately recorded.
+- A source item can be referenced by multiple investigations without duplicating its canonical provider identity.
+- The manifest can identify exactly which snapshot was used.
+
+## **PO-032 — Sensor Passport read model**
+
+Implement:
+
+```
+GET /api/v1/evidence-versions/{id}/sensor-passport
+```
+
+Tasks:
+
+- Extract platform, instrument, processing level and acquisition time.
+- Extract band names, roles, wavelengths and native spatial resolution where supplied.
+- Extract CRS, dimensions, transform, nodata, scale and offset metadata where available.
+- Separate source-reported facts from derived facts and assessments.
+- Expose unknown/unavailable fields.
+- Preserve collection and extension version context.
+
+Acceptance criteria:
+
+- A Sentinel-2 acquisition displays B04 and B08 support separately from SCL support.
+- The Sensor Passport never reports one blanket resolution for all bands.
+- Missing PSF or detectability information is displayed as unknown.
+- Source-reported metadata and locally assessed metrics are visibly different.
+- Passport output is reproducible from the stored evidence version and reference metadata.
+
+## **PO-033 — Evidence history and retrieval**
+
+Implement:
+
+```
+GET /api/v1/evidence/{id}
+GET /api/v1/evidence/{id}/versions
+GET /api/v1/evidence-versions/{id}
+```
+
+Acceptance criteria:
+
+- Historical versions are retrievable.
+- Current version pointer is explicit.
+- A claim can link to a previous version.
+- Access control is applied to parent and version resources.
+- The API does not reveal restricted asset hrefs or internal manifest paths.
+
+# **7. Epic E04 — EO materialization and processing**
+
+P0 — blocking
+
+**Epic outcome:** At least one Sentinel-2-derived product can be generated reproducibly, validated and registered as new evidence.
+
+| Issue  | Title                                                 | Priority | Dependencies   |
+| ------ | ----------------------------------------------------- | -------- | -------------- |
+| PO-040 | Implement asset-store abstraction and materialization | P0       | PO-023, PO-031 |
+| PO-041 | Implement raster inspection and input validation      | P0       | PO-040         |
+| PO-042 | Implement baseline-aware reflectance scaling          | P0       | PO-041         |
+| PO-043 | Implement SCL masking and grid alignment              | P0       | PO-042         |
+| PO-044 | Implement NDVI processing                             | P0       | PO-043         |
+| PO-045 | Implement output COG validation and manifest          | P0       | PO-044         |
+| PO-046 | Implement processing job lifecycle and worker         | P0       | PO-013, PO-045 |
+
+## **PO-040 — Asset-store abstraction and materialization**
+
+Tasks:
+
+- Implement local filesystem asset store.
+- Define S3-compatible interface without requiring MinIO initially.
+- Materialize only selected band assets.
+- Use safe temporary object/file names.
+- Record source asset and local output checksum.
+- Clean up incomplete downloads.
+- Enforce request-size and storage quotas.
+
+Acceptance criteria:
+
+- The worker can retrieve authorized source bands.
+- Materialization does not accept arbitrary user URLs.
+- Partial downloads are not marked as available.
+- The final file checksum is captured.
+- Temporary files are cleaned or retained in an inspectable failed-job state.
+- Local assets can be reused by another processing attempt without re-downloading when checksum and permissions permit.
+
+## **PO-041 — Raster inspection and validation**
+
+Tasks:
+
+- Read raster metadata.
+- Verify CRS and geotransform.
+- Verify width, height, nodata and data type.
+- Check band dimensions.
+- Determine whether inputs need reprojection or resampling.
+- Record native pixel sizes and grids.
+- Detect incompatible input coverage.
+
+Acceptance criteria:
+
+- The workflow fails clearly when B04 and B08 grids cannot be aligned safely.
+- Missing raster metadata does not become an invented default.
+- Original input CRS, dimensions and grid transform are retained.
+- Raster data is read windowed or chunked for larger files, not loaded blindly into memory.
+- Every output can trace back to its actual input asset.
+
+## **PO-042 — Baseline-aware reflectance scaling**
+
+Tasks:
+
+- Read the actual source scale/offset metadata where available.
+- Parse processing baseline and product metadata when needed.
+- Handle `BOA_ADD_OFFSET` and `QUANTIFICATION_VALUE`.
+- Preserve DN zero as nodata.
+- Prevent double application of scale or offset.
+- Record the selected radiometric transformation in the processing manifest.
+
+Acceptance criteria:
+
+- A processing-baseline-aware fixture produces the expected reflectance values.
+- Baseline variants are tested.
+- DN zero is masked as no-data.
+- Missing scaling metadata results in a clear failure or explicit unresolved limitation.
+- The worker does not blindly apply `/10000` to every product.
+- The output records the exact scaling method and source metadata.
+
+The ESA/Copernicus report gives us a primary reference for this implementation and should be included in the issue's technical notes.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://sentiwiki.copernicus.eu\&sz=32)
+
+sentiwiki.copernicus.eu
+
+
+
+## **PO-043 — SCL masking and grid alignment**
+
+Tasks:
+
+- Read SCL and reflectance band assets.
+- Define the M1 SCL exclusion policy.
+- Preserve SCL's native 20 m support.
+- Resample the classification mask to the analysis grid using a categorical-safe method such as nearest neighbour.
+- Record mask class values and the resampling rule.
+- Compute valid-data mask.
+- Track excluded pixels by reason.
+
+Acceptance criteria:
+
+- No bilinear or cubic resampling is applied to categorical SCL classes.
+- Output grid alignment is deterministic.
+- Pixels masked by SCL remain nodata in derived output.
+- SCL-derived validity is not described as a native 10 m observation.
+- Exclusion policy is versioned and inspectable.
+
+## **PO-044 — NDVI processing**
+
+Tasks:
+
+- Calculate NDVI from scaled B04 and B08.
+- Handle zero denominator.
+- Preserve nodata.
+- Record output data type and nodata convention.
+- Create valid-observation count for temporal compositing where multiple scenes are used.
+- Keep individual-scene output separate from seasonal composite.
+
+Acceptance criteria:
+
+- Synthetic arrays produce expected NDVI values.
+- Input nodata remains nodata.
+- No-data pixels are not converted to zero.
+- Output values satisfy the expected numerical bounds within documented tolerance for valid reflectance inputs.
+- A one-scene result is not labelled a temporal trend.
+- The output metadata records formula, band mappings, scale, offset, mask and grid.
+
+## **PO-045 — COG validation and processing manifest**
+
+Tasks:
+
+- Write output raster.
+- Convert/validate as COG.
+- Validate internal tiling and overview structure.
+- Compute checksum.
+- Generate immutable processing manifest.
+- Record software/container identity.
+- Record exact input evidence versions and asset keys.
+- Record parameter values and processing-specification version.
+
+Acceptance criteria:
+
+- COG validation passes.
+- Manifest records every input.
+- The output can be reproduced from the declared process configuration, subject to documented deterministic/nondeterministic operations.
+- The output checksum is stored.
+- Processing output is not registered if validation fails.
+- Failed attempts do not overwrite previously registered output evidence.
+
+## **PO-046 — Processing jobs and workers**
+
+Tasks:
+
+- Implement `POST /investigations/{id}/jobs`.
+- Persist job and outbox event atomically.
+- Dispatch Celery task.
+- Track attempt number and state.
+- Implement retries for transient errors.
+- Implement cancellation request.
+- Register output evidence on successful completion.
+- Expose `GET /jobs/{id}`.
+
+Acceptance criteria:
+
+- HTTP request returns quickly with `202`.
+- Duplicate idempotency request returns same job.
+- Job state transitions are controlled by application/worker code.
+- Job completion and evidence registration are atomic at the domain DB boundary.
+- Worker crash does not create untracked public output.
+- Transient provider errors are retryable; invalid inputs are not.
+- A completed scientific job may still have an indeterminate assessment status.
+
+# **8. Epic E05 — Observability assessments and spatial limitations**
+
+P0 — blocking
+
+**Epic outcome:** The Observatory can explain where the selected evidence is unsuitable or insufficient for the research question.
+
+| Issue  | Title                                           | Priority | Dependencies   |
+| ------ | ----------------------------------------------- | -------- | -------------- |
+| PO-050 | Implement assessment method and result registry | P0       | PO-011         |
+| PO-051 | Compute AOI-specific quality and coverage       | P0       | PO-043         |
+| PO-052 | Compute temporal sampling adequacy              | P0       | PO-030, PO-051 |
+| PO-053 | Implement limitation creation and retrieval     | P0       | PO-010, PO-050 |
+| PO-054 | Add spatial missingness and valid-count assets  | P0       | PO-044, PO-051 |
+
+## **PO-050 — Assessment method and result registry**
+
+Tasks:
+
+- Implement versioned assessment-method definitions.
+- Validate assessment parameters.
+- Register assessment against exact input evidence versions.
+- Persist metric status separately from metric value.
+- Support `UNKNOWN`, `NOT_ASSESSED`, `NOT_APPLICABLE` and `VALUE_AVAILABLE`.
+- Record method, version, scope and execution context.
+
+Acceptance criteria:
+
+- Assessment cannot refer to an unregistered evidence version.
+- Results identify units and availability status.
+- Re-running an assessment creates a distinct assessment record.
+- The method version is retained.
+- Missing metrics cannot silently become zero.
+- A failed assessment is distinguishable from a successfully completed assessment with an indeterminate result.
+
+## **PO-051 — AOI-specific quality and coverage**
+
+Tasks:
+
+- Intersect acquisition footprint with investigation AOI.
+- Calculate fraction of AOI covered.
+- Calculate cloud/shadow fraction within AOI using appropriate source quality data.
+- Keep provider-reported scene cloud cover separate from computed AOI cloud fraction.
+- Track masked and valid pixel area.
+- Record method and resolution used.
+
+Acceptance criteria:
+
+- Scene-wide cloud percentage and AOI cloud percentage have different metric identifiers.
+- Geometry calculations account for partial scene coverage.
+- Computed cloud fraction records which SCL classes were included.
+- An AOI with no valid coverage is reported as unobserved, not as a cloud-free image.
+- Spatial calculations are reproducible from the input scene and method version.
+
+## **PO-052 — Temporal sampling adequacy**
+
+Tasks:
+
+- Define temporal windows required by the research question.
+- Count available acquisitions per window.
+- Count valid acquisitions per pixel or aggregation cell.
+- Identify temporal gaps.
+- Record sampling cadence and missing windows.
+- Keep observed period distinct from requested time period.
+
+Acceptance criteria:
+
+- An empty observation window produces a limitation, not a fabricated value.
+- A single image is never described as evidence of a trend.
+- Temporal adequacy identifies its method and assumptions.
+- Users can inspect the number and timing of observations supporting a temporal result.
+- Comparison periods can be retrieved independently.
+
+## **PO-053 — Limitation API**
+
+Implement:
+
+```
+POST /api/v1/investigations/{id}/limitations
+GET  /api/v1/assessments/{id}/limitations
+GET  /api/v1/limitations/{id}
+GET  /api/v1/investigations/{id}/limitations
+```
+
+Tasks:
+
+- Implement limitation type registry.
+- Support machine and human-reported origin.
+- Support independent geometry and temporal scope.
+- Link relevant evidence versions and assessments.
+- Record review state.
+- Apply authorization to spatial details.
+
+Acceptance criteria:
+
+- A limitation can exist without source evidence.
+- Multiple limitations can overlap spatially.
+- A limitation can be reported by a human without machine validation.
+- The source/method behind an automatically generated limitation is retrievable.
+- The UI distinguishes observation availability, detection capability and interpretation capability.
+
+## **PO-054 — Missingness and valid-observation assets**
+
+Tasks:
+
+- Produce valid-observation count per pixel.
+- Produce valid-observation fraction where meaningful.
+- Produce a no-valid-observation mask.
+- Produce optional cloud/shadow exclusion counts.
+- Register these as derived evidence assets.
+- Include their provenance and grid metadata.
+
+Acceptance criteria:
+
+- Unobserved areas are explicitly represented.
+- Observation count zero is distinguishable from measured NDVI zero.
+- Valid-count output records its temporal window and inclusion rules.
+- The map displays missingness independently of the measured indicator.
+- Users can retrieve the source evidence versions behind the count layer.
+
+# **9. Epic E06 — Claims, interpretation and provenance**
+
+P0 — blocking
+
+**Epic outcome:** A researcher can create claims, relate them to evidence and expose disagreement without losing earlier interpretations.
+
+| Issue  | Title                                                   | Priority | Dependencies   |
+| ------ | ------------------------------------------------------- | -------- | -------------- |
+| PO-060 | Implement claim and claim-version lifecycle             | P0       | PO-011         |
+| PO-061 | Implement claim-to-evidence links                       | P0       | PO-060, PO-030 |
+| PO-062 | Implement claim-to-claim relationships                  | P0       | PO-060         |
+| PO-063 | Record processing provenance                            | P0       | PO-045, PO-046 |
+| PO-064 | Implement provenance retrieval endpoint                 | P1       | PO-063         |
+| PO-065 | Add proposal model and alternative-observation workflow | P2       | PO-060         |
+
+## **PO-060 — Claim and version lifecycle**
+
+Tasks:
+
+- Create claim.
+- Create claim version.
+- Add explicit spatial and temporal scope.
+- Add assertion type and epistemic class.
+- Protect historical claim versions.
+- Add optimistic concurrency using `If-Match`.
+- Implement authorized successor-version operation.
+
+Acceptance criteria:
+
+- A claim cannot be created without a statement.
+- Claim version references its parent.
+- Updating a claim creates a new version.
+- Stale edits return `412 Precondition Failed`.
+- Historical statements remain retrievable subject to valid retention requirements.
+- Review status is not automatically changed by editing a claim.
+
+## **PO-061 — Claim-to-evidence links**
+
+Tasks:
+
+- Create explicit `SUPPORTS`, `CHALLENGES`, `CONTRADICTS`, `CONTEXTUALIZES`, `QUALIFIES`, `CORROBORATES` and `DERIVED_FROM` links.
+- Require explanation.
+- Require evidence version, not just evidence identity.
+- Validate investigation scope.
+- Retain creator and timestamp.
+
+Acceptance criteria:
+
+- One evidence version can relate to several claims with different meanings.
+- A relationship requires an explanation.
+- A claim can have no linked evidence when it is explicitly a proposal/hypothesis, subject to domain policy.
+- Cross-investigation linking is not silently permitted.
+- Relationship creation does not mutate either claim or evidence.
+
+## **PO-062 — Claim-to-claim relationships**
+
+Tasks:
+
+- Implement challenge and contradiction links.
+- Support contextualizing and qualifying relationships.
+- Implement `SUPERSEDES` only as an explicit relation.
+- Build bounded claim-graph query.
+- Preserve independent claim lifecycles.
+
+Acceptance criteria:
+
+- Two contradictory claims remain separately retrievable.
+- A claim challenge does not delete or invalidate the target claim.
+- Claim version relations identify exact versions.
+- Graph API limits traversal depth and node count.
+- Claim ranking by popularity is not introduced.
+
+## **PO-063 — Processing provenance**
+
+Tasks:
+
+- Record source entities.
+- Record processing activities.
+- Record input usage and output generation.
+- Record software/container version.
+- Record processing parameter manifest.
+- Link provenance activity to job and attempt.
+- Ensure output references exact input versions.
+
+Acceptance criteria:
+
+- Every derived raster has a provenance activity.
+- Every provenance activity identifies all used inputs.
+- Each output is linked to its generating activity.
+- Failed attempts remain inspectable without pretending they generated an output.
+- Provenance can distinguish missing/unresolved source relationships.
+- No historical manifest is silently replaced.
+
+## **PO-064 — Provenance retrieval**
+
+Implement:
+
+```
+GET /api/v1/evidence-versions/{id}/provenance
+```
+
+Acceptance criteria:
+
+- The endpoint returns a bounded graph.
+- It exposes entities, activities, agents and relationships.
+- Missing or inaccessible lineage is identified.
+- A PROV-compatible export can be generated.
+- Authorization is evaluated for each graph node, not just the root output.
+
+## **PO-065 — Alternative observation proposals**
+
+Deferred until core M1 is stable.
+
+The issue should support proposals for:
+
+- Alternative sensors.
+- Alternative revisit frequency.
+- Field surveys.
+- Acoustic monitoring.
+- Community observation.
+- Alternative models.
+- Artistic experiments.
+
+Acceptance criteria:
+
+- Proposal remains distinct from an empirical evidence item.
+- Proposal identifies expected information gain and assumptions.
+- Proposal can refer to the limitation or claim it responds to.
+- Submission does not imply that the proposed observation was performed.
+
+# **10. Epic E07 — Frontend investigation experience**
+
+P0 — blocking
+
+**Epic outcome:** The technical path is understandable to a researcher or reviewer without using a developer terminal.
+
+| Issue  | Title                                        | Priority | Dependencies                         |
+| ------ | -------------------------------------------- | -------- | ------------------------------------ |
+| PO-070 | Build investigation workspace shell          | P0       | PO-001                               |
+| PO-071 | Implement STAC discovery selection UI        | P0       | PO-024                               |
+| PO-072 | Build evidence inspector and Sensor Passport | P0       | PO-032                               |
+| PO-073 | Implement raster and limitation layers       | P0       | PO-045, PO-053                       |
+| PO-074 | Build claim explorer and comparison panel    | P0       | PO-061, PO-062                       |
+| PO-075 | Add provenance viewer                        | P1       | PO-064                               |
+| PO-076 | Add safe situated contribution UI            | P1       | Consent/governance boundary complete |
+
+## **PO-070 — Investigation workspace**
+
+Tasks:
+
+- Build route and page shell.
+- Load investigation details and AOI.
+- Add header with research question and temporal scope.
+- Add navigation between evidence, assessment, claims and provenance.
+- Provide loading, empty and error states.
+
+Acceptance criteria:
+
+- One investigation can be opened using its ID.
+- Research question and scope are visible.
+- The workspace works without a developer-only debug panel.
+- Failed API calls are shown as errors, not silently empty lists.
+
+## **PO-071 — Discovery selection UI**
+
+Tasks:
+
+- AOI and date controls.
+- Catalogue selection.
+- Result list.
+- Scene footprint display.
+- Scene metadata preview.
+- Asset availability display.
+- Evidence registration action.
+
+Acceptance criteria:
+
+- User can search within the investigation AOI.
+- User can inspect acquisition time, cloud metadata and collection.
+- User can distinguish discovery result from registered evidence.
+- User can select a scene and register it.
+- No arbitrary external URL can be submitted for download.
+
+## **PO-072 — Evidence inspector and Sensor Passport**
+
+Tasks:
+
+- Show source item and collection.
+- Show acquisition timestamp and platform/instrument.
+- Display band table with individual native spatial support.
+- Display raster CRS/dimensions and known scaling.
+- Display metadata source/status.
+- Link to processing and assessment history.
+
+Acceptance criteria:
+
+- Unknown fields are visibly unknown.
+- SCL support is not represented as identical to B04/B08 support.
+- Scene-level and AOI-level quality metrics are distinguishable.
+- The displayed Passport references one specific evidence version.
+
+## **PO-073 — Raster and limitation layers**
+
+Tasks:
+
+- Integrate MapLibre.
+- Integrate deck.gl.
+- Add raster layer through TiTiler.
+- Add AOI footprint and scene footprint.
+- Add valid-observation count and missingness layers.
+- Add limitation geometry.
+- Add legend and scale/resolution context.
+- Add raster error/fallback handling.
+
+Acceptance criteria:
+
+- User can switch between source image and derived NDVI.
+- Missing data is not coloured as zero.
+- Limitation overlay has distinct visual semantics from measured raster values.
+- The UI displays the actual output grid resolution and warns about mixed native support.
+- The map remains navigable when a tile is unavailable.
+
+## **PO-074 — Claim explorer and comparison**
+
+Tasks:
+
+- Claim listing.
+- Claim scope display.
+- Evidence link inspection.
+- Related claims.
+- Challenge/contextualization explanations.
+- Assumption display.
+
+Acceptance criteria:
+
+- Two claims can be viewed side by side.
+- Each claim displays its exact evidence versions.
+- Challenging a claim does not remove it from the UI.
+- The UI does not declare a winner through popularity or AI-generated ranking.
+- Unresolved disagreement is visible as a legitimate state.
+
+## **PO-075 — Provenance viewer**
+
+Tasks:
+
+- Show source-to-output chain.
+- Show processing activity, method version and parameters.
+- Show input checksums and output checksum.
+- Identify unavailable lineage references.
+
+Acceptance criteria:
+
+- Reviewer can trace a selected raster to its inputs.
+- Processing parameters can be inspected.
+- A missing source is not hidden.
+- Graph rendering has a node limit and fallback textual representation.
+
+## **PO-076 — Situated contribution UI**
+
+Only implement after the minimum governance boundary exists.
+
+Tasks:
+
+- Contribution draft.
+- Geometry/time context.
+- Attribution choice.
+- Consent-purpose selection.
+- Submission and review states.
+- Withdrawal request.
+
+Acceptance criteria:
+
+- Consent is separate by use.
+- Contributor can see requested visibility and purpose.
+- Anonymous mode does not expose actor identity in public responses.
+- Review status does not imply scientific verification.
+- Sensitive coordinates are not displayed without authorization.
+
+# **11. Epic E08 — Security, integration and demonstration readiness**
+
+P0 — release gate
+
+**Epic outcome:** The complete vertical slice can be started, tested, repeated and inspected safely.
+
+| Issue  | Title                                                 | Priority | Dependencies   |
+| ------ | ----------------------------------------------------- | -------- | -------------- |
+| PO-080 | Implement source attribution and licensing display    | P0       | PO-031         |
+| PO-081 | Implement provider-fetch and upload security controls | P0       | PO-023, PO-040 |
+| PO-082 | Add API authorization boundary for M1                 | P0       | PO-011         |
+| PO-083 | Build full vertical-slice integration test            | P0       | E02–E07        |
+| PO-084 | Validate clean startup and reproducible demo dataset  | P0       | PO-083         |
+| PO-085 | Prepare architecture and research demonstration pack  | P1       | PO-084         |
+| PO-086 | Add telemetry and processing diagnostics              | P1       | PO-002, PO-046 |
+
+## **PO-080 — Source attribution and licensing display**
+
+Tasks:
+
+- Preserve source provider and collection.
+- Preserve original attribution and licence fields when present.
+- Display data source and access date.
+- Record asset processing and derived-product relationship.
+- Provide a source-attribution component in the UI.
+
+Acceptance criteria:
+
+- Each source evidence item displays its provider and collection.
+- Licence or access conditions are not replaced with an assumed public licence.
+- Derived evidence retains source attribution.
+- Unknown licence is explicitly marked unknown and blocks inappropriate public redistribution.
+- Reviewer can inspect source metadata.
+
+## **PO-081 — Provider-fetch and upload security**
+
+Tasks:
+
+- Restrict fetches to configured catalogue/provider hosts and approved asset hosts.
+- Validate redirects.
+- Prevent requests to private, loopback and link-local address ranges.
+- Limit response size and request duration.
+- Validate actual file type and file signature.
+- Keep secrets out of logs.
+- Use a controlled local asset root.
+- Reject path traversal and unsafe object keys.
+
+Acceptance criteria:
+
+- Arbitrary user-supplied `href` cannot be fetched by a worker.
+- Redirect to prohibited host is blocked.
+- Oversized download fails safely.
+- Malformed raster is not registered as a valid asset.
+- A failed download does not leave an available asset reference.
+- No access tokens or credentials are written to application logs.
+
+## **PO-082 — M1 authorization boundary**
+
+M1 can use a local development identity, but it must still have a clear application-level actor context.
+
+Tasks:
+
+- Resolve current actor through trusted application middleware.
+- Restrict investigation mutations to an authorized role.
+- Protect evidence and provenance resource queries.
+- Prevent mass assignment of `created_by`, version numbers, review state and other server-owned fields.
+- Introduce a clear `AccessPolicy` interface for later OIDC/ABAC integration.
+
+Acceptance criteria:
+
+- Actor cannot be chosen using an arbitrary request-body property.
+- Unauthenticated requests cannot mutate resources.
+- Restricted investigation data cannot be accessed through an alternative endpoint.
+- API response never exposes internal file paths or storage secrets.
+- Local-development authentication can be replaced without rewriting domain use cases.
+
+## **PO-083 — Full vertical-slice integration test**
+
+Create one automated scenario:
+
+```
+Create investigation
+       |
+       v
+Discover Sentinel-2
+       |
+       v
+Register evidence
+       |
+       v
+Inspect Sensor Passport
+       |
+       v
+Materialize source assets
+       |
+       v
+Compute NDVI
+       |
+       v
+Validate COG
+       |
+       v
+Register output evidence
+       |
+       v
+Create limitations
+       |
+       v
+Create competing claims
+       |
+       v
+Retrieve provenance
+```
+
+Acceptance criteria:
+
+- The flow runs using a recorded provider fixture and a separately configured live smoke test.
+- All generated evidence records have valid source references.
+- Derived output has a manifest and checksum.
+- Limitations are queryable by spatial scope.
+- Claim relationships survive database restart.
+- Test can be repeated without duplicate domain records.
+- No external provider is required for the deterministic integration test after source assets are available as test fixtures.
+
+## **PO-084 — Clean startup and reproducible demonstration dataset**
+
+Tasks:
+
+- Create a deterministic `seed_demo.py`.
+- Make AOI and observation periods configurable.
+- Preserve source STAC snapshots.
+- Include small test assets or controlled public references.
+- Write reset and startup instructions.
+- Document remote versus locally cached assets.
+- Add a demonstration health check.
+
+Acceptance criteria:
+
+- Application can be reset and seeded repeatedly.
+- Investigation has a stable ID/slug for the demonstration.
+- The UI loads without manually inserting records into the database.
+- The reviewer can reproduce the core workflow.
+- When remote data is unavailable, the recorded demo path remains inspectable.
+- Any precomputed raster is labelled as precomputed and includes its original manifest.
+
+## **PO-085 — Reviewer demonstration pack**
+
+Deliverables:
+
+- Architecture diagram.
+- Domain and epistemic vocabulary.
+- Source and provider details.
+- Data licence and attribution.
+- Scientific assumptions.
+- Processing manifest.
+- Known limitations.
+- Six-to-eight-minute demonstration script.
+- Short statement of what the prototype does not yet do.
+
+Acceptance criteria:
+
+- Every factual statement about the demonstration dataset is traceable to an asset or source document.
+- No claim is presented as field-validated without evidence.
+- The difference between spectral indicator and ecological interpretation is explained.
+- Known missingness and limitations are demonstrated rather than hidden.
+
+## **PO-086 — Telemetry and processing diagnostics**
+
+Tasks:
+
+- Add structured request logs.
+- Record request ID, actor ID where permitted, investigation ID and job ID.
+- Add processing stage timings.
+- Add external provider request outcome metrics.
+- Add worker attempt/failure metrics.
+- Add raster output validation metrics.
+
+Acceptance criteria:
+
+- A failed job can be traced from API request to worker attempt.
+- Logs contain no access tokens, signed URLs or sensitive contribution text.
+- Job duration and failure categories are queryable.
+- Scientific assessment result and operational job result remain separate.
+
+# **12. Full backlog index**
+
+This is the complete initial issue inventory. It can become the GitHub Project's master table.
+
+| Epic                  | Issue range | Count  | P0     | P1    | P2    |
+| --------------------- | ----------- | ------ | ------ | ----- | ----- |
+| E00 Foundation        | PO-001–004  | 4      | 3      | 1     | 0     |
+| E01 Domain/database   | PO-010–013  | 4      | 3      | 1     | 0     |
+| E02 STAC              | PO-020–024  | 5      | 5      | 0     | 0     |
+| E03 Evidence          | PO-030–033  | 4      | 4      | 0     | 0     |
+| E04 Processing        | PO-040–046  | 7      | 7      | 0     | 0     |
+| E05 Observability     | PO-050–054  | 5      | 5      | 0     | 0     |
+| E06 Claims/provenance | PO-060–065  | 6      | 4      | 1     | 1     |
+| E07 Frontend          | PO-070–076  | 7      | 6      | 1     | 0     |
+| E08 Release/security  | PO-080–086  | 7      | 5      | 2     | 0     |
+| **Total**             |             | **49** | **42** | **7** | **1** |
+
+The raw P0 count is deliberately inclusive: it identifies tasks that protect the full design. It does **not** mean all 42 P0 items must be completed before the demonstration. The next section defines the smaller critical release cutline.
+
+# **13. M1 critical cutline: what must actually be finished?**
+
+I would prioritize a subset of the backlog as the release-critical path.
+
+M1 release critical
+
+**The minimum complete technical path**
+
+1. PO-001, PO-002 — repository and local infrastructure
+2. PO-010, PO-011, PO-012 — domain and database core
+3. PO-020, PO-021, PO-022, PO-023 — STAC integration
+4. PO-030, PO-031, PO-032, PO-033 — evidence and Passport
+5. PO-040–PO-046 — reproducible raster pipeline
+6. PO-050, PO-051, PO-052, PO-053, PO-054 — observability and limitations
+7. PO-060, PO-061, PO-062, PO-063 — claims and lineage
+8. PO-070–PO-074 — usable investigation UI
+9. PO-080–PO-085 — security, tests and demonstration
+
+If time becomes constrained, the cut sequence should be:
+
+| Defer first                             | Why                                                                        |
+| --------------------------------------- | -------------------------------------------------------------------------- |
+| Full STAC provider fallback             | One reliable provider path is enough for M1                                |
+| Advanced SCL class analytics            | Basic validated masking comes first                                        |
+| Temporal compositing across many scenes | A smaller, transparent comparison is better than an unreliable trend       |
+| Advanced deck.gl visual effects         | Does not change the architecture's core proof                              |
+| Rich provenance graph visualization     | A useful provenance details panel is sufficient                            |
+| Contribution workflow                   | Synthetic/public demo contribution is acceptable until governance is ready |
+| ML model                                | No need to introduce unvalidated AI to prove the observatory thesis        |
+
+Do **not** cut:
+
+- Baseline-aware scaling.
+- Input and output provenance.
+- Nodata handling.
+- The separation of source, derived evidence and claim.
+- A visible limitation.
+- Source attribution.
+- The ability to inspect actual evidence.
+
+This is the difference between reducing scope and reducing scientific validity.
+
+# **14. Provider-specific engineering constraints**
+
+These should be written into the relevant GitHub issues so they are not lost between implementation and review.
+
+## **Copernicus Data Space**
+
+The new STAC endpoint announcement gives explicit rate limits: up to 10 burst queries per second, 60 requests per minute for unauthenticated users and 240 per minute for authenticated token requests.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://dataspace.copernicus.eu\&sz=32)
+
+Copernicus Data Space Ecosystem
+
+
+
+Add these conditions to **PO-021**:
+
+- Implement provider-specific request throttling.
+- Treat `429` as a rate-limit response, not a generic provider failure.
+- Respect `Retry-After` if supplied.
+- Use bounded retries with jitter.
+- Do not allow parallel scene discovery to overwhelm the catalogue.
+- Record whether authentication was used, without logging the token.
+
+## **Earth Search**
+
+Earth Search describes its public API as free to use, but its repository says the public service is best-effort and has no guaranteed service availability.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://element84.com\&sz=32)
+
+Element 84+1
+
+
+
+Therefore:
+
+- It is suitable as an alternative discovery and open-data source.
+- It is useful for reproducible public-data demonstrations when the selected assets are available.
+- It should not be represented as a guaranteed production fallback.
+- A provider failure must be exposed as a source-availability issue, not silently replaced with a different scene.
+
+## **One more distinction: catalogue availability versus asset availability**
+
+An item appearing in a catalogue proves that the catalogue returned its metadata. It does not prove that every referenced band can be downloaded, that access is anonymous, or that the returned data is the same processing variant as another provider's item.
+
+This is why PO-023 (asset-access verification) is on the critical path, rather than being treated as an optional ingestion enhancement.
+
+# **15. Recommended GitHub Project layout**
+
+I would use one project board with the following fields:
+
+| Field             | Values                                                     |
+| ----------------- | ---------------------------------------------------------- |
+| Status            | Backlog / Ready / In progress / Review / Blocked / Done    |
+| Priority          | P0 / P1 / P2                                               |
+| Epic              | E00 through E08                                            |
+| Milestone         | M1 / M1.1 / M2 / M3                                        |
+| Area              | Domain / Database / STAC / EO / Provenance / UI / Security |
+| Scientific impact | Critical / High / Medium / Low                             |
+| Test evidence     | Missing / Unit / Integration / End-to-end                  |
+| Depends on        | Linked issue IDs                                           |
+| Decision required | Yes / No                                                   |
+
+A separate **Scientific Assumption** field is useful for processing issues. It should point to the corresponding research note, algorithm specification or ADR.
+
+This lets us distinguish a software bug from a scientific-method decision.
+
+## **15.1 Suggested repository milestones**
+
+**M1 — Evidence to interpretation**
+
+December 17 target
+
+One complete, runnable investigation.
+
+**M1.1 — Participatory extension**
+
+Safe contribution, consent, annotation and review workflows.
+
+**M2 — Scientific comparison**
+
+Multi-sensor comparisons, explicit uncertainty, additional indicators and alternative observation proposals.
+
+**M3 — Federated Observatory**
+
+External execution engines, shared governance, institutional integration and production deployment.
+
+# **16. Execution sequence: November 29–December 17**
+
+The backlog is larger than the M1 release scope. The following is the recommended execution order, with parallel work where dependencies allow.
+
+| Target dates | Main engineering focus              | Exit condition                                                   |
+| ------------ | ----------------------------------- | ---------------------------------------------------------------- |
+| Nov 29–30    | PO-001–004, provider endpoint spike | Local stack runs; real STAC search succeeds                      |
+| Dec 1–3      | PO-010–033                          | Source item is registered and its Sensor Passport is inspectable |
+| Dec 4–6      | PO-040–046                          | A derived COG and processing manifest exist                      |
+| Dec 7–9      | PO-050–054                          | Coverage, missingness and limitations are inspectable            |
+| Dec 10–12    | PO-060–064                          | Two claims and the provenance chain are retrievable              |
+| Dec 13–15    | PO-070–074                          | Complete investigation can be explored through the UI            |
+| Dec 16–17    | PO-080–085                          | Clean startup, tests, attribution and reviewer demonstration     |
+
+**Parallel work:** Database foundations and STAC connector work can proceed independently after the repository is established. Frontend scaffolding can start earlier using the agreed OpenAPI examples. However, raster visualization should wait until the output COG contract is stable.
+
+# **17. The first five engineering tasks to start**
+
+I would not open all 49 issues and start coding randomly. Start with these five, in this order:
+
+**PO-001 — Bootstrap repository**
+
+Start first
+
+Deliver the monorepo skeleton, dependency locks, configuration, basic API and web app.
+
+**PO-002 — Local infrastructure**
+
+Make PostGIS, Redis, API and worker start reliably.
+
+**PO-020 — Provider configuration and capability registry**
+
+Probe CDSE's new STAC endpoint and Earth Search. Establish actual collection IDs, source properties and asset-access behaviour for a Bengaluru AOI.
+
+**PO-021 — STAC connector**
+
+Implement bounded search and normalize the response into a `SourceDescriptor`.
+
+**PO-011 — Core database migrations**
+
+Implement the investigation, evidence identity, immutable versions, source references and asset records.
+
+The first meaningful integration milestone is:
+
+```
+A Bengaluru AOI
+      |
+      v
+Public/configured STAC catalogue
+      |
+      v
+Real Sentinel-2 Item
+      |
+      v
+Preserved STAC source snapshot
+      |
+      v
+Observatory EvidenceItem
+      |
+      v
+Immutable EvidenceVersion
+      |
+      v
+Inspectable Sensor Passport
+```
+
+This is the first point at which the new architecture has proven that it can connect an external planetary data system to its own evidence model.
+
+## **17.1 First technical spike: choose the actual data before freezing the AOI**
+
+I would make PO-020 include a small provider-reality experiment:
+
+1. Select a candidate AOI in Bengaluru.
+2. Search a limited time range through the new CDSE endpoint.
+3. Retrieve representative STAC Items.
+4. Repeat with Earth Search if appropriate.
+5. Compare collection and extension metadata.
+6. Check actual B04, B08 and SCL asset access.
+7. Check processing baseline, scaling metadata and native spatial support.
+8. Record which provider gives us the most reliable, reproducible demonstration path.
+
+Do not select the scene solely because the visualization looks attractive. Choose it based on asset availability, metadata completeness, cloud conditions and the scientific question.
+
+The outcome should be a short comparison report and a small set of version-controlled STAC fixtures.
+
+# **18. Ready-to-use GitHub issue template**
+
+Use this structure for every implementation issue.
+
+```
+
+## Objective
+
+What specific capability does this issue deliver?
+
+## Architectural context
+
+Which domain/module owns this capability?
+Which ADR or architecture artifact governs it?
+
+## Scope
+
+- What must be implemented?
+- What is explicitly out of scope?
+
+## Dependencies
+
+- [ ] Required issue A
+- [ ] Required issue B
+
+## Implementation tasks
+
+- [ ] Task 1
+- [ ] Task 2
+- [ ] Task 3
+
+## Acceptance criteria
+
+- [ ] Observable criterion 1
+- [ ] Observable criterion 2
+- [ ] Observable criterion 3
+
+## Scientific assumptions
+
+What assumptions are used?
+Which source or method supports them?
+What remains unknown?
+
+## Test evidence
+
+- [ ] Unit tests
+- [ ] Integration tests
+- [ ] Contract tests
+- [ ] Manual demonstration evidence
+
+## Documentation
+
+- [ ] API/schema updated
+- [ ] ADR updated if needed
+- [ ] Processing/assumption manifest updated
+- [ ] README or research note updated
+
+## Risks
+
+What can fail?
+What must not be silently converted into a different meaning?
+
+```
+
+## **Example: first actual engineering issue**
+
+**PO-020 — Build STAC provider capability probe**
+
+P0
+
+**Objective**
+
+Determine which configured public or accessible STAC provider can supply a suitable Sentinel-2 L2A acquisition for the selected Bengaluru AOI.
+
+**Implementation tasks**
+
+- Add configurable CDSE and Earth Search provider entries.
+- Fetch each provider's landing page and inspect `conformsTo`.
+- Inspect collection metadata and extension versions.
+- Search the candidate AOI over a bounded time period.
+- Capture representative Item JSON as fixtures.
+- Inspect the B04, B08 and SCL assets.
+- Verify actual asset retrieval and access requirements.
+- Record source endpoint, collection ID and provider result.
+- Document differences and select the M1 provider path.
+
+**Acceptance criteria**
+
+- A real Item can be returned from at least one configured provider.
+- Collection and Item identities are preserved.
+- The source fixture retains the original STAC JSON.
+- The selected assets are verified independently of metadata discovery.
+- The provider path can be changed through configuration.
+- Provider failures and rate limits are reported explicitly.
+- The chosen scene has sufficient information to evaluate its processing baseline and raster support.
+
+**Output**
+
+`docs/research/stac-provider-evaluation.md`
+
+`data/fixtures/stac/`
+
+`provider-config.yaml`
+
+# **19. One architectural safeguard for the entire backlog**
+
+I would add this rule to the repository's `CONTRIBUTING.md`:
+
+> Every derived scientific result must preserve its inputs, method, parameters, execution context, spatial and temporal support, and known limitations. Every interpretation must remain distinguishable from the evidence it references. No implementation may silently convert unknown, missing, unobserved or unvalidated information into a positive measurement or scientific conclusion.
+
+This should be a code-review requirement, not just a statement in the architecture document.
+
+It will help prevent the Observatory from gradually becoming a conventional GIS application with a provenance panel added afterwards.
+
+## **Where we stand**
+
+## **Architecture programme**
+
+Domain model and epistemic ontology
+
+Designed
+
+High-level architecture
+
+Designed
+
+Database low-level design
+
+Designed
+
+API and workflow contracts
+
+Designed
+
+Repository and implementation blueprint
+
+Defined
+
+Executable engineering backlog
+
+Defined
+
+Actual implementation and validation
+
+Next phase
+
+**My recommendation:** Start with the provider-reality spike and repository foundation. The most important unknown at this stage is not whether we can write a STAC client. We can. It is whether the selected source items provide usable, traceable assets and metadata for the specific investigation we want to demonstrate.
+
+Once that is proven, we can implement the evidence-registration contract against a real source instead of designing around assumptions.
+
+The next logical step is to execute **PO-001 and PO-020** as the first implementation work packages, while keeping the existing experimental modules available for assessment and selective reuse.&#x20;

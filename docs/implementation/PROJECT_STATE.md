@@ -47,12 +47,14 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 | Module | Infra | Backend | Frontend | Integrated product | Release |
 |---|---|---|---|---|---|
 | M03 (Screens 01–02) | done | done | Screen 02 complete (D-M03-6); Screen 01: 01-03 unanswered questions (M14) and 01-04 How BSO works not built | Screen 02 verified; Screen 01 partial | blocked: participants |
-| M04 (Screen 03) | done | done | partial: Screen 03 shows truncated/failed discovery as fact, passport not reachable for candidates, no not-configured sources | partial | blocked: participants |
+| M04 (Screen 03) | done | done | Screen 03 rebuilt (slice C, D-M04-9): failure/capped/empty distinct, not-connected sources, ribbon + table, candidate passport, explicit save; live passport check pending API rebuild | verified in browser tests (mocked API); live passport pending | blocked: participants |
 | M05 (Screen 03a) | done | done | pieces inside the investigation Map tab only; no standalone Comparison Studio | partial | blocked: scientific reviewer |
 | M06 (Screen 04) | done | S1, S2 done | Missing Map + Temporal sections in Blind Spots tab; not yet the 04 screen structure | partial | blocked: expert thresholds |
 | M07 (Screen 05) | — | partial | partial | not audited | — |
 
 ## Test execution ledger
+
+| 2026-12-09 / slice C | `npm run typecheck`; `npm run build`; `npx playwright test` (apps/web) | 0; 0; 0 | 48 passed incl. new `observatory.spec.ts` (4) | API image rebuild failed (uv numpy download timeout), so no live passport check |
 
 | Date / commit | Command | Exit code | Result / evidence | Blocker |
 |---|---|---|---|---|

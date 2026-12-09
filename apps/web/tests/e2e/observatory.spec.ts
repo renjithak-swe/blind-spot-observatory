@@ -1,0 +1,117 @@
+// Screen 03 Place Observatory (D-VS-1 slice C, D-M04-7): what the catalogue holds for the area,
+// stated honestly. Failure ≠ no scenes, capped ≠ complete, not connected ≠ nothing observed,
+// nothing saved without an explicit action.
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { APPROVED_HOST, INV_ID, mockApp, openStudio } from "./fixtures";
+
+const PASSPORT = JSON.parse(readFileSync(new URL("../../../api/tests/fixtures/passport_contract.json", import.meta.url), "utf8"));
+const CANDIDATE_PASSPORT = { ...PASSPORT, provenance: { ...PASSPORT.provenance, registered: false, note: "Not registered: read live from the provider" } };
+const THUMB = `https://${APPROVED_HOST}/sentinel-2-c1-l2a/43/P/GQ/2026/11/x/L2A_PVI.jpg`;
+const SIGNED_IN = { authenticated: true, methods: { oidc: false, dev: true }, csrf_token: "c", actor: { id: "a", display_name: "Researcher" } };
+
+function item(id: string, acquired_at: string, acquisition_key: string | null, cloud: number | null = 12) {
+  const field = (name: string, value: unknown) => ({ name, value, status: value == null ? "UNKNOWN" : "PRESENT", source: "fixture" });
+  return {
+    provider_id: "earth_search", collection_id: "sentinel2_l2a_collection1", provider_item_id: id, acquired_at, acquisition_key,
+    platform: field("platform", "sentinel-2a"), instrument: field("instruments", "msi"),
+    scene_cloud_cover: field("eo:cloud_cover", cloud), intersects_aoi: field("intersects_aoi", true),
+    footprint: { type: "Polygon", coordinates: [[[77.5, 12.8], [77.8, 12.8], [77.8, 13.0], [77.5, 13.0], [77.5, 12.8]]] },
+    assets: [{ key: "thumbnail", href: THUMB, media_type: "image/jpeg", roles: ["thumbnail"] }],
+    asset_availability: "UNVERIFIED",
+  };
+}
+
+// Two tiles of one acquisition, one other acquisition, one record with unknown identity.
+const ITEMS = [
+  item("S2A_T43PGQ_20261123", "2026-11-23T05:20:47Z", "S2A|2026-11-23T05:20:47Z"),
+  item("S2A_T43PGP_20261123", "2026-11-23T05:20:47Z", "S2A|2026-11-23T05:20:47Z"),
+  item("S2A_T43PGQ_20261113", "2026-11-13T05:20:47Z", "S2A|2026-11-13T05:20:47Z", null),
+  item("S2A_UNKNOWN_20261103", "2026-11-03T05:20:47Z", null),
+];
+const discovery = (over: Record<string, unknown> = {}) => ({
+  trace_id: "t", provider: "earth_search", provider_endpoint: "fixture", collection: "sentinel2_l2a_collection1",
+  items: ITEMS, total_returned: 4, total_matched: 4, truncated: false, outcome: "complete", cloud_filter: "not_requested",
+  distinct_acquisitions: 3, unknown_identity: 1, ...over,
+});
+
+function apiCalls(page: Page): string[] {
+  const calls: string[] = [];
+  page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) calls.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+  return calls;
+}
+
+test("a failed search is not 'no scenes'", async ({ page }) => {
+  await mockApp(page, {});
+  await page.route("**/api/v1/discovery/search", (r) => r.fulfill({ status: 504, json: { detail: { error: "provider_timeout" } } }));
+  await openStudio(page);
+  await expect(page.getByRole("alert")).toContainText("Discovery unavailable: this is not the same as no scenes.");
+  await expect(page.getByRole("alert")).toContainText("did not answer in time");
+  await expect(page.getByText(/possible observation gap/)).toHaveCount(0);
+  await expect(page.getByText("Search failed: coverage of this area is unknown.")).toBeVisible();
+});
+
+test("a capped search says it is incomplete; unconnected sources say they were not searched", async ({ page }) => {
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery({ truncated: true, outcome: "truncated", total_matched: null }) });
+  await openStudio(page);
+  await expect(page.getByRole("status").filter({ hasText: "capped at 100" })).toContainText("this list is incomplete");
+  await expect(page.getByText("at least 3 acquisitions")).toBeVisible();
+  for (const s of ["Sentinel-1 radar", "Landsat", "Weather (ERA5)", "Ground sensors"]) {
+    await expect(page.locator("li", { hasText: s }).first()).toContainText("not connected: not searched");
+  }
+});
+
+test("acquisitions are grouped, the ribbon is keyboard-selectable, the table is the text equivalent", async ({ page }) => {
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT });
+  await openStudio(page);
+  await expect(page.getByText("2 scene records", { exact: false })).toBeVisible();
+  await expect(page.getByText("identity unknown").first()).toBeVisible();
+  await expect(page.getByText("scene cloud not reported")).toBeVisible();
+  // No cloud average or area claim from scene cloud cover.
+  await expect(page.getByText(/average cloud/i)).toHaveCount(0);
+
+  const node = page.getByRole("listitem").getByRole("button", { name: /23 Nov 2026/ });
+  await node.focus();
+  await page.keyboard.press("Enter");
+  await expect(node).toHaveAttribute("aria-pressed", "true");
+  const card = page.getByRole("region", { name: "Selected observation" });
+  await expect(card).toContainText("Provider quicklook: whole scene, display only, not evidence");
+  await expect(card).toContainText("scene-wide, not this area");
+  await expect(card.locator("img")).toHaveAttribute("referrerpolicy", "no-referrer");
+
+  // Candidate passport: read for the selected acquisition only, never registered.
+  await expect(page.locator(".passport-row", { hasText: "Processing baseline" })).toContainText("05.13");
+  await expect(page.locator(".passport-row", { hasText: "Registration" })).toContainText("Not registered");
+
+  await page.getByRole("button", { name: "Show as table" }).click();
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(4);  // header + 3 acquisitions
+  await expect(table).toContainText("Scene cloud (scene-wide)");
+});
+
+test("compare needs two acquisitions; saving is explicit and opens the Blind Spot Explorer", async ({ page }) => {
+  const calls = apiCalls(page);
+  await mockApp(page, {
+    "GET /api/v1/auth/session": SIGNED_IN,
+    "POST /api/v1/discovery/search": discovery(),
+    "POST /api/v1/investigations": { investigation_id: INV_ID, created_at: "2026-12-09T00:00:00Z" },
+    [`POST /api/v1/investigations/${INV_ID}/aoi`]: { aoi_id: "a1", version_number: 1 },
+  });
+  await openStudio(page);
+  const compare = page.getByRole("button", { name: "Compare observations →" });
+  await expect(compare).toBeDisabled();
+  await expect(page.getByText("Tick two acquisitions to compare (0 of 2 chosen).")).toBeVisible();
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await expect(boxes.nth(2)).toBeDisabled();  // at most two
+  await expect(compare).toBeEnabled();
+
+  expect(calls.filter((c) => c.startsWith("POST /api/v1/investigations"))).toEqual([]);  // nothing saved yet
+  await page.getByLabel("Your question (optional)").fill("Did the lake shrink?");
+  const created = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/v1/investigations");
+  await page.getByRole("button", { name: "Save this area as an investigation" }).click();
+  expect((await created).postDataJSON().questions).toEqual(["Did the lake shrink?"]);
+  await page.getByRole("link", { name: "Open Blind Spot Explorer →" }).click();
+  await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}\\?tab=blind-spots$`));
+});
