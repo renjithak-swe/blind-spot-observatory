@@ -69,8 +69,20 @@ async function run(label, viewport) {
       await page.goto(BASE + "/review"); await page.getByText("Clarification requested").or(page.getByText("Submitted").first()).waitFor(); await shot("14-mine");
       await page.goto(BASE + "/review/governance"); await page.getByText("Not yet established").first().waitFor(); await shot("14-governance");
     });
-    await step("10-living-systems", async () => { await page.goto(BASE + "/perspectives/living-systems"); await page.getByRole("list", { name: "Observation states" }).waitFor(); await shot("10-living"); });
-    await step("08-research-09-beyond", async () => { await page.goto(BASE + "/perspectives/research-studio"); await shot("08-research"); await page.goto(BASE + "/perspectives/beyond-the-visible"); await shot("09-beyond"); });
+    const savePath = async (path, fill) => { await page.goto(BASE + path); await page.getByLabel("Which investigation is this for?").selectOption(id); await fill(); await page.getByRole("button", { name: "Save as private draft" }).click(); await page.waitForURL(new RegExp(path + "/[0-9a-f-]{36}$")); await page.getByText("Right now only you can see this.").waitFor(); await page.getByText("Unsaved changes").waitFor({ state: "detached" }).catch(() => {}); if (await page.getByText("Unsaved changes").count()) throw new Error("shows unsaved right after save"); };
+    await step("10-living-systems", async () => {
+      await savePath("/perspectives/living-systems", async () => {
+        await page.getByLabel("Survey area *").fill("South edge");
+        await page.getByRole("button", { name: "+ Add an observation" }).click();
+        await page.getByLabel("Group 1").fill("Amphibians"); await page.getByLabel("Taxon 1").fill("frog");
+        await page.getByLabel("State 1").selectOption("NOT_DETECTED");
+      });
+      await page.getByLabel("State 1").waitFor();
+      if ((await page.getByLabel("State 1").inputValue()) !== "NOT_DETECTED") throw new Error("observation state not persisted");
+      await shot("10-living");
+    });
+    await step("08-research", async () => { await savePath("/perspectives/research-studio", async () => { await page.getByLabel("Title *").fill("Mixed pixels at the shoreline"); await page.getByLabel(/^Summary/).fill("Shoreline pixels mix land and water."); }); await shot("08-research"); });
+    await step("09-beyond", async () => { await savePath("/perspectives/beyond-the-visible", async () => { await page.getByLabel(/Artist statement/).fill("Layers of water, birds and memory."); await page.getByLabel(/I am the creator/).check(); }); await shot("09-beyond"); });
     await step("12-proposal", async () => {
       await page.goto(BASE + "/proposals/new");
       await page.getByLabel(/Which investigation/).selectOption(id);
