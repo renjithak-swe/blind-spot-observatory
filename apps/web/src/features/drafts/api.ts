@@ -28,3 +28,14 @@ export const draftsApi = {
   preview: (id: string) => apiFetch<Preview>(`/api/v1/contributions/${id}/disclosure-preview`),
   submit: (id: string) => apiFetch<{ status: string; digest: string }>(`/api/v1/contributions/${id}/submit`, { method: "POST" }),
 };
+
+export interface Asset { id: string; media_type: string; width: number; height: number; byte_size: number; alt_text: string }
+export const assetsApi = {
+  list: (id: string) => apiFetch<Asset[]>(`/api/v1/contributions/${id}/assets`),
+  upload: (id: string, file: File, alt_text: string) => {
+    const f = new FormData(); f.append("file", file); f.append("alt_text", alt_text);
+    return apiFetch<{ asset_id: string; note: string }>(`/api/v1/contributions/${id}/assets`, { method: "POST", body: f });
+  },
+  remove: (assetId: string) => apiFetch<void>(`/api/v1/contribution-assets/${assetId}`, { method: "DELETE" }),
+  url: (assetId: string) => `/api/v1/contribution-assets/${assetId}/content`,  // authorised, same-origin, never a public URL
+};

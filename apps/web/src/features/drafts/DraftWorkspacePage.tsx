@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { draftsApi } from "./api";
 import { ConsentControls } from "./ConsentControls";
+import { AssetUploader } from "./AssetUploader";
 import { ScreenShell, card } from "../../shared/components/ScreenShell";
 import { ErrorMessage } from "../../shared/components/ErrorMessage";
 import { Spinner } from "../../shared/components/Spinner";
@@ -80,6 +81,7 @@ export function DraftWorkspacePage() {
                 </div>
               </div>)}
             {save.error && !conflict && <ErrorMessage error={save.error} />}
+            <AssetUploader draftId={cid!} locked={submitted} />
             {!submitted && (
               <div style={{ marginTop: 12 }}>
                 {!confirmDiscard

@@ -1,0 +1,142 @@
+{
+  "images": {
+    "landing-hero": {
+      "alt": "Landsat 8 true-colour view of the meandering estuaries and mangrove coast of Guinea-Bissau: blue-green water, pale sediment plumes and dark green land.",
+      "credit": "NASA Earth Observatory image by Joshua Stevens, using Landsat data from the U.S. Geological Survey.",
+      "source": "https://earthobservatory.nasa.gov/images/92266/the-meandering-estuaries-of-guineabissau",
+      "licence": "Public domain (US federal government work)",
+      "licenceUrl": "https://www.usa.gov/government-works",
+      "variants": [
+        {
+          "file": "/editorial/landing-hero-640.webp",
+          "width": 640,
+          "height": 360
+        },
+        {
+          "file": "/editorial/landing-hero-1280.webp",
+          "width": 1280,
+          "height": 720
+        },
+        {
+          "file": "/editorial/landing-hero-1920.webp",
+          "width": 1920,
+          "height": 1080
+        }
+      ]
+    },
+    "pathway-remote-sensing": {
+      "alt": "Satellite view of the turquoise, sediment-rich waters of Lake Balkhash, with dry shoreline and green delta vegetation.",
+      "credit": "NASA Earth Observatory image by Joshua Stevens, using Landsat data from the U.S. Geological Survey.",
+      "source": "https://earthobservatory.nasa.gov/images/91230/lake-balkhash",
+      "licence": "Public domain (US federal government work)",
+      "licenceUrl": "https://www.usa.gov/government-works",
+      "variants": [
+        {
+          "file": "/editorial/pathway-remote-sensing-480.webp",
+          "width": 480,
+          "height": 320
+        },
+        {
+          "file": "/editorial/pathway-remote-sensing-960.webp",
+          "width": 960,
+          "height": 640
+        }
+      ]
+    },
+    "pathway-field-measurements": {
+      "alt": "A shaded creek with a concrete streamgage structure on the bank, framed by autumn trees.",
+      "credit": "Photo: QuincyMorgan, Wikimedia Commons (CC0).",
+      "source": "https://commons.wikimedia.org/wiki/File:USGS_gage_at_Tohickon_Creek_near_Pipersville_17.jpg",
+      "licence": "CC0 1.0 Universal",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "variants": [
+        {
+          "file": "/editorial/pathway-field-measurements-480.webp",
+          "width": 480,
+          "height": 320
+        },
+        {
+          "file": "/editorial/pathway-field-measurements-960.webp",
+          "width": 960,
+          "height": 640
+        }
+      ]
+    },
+    "pathway-ecological": {
+      "alt": "A great blue heron standing among tall green reeds and lily pads in a wetland.",
+      "credit": "Photo: Courtney Celley/U.S. Fish and Wildlife Service (USFWS Midwest Region).",
+      "source": "https://www.flickr.com/photos/usfwsmidwest/53074721912/",
+      "licence": "Public domain (US federal government work)",
+      "licenceUrl": "https://www.usa.gov/government-works",
+      "variants": [
+        {
+          "file": "/editorial/pathway-ecological-480.webp",
+          "width": 480,
+          "height": 320
+        },
+        {
+          "file": "/editorial/pathway-ecological-960.webp",
+          "width": 960,
+          "height": 640
+        }
+      ]
+    },
+    "pathway-situated": {
+      "alt": "A thatched, four-legged village boundary gate beside a quiet lane in Sugaura, a lakeside settlement in Shiga, Japan.",
+      "credit": "Photo: 先従隗始, Wikimedia Commons (CC0).",
+      "source": "https://commons.wikimedia.org/wiki/File:East_Gate_(Sugaura)_20230212_03.jpg",
+      "licence": "CC0 1.0 Universal",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "variants": [
+        {
+          "file": "/editorial/pathway-situated-480.webp",
+          "width": 480,
+          "height": 320
+        },
+        {
+          "file": "/editorial/pathway-situated-960.webp",
+          "width": 960,
+          "height": 640
+        }
+      ]
+    },
+    "pathway-creative": {
+      "alt": "Oil painting of grey clouds and orange sunset light over a dark wooded shore and still lake in the Catskills.",
+      "credit": "Sanford Robinson Gifford, Mist Rising at Sunset in the Catskills (1861), Art Institute of Chicago.",
+      "source": "https://www.artic.edu/artworks/71971",
+      "licence": "Public domain (artwork, artist died 1880)",
+      "licenceUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "variants": [
+        {
+          "file": "/editorial/pathway-creative-480.webp",
+          "width": 480,
+          "height": 320
+        },
+        {
+          "file": "/editorial/pathway-creative-960.webp",
+          "width": 960,
+          "height": 640
+        }
+      ]
+    },
+    "question-lab-banner": {
+      "alt": "Calm marsh water at sunrise with a low tree line and the sun in a hazy golden sky.",
+      "credit": "Photo: U.S. Fish and Wildlife Service Northeast Region, Blackwater National Wildlife Refuge.",
+      "source": "https://www.flickr.com/photos/usfwsnortheast/9295840422/",
+      "licence": "Public domain (US federal government work)",
+      "licenceUrl": "https://www.usa.gov/government-works",
+      "variants": [
+        {
+          "file": "/editorial/question-lab-banner-960.webp",
+          "width": 960,
+          "height": 192
+        },
+        {
+          "file": "/editorial/question-lab-banner-1920.webp",
+          "width": 1920,
+          "height": 384
+        }
+      ]
+    }
+  }
+}

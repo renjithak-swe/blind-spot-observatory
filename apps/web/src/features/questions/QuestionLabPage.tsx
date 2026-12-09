@@ -14,6 +14,7 @@ import { C, SaveArea } from "../explore/pages/PlaceObservatoryPage";
 import { screenPath } from "../../shared/navigation";
 import { useQuestionDraft, setQuestionDraft, clearQuestionDraft } from "../../shared/questionDraft";
 import { investigationsApi } from "../investigations/api";
+import { EditorialImage } from "../../shared/components/EditorialImage";
 import { useSession } from "../../shared/api/useSession";
 
 const MAX = 2000;
@@ -49,6 +50,7 @@ export function QuestionLabPage() {
     <ScreenShell back={{ to: screenPath("ways-of-knowing", ctx.investigationId), label: "Back to Many Ways of Knowing" }}
       kicker="The Question Lab" title="What makes you curious?" subtitle="You don’t need to have an answer to ask an important question."
       place={ctx.label ? { label: ctx.label } : undefined}>
+      <EditorialImage id="question-lab-banner" sizes="(max-width: 760px) 100vw, 1100px" style={{ borderRadius: 14, aspectRatio: "5 / 1", marginBottom: 14 }} />
       <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", alignItems: "start" }}>
         <div style={{ gridColumn: "span 2", display: "grid", gap: 14, minWidth: 0 }}>
           <section aria-labelledby="ql-q" style={card}>

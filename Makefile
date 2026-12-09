@@ -58,6 +58,7 @@ ratchet:
 
 check-assets:
 	python3 scripts/check_public_assets.py
+	python3 scripts/check_editorial_assets.py
 
 web-check:
 	cd apps/web && npm ci && npm run typecheck && npm run build

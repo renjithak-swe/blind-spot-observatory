@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { EditorialImage } from "../../../shared/components/EditorialImage";
 import { setPlaceSelection } from "../../../shared/map/placeSelection";
 import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../../../shared/api/places";
@@ -54,8 +55,13 @@ export function WelcomePage() {
     <div style={{
       height: "100vh", display: "flex", flexDirection: "column",
       background: "#1A3A2C", color: "#F5F0E8",
-      padding: `0 ${PAD}`, fontFamily: "inherit", overflow: "hidden",
+      padding: `0 ${PAD}`, fontFamily: "inherit", overflow: "hidden", position: "relative", isolation: "isolate",
     }}>
+      {/* Editorial Landsat image behind the content: illustrative, not an observation of any selected place (see /credits). */}
+      <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: -1 }}>
+        <EditorialImage id="landing-hero" sizes="100vw" priority tag={false} style={{ position: "absolute", inset: 0 }} />
+        <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(26,58,44,0.88) 0%, rgba(26,58,44,0.72) 45%, rgba(26,58,44,0.92) 100%)" }} />
+      </div>
       {/* ── Header — above hero in normal flow ── */}
       <header style={{
         display: "flex", justifyContent: "space-between", alignItems: "center",
@@ -184,6 +190,7 @@ export function WelcomePage() {
       }}>
         <span style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase" }}>
           <Link to="/how-it-works" style={{ color: "rgba(245,240,232,0.75)", textDecoration: "none" }}>How the observatory works</Link>
+          <Link to="/credits" style={{ color: "rgba(245,240,232,0.6)", textDecoration: "none" }}>Illustrative background image · credits</Link>
           <span role="note" style={{ color: "rgba(245,240,232,0.4)" }} title="Needs the Unanswered Atlas (M14); no questions are shown until published ones exist">Unanswered questions: not yet available (M14)</span>
         </span>
         <Link to="/map" style={{ fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(245,240,232,0.6)", textDecoration: "none", display: "flex", alignItems: "center", gap: 4 }}>

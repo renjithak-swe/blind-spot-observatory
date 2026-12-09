@@ -15,6 +15,7 @@ import { Spinner } from "../../shared/components/Spinner";
 import { C } from "../explore/pages/PlaceObservatoryPage";
 import { screenPath } from "../../shared/navigation";
 import { useQuestionDraft } from "../../shared/questionDraft";
+import { EditorialImage } from "../../shared/components/EditorialImage";
 
 // Destination of "Explore pathway": the original screens 03/08/10/07/09. Those from M10 are not built;
 // they are shown as unavailable with the reason, never as a dead link.
@@ -112,7 +113,9 @@ export function WaysOfKnowingPage() {
               const b = badgeFor(methods);
               const expanded = open === p.key;
               return (
-                <section key={p.key} aria-label={p.title} style={{ ...card, padding: 14 }}>
+                <section key={p.key} aria-label={p.title} style={{ ...card, padding: 0, overflow: "hidden" }}>
+                  <EditorialImage id={`pathway-${p.key.replaceAll("_", "-")}`} sizes="(max-width: 760px) 90vw, 240px" style={{ aspectRatio: "3 / 2" }} />
+                  <div style={{ padding: 14 }}>
                   <h2 style={{ margin: 0, fontFamily: serif, fontSize: 17, color: C.ink }}>{p.title}</h2>
                   <p style={{ margin: "4px 0 8px", fontSize: 12, color: C.body }}>{p.blurb}</p>
                   <span style={{ fontSize: 11, color: b.color, border: `1px solid ${b.color}`, borderRadius: 999, padding: "1px 8px" }}>{b.text}</span>
@@ -127,6 +130,7 @@ export function WaysOfKnowingPage() {
                   <div style={{ marginTop: 8, fontSize: 12 }}>
                     {p.to ? <Link to={p.to} style={{ color: C.warn }}>Explore pathway →</Link>
                       : <span role="note" style={{ color: C.muted }}>Not yet available: {p.unavailable}.</span>}
+                  </div>
                   </div>
                 </section>
               );

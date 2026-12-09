@@ -11,6 +11,7 @@ import { WaysOfKnowingPage } from "./features/questions/WaysOfKnowingPage";
 import { QuestionLabPage } from "./features/questions/QuestionLabPage";
 import { HowItWorksPage } from "./features/welcome/pages/HowItWorksPage";
 import { DraftListPage, DraftWorkspacePage } from "./features/drafts/DraftWorkspacePage";
+import { ImageCreditsPage } from "./features/welcome/pages/ImageCreditsPage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/" element={<WelcomePage />} />
         {/* Map exploration — full viewport, no sidebar */}
         <Route path="/how-it-works" element={<HowItWorksPage />} />
+        <Route path="/credits" element={<ImageCreditsPage />} />
         <Route path="/map" element={<MapExplorePage />} />
         {/* Comparison studio — area exploration before investigation */}
         <Route path="/explore/place" element={<PlaceObservatoryPage />} />
