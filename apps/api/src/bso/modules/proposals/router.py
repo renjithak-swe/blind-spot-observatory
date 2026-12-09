@@ -90,6 +90,9 @@ class UpdateProposalStatusRequest(BaseModel):
 
 @router.post("/api/v1/proposals", status_code=201)
 async def create_proposal(body: CreateProposalRequest, db: DbDep, actor: ActorDep) -> dict[str, Any]:
+    theme = body.proposed_method.get("theme")
+    if theme is not None and theme not in {"SOUND_SENSING", "ECOLOGY", "WATER_QUALITY", "COMMUNITY", "OTHER"}:
+        raise HTTPException(status_code=422, detail="proposed_method.theme is not a known theme")
     await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     # Originating records must be visible and belong to the same investigation.
