@@ -13,6 +13,8 @@ import { HowItWorksPage } from "./features/welcome/pages/HowItWorksPage";
 import { DraftListPage, DraftWorkspacePage } from "./features/drafts/DraftWorkspacePage";
 import { ImageCreditsPage } from "./features/welcome/pages/ImageCreditsPage";
 import { GovernancePage, MyContributionsPage, ReviewQueuePage, ReviewRecordPage } from "./features/reviews/ReviewGovernancePage";
+import { PerspectivesGatewayPage } from "./features/perspectives/PerspectivesGatewayPage";
+import { PathwayPage } from "./features/perspectives/PathwayPage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -23,6 +25,9 @@ export default function App() {
         <Route path="/" element={<WelcomePage />} />
         {/* Map exploration — full viewport, no sidebar */}
         <Route path="/how-it-works" element={<HowItWorksPage />} />
+        <Route path="/perspectives" element={<PerspectivesGatewayPage />} />
+        <Route path="/perspectives/:slug" element={<PathwayPage />} />
+        <Route path="/perspectives/:slug/:cid" element={<PathwayPage />} />
         <Route path="/review" element={<MyContributionsPage />} />
         <Route path="/review/queue" element={<ReviewQueuePage />} />
         <Route path="/review/governance" element={<GovernancePage />} />

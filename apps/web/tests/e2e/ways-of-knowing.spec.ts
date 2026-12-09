@@ -35,7 +35,7 @@ test("Screen 05: five pathway cards with honest badges; unbuilt pathways are dis
   await expect(page.getByRole("region", { name: "Situated knowledge" })).toContainText("Open to contribution");
   await expect(page.getByRole("region", { name: "Remote sensing" })).toContainText("Not connected");
   await expect(page.getByRole("region", { name: "Creative inquiry" })).toContainText("None known");  // never "available" by default
-  await expect(page.getByRole("region", { name: "Ecological knowledge" })).toContainText("Not yet available");
+  await expect(page.getByRole("region", { name: "Ecological knowledge" }).getByRole("link", { name: "Explore pathway" })).toHaveAttribute("href", "/perspectives/living-systems");
   await page.getByRole("region", { name: "Situated knowledge" }).getByRole("button", { name: /Methods/ }).click();
   await expect(page.getByRole("region", { name: "Situated knowledge" })).not.toContainText("Cannot support");
   await expect(page.getByText(/Nothing about your area was assessed/)).toBeVisible();
@@ -75,7 +75,7 @@ test("Screen 11 Question Lab: its own screen, first question without an observab
   await page.getByLabel("Add your own missing evidence").fill("Inflow records");
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByRole("button", { name: "Invite different perspectives" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Scientist" })).toBeDisabled();  // Screen 06 is M10
+  await expect(page.getByRole("link", { name: "Scientist" })).toHaveAttribute("href", "/perspectives/research-studio");
   const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/questions"));
   await page.getByRole("button", { name: "Save question →" }).click();
   const body = (await posted).postDataJSON();

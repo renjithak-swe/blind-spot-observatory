@@ -17,14 +17,13 @@ import { screenPath } from "../../shared/navigation";
 import { useQuestionDraft } from "../../shared/questionDraft";
 import { EditorialImage } from "../../shared/components/EditorialImage";
 
-// Destination of "Explore pathway": the original screens 03/08/10/07/09. Those from M10 are not built;
-// they are shown as unavailable with the reason, never as a dead link.
+// Destination of "Explore pathway": the original screens 03/08/10/07/09 (M10).
 const PATHWAYS: Array<{ key: Pathway; title: string; blurb: string; to?: string; unavailable?: string }> = [
   { key: "remote_sensing", title: "Remote sensing", blurb: "Surface patterns, water extent, indicators", to: "/explore/place" },
-  { key: "field_measurement", title: "Field measurements", blurb: "pH, dissolved oxygen, nutrients, microbial tests", unavailable: "Evidence & Research Studio (Screen 08) is built in M10" },
-  { key: "ecological", title: "Ecological knowledge", blurb: "Species, habitat, ecosystem health", unavailable: "Living Systems Explorer (Screen 10) is built in M10" },
-  { key: "situated", title: "Situated knowledge", blurb: "Local experiences, changes, use and history", unavailable: "Field Notebook (Screen 07) is built in M10" },
-  { key: "creative", title: "Creative inquiry", blurb: "Alternative ways of seeing, sensing and representing", unavailable: "Beyond the Visible (Screen 09) is built in M10" },
+  { key: "field_measurement", title: "Field measurements", blurb: "pH, dissolved oxygen, nutrients, microbial tests", to: "/perspectives/research-studio" },
+  { key: "ecological", title: "Ecological knowledge", blurb: "Species, habitat, ecosystem health", to: "/perspectives/living-systems" },
+  { key: "situated", title: "Situated knowledge", blurb: "Local experiences, changes, use and history", to: "/perspectives/field-notebook" },
+  { key: "creative", title: "Creative inquiry", blurb: "Alternative ways of seeing, sensing and representing", to: "/perspectives/beyond-the-visible" },
 ];
 const BADGE: Record<string, { text: string; color: string }> = {
   connected: { text: "Connected source", color: "#2F7D4F" }, not_connected: { text: "Not connected", color: C.warn },

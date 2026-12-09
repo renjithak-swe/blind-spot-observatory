@@ -24,7 +24,7 @@ const GENERAL_UNKNOWNS = [
   { t: "Not measured", d: "Water quality or ecological health cannot be established from optical imagery alone." },
 ];
 const MISSING_CHIPS = ["Water quality", "Biodiversity", "Underwater conditions", "Higher-resolution imagery", "Longer time series"];
-const PERSPECTIVES = ["Citizen / Community", "Scientist", "Artist", "Ecologist", "Other perspective"];
+const PERSPECTIVES: Array<[string, string]> = [["Citizen / Community", "/perspectives/field-notebook"], ["Scientist", "/perspectives/research-studio"], ["Artist", "/perspectives/beyond-the-visible"], ["Ecologist", "/perspectives/living-systems"], ["Other perspective", "/perspectives"]];
 
 export function QuestionLabPage() {
   const ctx = useScreenContext();
@@ -95,9 +95,9 @@ export function QuestionLabPage() {
               <h2 id="ql-inv" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Invite different perspectives</h2>
               <p style={{ margin: "0 0 8px", fontSize: 12, color: C.body }}>This question can benefit from multiple ways of knowing.</p>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {PERSPECTIVES.map((p) => <button key={p} type="button" disabled aria-describedby="ql-inv-why" style={{ padding: "6px 10px", borderRadius: 10, border: `1px solid ${C.line}`, background: C.sel, color: C.muted, fontSize: 12, cursor: "not-allowed" }}>{p}</button>)}
+                {PERSPECTIVES.map(([p, to]) => <Link key={p} to={to} style={{ padding: "6px 10px", borderRadius: 10, border: `1px solid ${C.line}`, background: C.sel, color: C.ink, fontSize: 12, textDecoration: "none" }}>{p}</Link>)}
               </div>
-              <p id="ql-inv-why" style={{ fontSize: 11, color: C.muted, margin: "6px 0 0" }}>Not yet available: the Perspectives Gateway (Screen 06) and its pathways are built in M10. A perspective is a way to take part, not a permission.</p>
+              <p style={{ fontSize: 11, color: C.muted, margin: "6px 0 0" }}>Each opens that pathway so you can contribute that way yourself. Inviting other people to a question is not yet available. A perspective is a way to take part, not a permission.</p>
             </section>
             <section aria-labelledby="ql-miss" style={card}>
               <h2 id="ql-miss" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Identify missing evidence</h2>

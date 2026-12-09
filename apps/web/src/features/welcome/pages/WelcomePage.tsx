@@ -163,22 +163,18 @@ export function WelcomePage() {
         )}
       </div>
 
-      {/* ── Three entries (prototype 01): Observe → 02, Question → 04, Participate → 06 (M10, not built) ── */}
+      {/* ── Three entries (prototype 01): Observe → 02, Question → 04, Participate → 06 ── */}
       <div style={{ flexShrink: 0, display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", margin: "14px 0 4px" }}>
         {[
           { n: "01", t: "Observe", d: "Find different observations of a place.", to: "/map", cta: "Explore" },
           { n: "02", t: "Question", d: "Discover what those observations cannot tell us.", to: "/explore/blind-spots", cta: "Explore" },
-          { n: "03", t: "Participate", d: "Contribute experiences, methods and new questions.", to: undefined, cta: "Ask a question", alt: "/explore/question-lab" },
+          { n: "03", t: "Participate", d: "Contribute experiences, methods and new questions.", to: "/perspectives", cta: "Choose how to contribute" },
         ].map((e) => (
           <div key={e.n} style={{ background: "rgba(245,240,232,0.07)", border: "1px solid rgba(245,240,232,0.14)", borderRadius: 12, padding: "10px 14px", color: "#F5F0E8" }}>
             <div style={{ fontSize: 10, letterSpacing: "0.14em", color: "rgba(245,240,232,0.5)" }}>{e.n}</div>
             <h2 style={{ margin: "2px 0", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 16 }}>{e.t}</h2>
             <p style={{ margin: "0 0 6px", fontSize: 11, color: "rgba(245,240,232,0.65)" }}>{e.d}</p>
-            {e.to ? <Link to={e.to} style={{ color: "#E6B877", fontSize: 12 }}>{e.cta} →</Link>
-              : <>
-                  <span role="note" style={{ fontSize: 11, color: "rgba(245,240,232,0.5)" }}>Perspective pathways open with the Perspectives Gateway (M10). </span>
-                  <Link to={e.alt!} style={{ color: "#E6B877", fontSize: 12 }}>{e.cta} →</Link>
-                </>}
+            <Link to={e.to} style={{ color: "#E6B877", fontSize: 12 }}>{e.cta} →</Link>
           </div>
         ))}
       </div>
