@@ -16,8 +16,9 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 - M06-S1 spatial missingness + Missing Map (D-M06-1).
 - **M06-S2 temporal availability (D-M06-2)**: `POST /api/v1/investigations/{id}/temporal-availability`, pure classifier `modules/blindspots/temporal.py` (policy `s2-l2a-temporal/1`), UI section under the Missing Map. Verified: tests, e2e, live endpoint, real UI.
 
-## Owner question pending (asked 2026-12-09)
-The owner reported that polygon drawing on the second screen (mockup `02-map.jpg`, route `/explore`) does not work. Finding: it was never built. The "Draw or adjust" card is a static SVG, and a map click drops a fixed square (`MapExplorePage.tsx` `map.on("click")`). The selection model downstream is a bbox (`Bbox`, `placeSelection`, discovery, AOI validate). Waiting on the owner's choice: polygon drawing, rectangle drag, or hide the card.
+## Owner decision (2026-12-09, D-M03-5)
+- Polygon drawing on /map: not now. The selection box is now draggable (done, verified).
+- Mockup 03a (Comparison Studio) has no standalone screen. `/explore/compare` is 03-observatory. The 03a pieces are in an investigation's Map tab. Building 03a as its own screen is not approved yet.
 
 ## Active task: M06 close-out
 Next: the remaining M06 items from approval §8:

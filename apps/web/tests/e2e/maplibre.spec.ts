@@ -48,9 +48,17 @@ test("explore map: init, attribution, navigation, AOI selection survives basemap
   await expect.poll(() => scale.textContent()).not.toBe(scaleBefore);
   const coords = page.getByText(/° [NS], [0-9.]+° [EW]/).first();
   const label1 = await coords.textContent();
-  await canvas.dragTo(canvas, { sourcePosition: { x: centre.x - 120, y: centre.y }, targetPosition: { x: centre.x + 80, y: centre.y + 60 } });
+  // A drag outside the selection pans the map.
+  await canvas.dragTo(canvas, { sourcePosition: { x: 20, y: 20 }, targetPosition: { x: 220, y: 80 } });
   await canvas.click({ position: centre });
   await expect.poll(() => coords.textContent()).not.toBe(label1);
+  // A drag that starts inside the selection moves the box (same size), not the map.
+  await page.waitForTimeout(1200);
+  const label2 = await coords.textContent();
+  const scaleBeforeMove = await scale.textContent();
+  await canvas.dragTo(canvas, { sourcePosition: centre, targetPosition: { x: centre.x + 150, y: centre.y + 40 } });
+  await expect.poll(() => coords.textContent()).not.toBe(label2);
+  expect(await scale.textContent()).toBe(scaleBeforeMove);
 
   // Basemap switch reloads the style; the selection overlay must be re-added.
   await page.waitForTimeout(1200);

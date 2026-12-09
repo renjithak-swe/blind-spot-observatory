@@ -238,7 +238,7 @@ export function MapExplorePage() {
     (map.getSource("selection") as maplibregl.GeoJSONSource | undefined)?.setData(selectionData(b));
   }
 
-  const selectBbox = useCallback((b: Bbox, label: string, region?: string) => {
+  const selectBbox = useCallback((b: Bbox, label: string, region?: string, fit = true) => {
     setBbox(b);
     bboxRef.current = b;
     setPlaceLabel(label);
@@ -248,7 +248,7 @@ export function MapExplorePage() {
     const map = mapRef.current;
     if (!map) return;
     applyMapSelection(map, b);
-    map.fitBounds([[b.w, b.s], [b.e, b.n]], { padding: 60, animate: true, duration: 900 });
+    if (fit) map.fitBounds([[b.w, b.s], [b.e, b.n]], { padding: 60, animate: true, duration: 900 });
     // Place-name label marker at bbox centre
     labelMarkerRef.current?.remove();
     const el = document.createElement("div");
@@ -322,6 +322,34 @@ export function MapExplorePage() {
       const b: Bbox = { w: lng - BBOX_HALF, s: lat - BBOX_HALF, e: lng + BBOX_HALF, n: lat + BBOX_HALF };
       selectBbox(b, `${fmtLat(lat)}, ${fmtLon(lng)}`);
       setSearchInput("");
+    });
+    // Drag the selection box to move it; its size is kept. On release it becomes a new selection,
+    // labelled by its centre (a moved box is no longer the searched place). Mouse only.
+    let drag: { start: maplibregl.LngLat; from: Bbox } | null = null;
+    map.on("mouseenter", "sel-fill", () => { map.getCanvas().style.cursor = "move"; });
+    map.on("mouseleave", "sel-fill", () => { if (!drag) map.getCanvas().style.cursor = ""; });
+    map.on("mousedown", "sel-fill", (e) => {
+      if (!bboxRef.current) return;
+      e.preventDefault();  // keeps the map from panning during this gesture
+      drag = { start: e.lngLat, from: bboxRef.current };
+    });
+    map.on("mousemove", (e) => {
+      if (!drag) return;
+      const f = drag.from;
+      const dx = e.lngLat.lng - drag.start.lng;
+      const dy = Math.min(85 - f.n, Math.max(-85 - f.s, e.lngLat.lat - drag.start.lat));
+      const b: Bbox = { w: f.w + dx, e: f.e + dx, s: f.s + dy, n: f.n + dy };
+      bboxRef.current = b;
+      applyMapSelection(map, b);
+      labelMarkerRef.current?.setLngLat([(b.w + b.e) / 2, (b.s + b.n) / 2]);
+    });
+    map.on("mouseup", () => {
+      if (!drag) return;
+      const { from } = drag;
+      drag = null;
+      map.getCanvas().style.cursor = "";
+      const b = bboxRef.current;
+      if (b && b !== from) selectBbox(b, `${fmtLat((b.s + b.n) / 2)}, ${fmtLon((b.w + b.e) / 2)}`, undefined, false);
     });
     map.on("load", () => {
       const sel = getPlaceSelection();  // handed over in memory, never via the URL (T31)
@@ -648,7 +676,7 @@ export function MapExplorePage() {
                     </span>
                     <button onClick={() => setDrawCardDismissed(true)} style={{ background: "none", border: "none", color: "#B8C8B8", cursor: "pointer", fontSize: 16, lineHeight: 1, padding: "0 2px" }}>×</button>
                   </div>
-                  <p style={{ margin: "0 0 10px", fontSize: 11, color: "#4A6B55", lineHeight: 1.5 }}>Refine your area, or zoom in for more detail.</p>
+                  <p style={{ margin: "0 0 10px", fontSize: 11, color: "#4A6B55", lineHeight: 1.5 }}>Drag the box to move it, or zoom in for more detail.</p>
                   <svg width="100%" height={52} viewBox="0 0 170 52" fill="none" style={{ display: "block" }}>
                     <polygon points="20,42 45,10 95,16 140,42 80,46" fill="none" stroke="#C8D8C8" strokeWidth={1.5} strokeDasharray="5 3" />
                     {[[20,42],[45,10],[95,16],[140,42],[80,46]].map(([x,y], i) => (
