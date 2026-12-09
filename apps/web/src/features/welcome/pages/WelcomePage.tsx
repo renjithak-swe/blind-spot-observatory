@@ -157,13 +157,34 @@ export function WelcomePage() {
         )}
       </div>
 
+      {/* ── Three entries (prototype 01): Observe → 02, Question → 04, Participate → 06 (M10, not built) ── */}
+      <div style={{ flexShrink: 0, display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", margin: "14px 0 4px" }}>
+        {[
+          { n: "01", t: "Observe", d: "Find different observations of a place.", to: "/map", cta: "Explore" },
+          { n: "02", t: "Question", d: "Discover what those observations cannot tell us.", to: "/explore/blind-spots", cta: "Explore" },
+          { n: "03", t: "Participate", d: "Contribute experiences, methods and new questions.", to: undefined, cta: "Ask a question", alt: "/explore/question-lab" },
+        ].map((e) => (
+          <div key={e.n} style={{ background: "rgba(245,240,232,0.07)", border: "1px solid rgba(245,240,232,0.14)", borderRadius: 12, padding: "10px 14px", color: "#F5F0E8" }}>
+            <div style={{ fontSize: 10, letterSpacing: "0.14em", color: "rgba(245,240,232,0.5)" }}>{e.n}</div>
+            <h2 style={{ margin: "2px 0", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 16 }}>{e.t}</h2>
+            <p style={{ margin: "0 0 6px", fontSize: 11, color: "rgba(245,240,232,0.65)" }}>{e.d}</p>
+            {e.to ? <Link to={e.to} style={{ color: "#E6B877", fontSize: 12 }}>{e.cta} →</Link>
+              : <>
+                  <span role="note" style={{ fontSize: 11, color: "rgba(245,240,232,0.5)" }}>Perspective pathways open with the Perspectives Gateway (M10). </span>
+                  <Link to={e.alt!} style={{ color: "#E6B877", fontSize: 12 }}>{e.cta} →</Link>
+                </>}
+          </div>
+        ))}
+      </div>
+
       {/* ── Footer ── */}
       <div style={{
         display: "flex", justifyContent: "space-between", alignItems: "center",
         padding: "12px 0", flexShrink: 0,
       }}>
-        <span style={{ fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(245,240,232,0.45)" }}>
-          Observe · Question · Contribute
+        <span style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase" }}>
+          <Link to="/how-it-works" style={{ color: "rgba(245,240,232,0.75)", textDecoration: "none" }}>How the observatory works</Link>
+          <span role="note" style={{ color: "rgba(245,240,232,0.4)" }} title="Needs the Unanswered Atlas (M14); no questions are shown until published ones exist">Unanswered questions: not yet available (M14)</span>
         </span>
         <Link to="/map" style={{ fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "rgba(245,240,232,0.6)", textDecoration: "none", display: "flex", alignItems: "center", gap: 4 }}>
           Explore the map

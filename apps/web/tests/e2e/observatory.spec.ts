@@ -148,3 +148,15 @@ test("Comparison Studio with nothing chosen says so", async ({ page }) => {
   await page.goto("/explore/compare");
   await expect(page.getByRole("status")).toContainText("No two observations are chosen");
 });
+
+// Screen 01 (FIXTURE-BASED): entries and the How BSO works page; unavailable items say why, nothing is invented.
+test("landing: Observe/Question/Participate entries, How the observatory works, unanswered questions marked unavailable", async ({ page }) => {
+  await mockApp(page, {});
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "The Earth is observed in many ways. But never completely." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Explore →" }).first()).toHaveAttribute("href", "/map");
+  await expect(page.getByText(/Unanswered questions: not yet available \(M14\)/)).toBeVisible();
+  await page.getByRole("link", { name: "How the observatory works" }).click();
+  await expect(page).toHaveURL(/\/how-it-works$/);
+  await expect(page.getByText(/Not yet decided/)).toBeVisible();
+});

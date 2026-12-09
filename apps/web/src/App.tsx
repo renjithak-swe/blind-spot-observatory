@@ -9,6 +9,7 @@ import { InvestigationDetailPage } from "./features/investigations/pages/Investi
 import { BlindSpotExplorerPage } from "./features/missingness/BlindSpotExplorerPage";
 import { WaysOfKnowingPage } from "./features/questions/WaysOfKnowingPage";
 import { QuestionLabPage } from "./features/questions/QuestionLabPage";
+import { HowItWorksPage } from "./features/welcome/pages/HowItWorksPage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
         {/* Landing — dark hero, no sidebar */}
         <Route path="/" element={<WelcomePage />} />
         {/* Map exploration — full viewport, no sidebar */}
+        <Route path="/how-it-works" element={<HowItWorksPage />} />
         <Route path="/map" element={<MapExplorePage />} />
         {/* Comparison studio — area exploration before investigation */}
         <Route path="/explore/place" element={<PlaceObservatoryPage />} />
