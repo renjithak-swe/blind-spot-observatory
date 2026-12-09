@@ -54,6 +54,12 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 
 ## Test execution ledger
 
+| 2026-12-09 / D-VS-3 fix `3c869dc` | `npm run test:unit`; `npm run typecheck`; `npx playwright test observatory security comparison` (apps/web) | 0; 0; 0 | unit 12 passed (new: thumbnail beats earlier overview); e2e 56 passed | none |
+
+| 2026-12-09 / live stack | API image rebuilt (`docker compose -p infra -f infra/docker-compose.yml build api`, uv timeout ENV, `6718a47`); `run --rm --no-deps migrate`; api recreated | 0 | dev DB 0028 → 0029; `/health` 200; openapi lists `POST /investigations/{id}/questions` and `GET /investigations/{id}/ways-of-knowing` | none |
+
+| 2026-12-09 / live browser (driver, real API + Earth Search) | Perspectives panel; `/map` → `/explore/place` (88 acquisitions) → two ticked → `/explore/compare` → candidate passport | 0 | panel + property select render from the real endpoint; passport read live ("not registered, nothing stored"); no HTTP/page errors. Found and fixed: every real quicklook was "unavailable" (GeoTIFF `overview` listed before JPEG `thumbnail`), D-VS-3 | not checked live: saving question details, signed-in save, Blind Spot Explorer with an area, phone width on real data |
+
 | 2026-12-09 / slice G | `npm run typecheck`; `npm run build`; `npx playwright test` (apps/web) | 0; 0; 0 | 56 passed incl. `phone-layout.spec.ts` (3) | live stack not rebuilt (network) |
 
 | 2026-12-09 / slice F | `make test` (API + worker, host); `make migrate-roundtrip`; `npm run typecheck`; `npm run build`; `npx playwright test` | 0; 0; 0; 0; 0 | API 455 passed, worker 96 passed; 0029 up/down/up ok; e2e 53 passed incl. `ways-of-knowing.spec.ts` | API image rebuild blocked by network; dev DB not migrated |
