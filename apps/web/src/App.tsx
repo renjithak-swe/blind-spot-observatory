@@ -12,6 +12,7 @@ import { QuestionLabPage } from "./features/questions/QuestionLabPage";
 import { HowItWorksPage } from "./features/welcome/pages/HowItWorksPage";
 import { DraftListPage, DraftWorkspacePage } from "./features/drafts/DraftWorkspacePage";
 import { ImageCreditsPage } from "./features/welcome/pages/ImageCreditsPage";
+import { GovernancePage, MyContributionsPage, ReviewQueuePage, ReviewRecordPage } from "./features/reviews/ReviewGovernancePage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -22,6 +23,10 @@ export default function App() {
         <Route path="/" element={<WelcomePage />} />
         {/* Map exploration — full viewport, no sidebar */}
         <Route path="/how-it-works" element={<HowItWorksPage />} />
+        <Route path="/review" element={<MyContributionsPage />} />
+        <Route path="/review/queue" element={<ReviewQueuePage />} />
+        <Route path="/review/governance" element={<GovernancePage />} />
+        <Route path="/review/contributions/:cid" element={<ReviewRecordPage />} />
         <Route path="/credits" element={<ImageCreditsPage />} />
         <Route path="/map" element={<MapExplorePage />} />
         {/* Comparison studio — area exploration before investigation */}

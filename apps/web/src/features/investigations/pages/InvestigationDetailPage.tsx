@@ -312,7 +312,8 @@ export function InvestigationDetailPage() {
             <p style={{ fontSize: 13 }}>
               <Link to={screenPath("ways-of-knowing", inv.id)}>Many Ways of Knowing →</Link>{" · "}
               <Link to={screenPath("question-lab", inv.id)}>Question Lab →</Link>{" · "}
-              <Link to={`/investigations/${inv.id}/drafts`}>My private drafts →</Link>
+              <Link to={`/investigations/${inv.id}/drafts`}>My private drafts →</Link>{" · "}
+              <Link to="/review">Review & governance →</Link>
             </p>
             <div className="page-header">
               <h2 style={{ fontSize: 16 }}>Claims &amp; interpretations</h2>

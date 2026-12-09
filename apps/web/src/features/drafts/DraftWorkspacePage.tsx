@@ -112,7 +112,7 @@ export function DraftWorkspacePage() {
                 <p style={{ fontSize: 11, color: C.muted }}>Submitting does not publish it and is not a scientific judgement. It becomes visible only to what you allowed above, and stays “not reviewed” until reviewed.</p>
                 {submit.error && <ErrorMessage error={submit.error} />}
               </div>
-            ) : <p role="status" style={{ fontSize: 13 }}>Submitted. Digest <code>{(d.data as unknown as { submitted_digest?: string }).submitted_digest?.slice(0, 12) ?? ""}</code>. Review state: not reviewed.</p>}
+            ) : <p role="status" style={{ fontSize: 13 }}>Submitted. Digest <code>{(d.data as unknown as { submitted_digest?: string }).submitted_digest?.slice(0, 12) ?? ""}</code>. Review state: not reviewed. <Link to={`/review/contributions/${cid}`} style={{ color: C.warn }}>Open the review record →</Link></p>}
           </section>
         </div>)}
     </ScreenShell>

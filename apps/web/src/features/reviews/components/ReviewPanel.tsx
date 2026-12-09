@@ -67,12 +67,11 @@ function ReviewHistory({ contributionId, open }: { contributionId: string; open:
 
 function SubmitReviewForm({ contributionId, onDone }: { contributionId: string; onDone: () => void }) {
   const qc = useQueryClient();
-  const [role, setRole] = useState("");
   const [outcome, setOutcome] = useState("ACCEPTED");
   const [rationale, setRationale] = useState("");
 
   const mutation = useMutation({
-    mutationFn: () => reviewsApi.submit(contributionId, { reviewer_role: role.trim(), outcome, rationale: rationale.trim() }),
+    mutationFn: () => reviewsApi.submit(contributionId, { outcome, rationale: rationale.trim() }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["reviews", contributionId] });
       qc.invalidateQueries({ queryKey: ["contributions"] });
@@ -80,7 +79,7 @@ function SubmitReviewForm({ contributionId, onDone }: { contributionId: string; 
     },
   });
 
-  const canSubmit = role.trim() && rationale.trim();
+  const canSubmit = rationale.trim();
 
   return (
     <form
@@ -88,10 +87,6 @@ function SubmitReviewForm({ contributionId, onDone }: { contributionId: string; 
       style={{ marginTop: 10, padding: 12, background: "var(--surface-bg)", borderRadius: 4, border: "1px solid var(--border)" }}
     >
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
-        <label className="form-label" style={{ margin: 0 }}>
-          Reviewer role
-          <input className="form-input" value={role} onChange={(e) => setRole(e.target.value)} placeholder="e.g. domain-expert, steward" required />
-        </label>
         <label className="form-label" style={{ margin: 0 }}>
           Outcome
           <select className="form-select" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
