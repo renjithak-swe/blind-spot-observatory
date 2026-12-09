@@ -10,13 +10,8 @@ import { ApiError } from "../../shared/api/client";
 import { handoffApi, type HandoffDraft } from "../../shared/api/handoff";
 import { useSession } from "../../shared/api/useSession";
 import { setPlaceSelection } from "../../shared/map/placeSelection";
+import { areaFromGeometry } from "../../shared/map/areaGeometry";
 import { AuthSection } from "../../shared/components/Layout";
-
-function bboxOf(g: HandoffDraft["geometry"]) {
-  const pts = (g.type === "Polygon" ? [g.coordinates] : g.coordinates).flat(2);
-  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  return { w: Math.min(...xs), s: Math.min(...ys), e: Math.max(...xs), n: Math.max(...ys) };
-}
 
 const card: React.CSSProperties = {
   maxWidth: 440, width: "100%", background: "#FFFDF8", border: "1px solid #D4E4D0", borderRadius: 14,
@@ -52,7 +47,7 @@ export function HandoffPage() {
   const restore = (d: HandoffDraft) => act(async () => {
     try {
       const restored = await handoffApi.claim(d.revision);
-      setPlaceSelection({ bbox: bboxOf(restored.geometry), label: restored.label, region: restored.region });
+      setPlaceSelection({ ...areaFromGeometry(restored.geometry), label: restored.label, region: restored.region });
       navigate("/explore/compare");
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {

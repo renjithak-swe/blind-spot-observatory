@@ -97,7 +97,7 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
               <p style={{ margin: "0 0 6px" }}><strong>The Missing Map and observation gaps are computed for a saved area.</strong> Nothing has been computed for {selection?.label ?? "this place"} yet,
                 so no coverage, gap or confidence figure is shown, and unknown is not shown as zero.</p>
               {selection
-                ? <SaveArea bbox={selection.bbox} label={selection.label} region={selection.region} isLoggedIn={signedIn} />
+                ? <SaveArea area={{ bbox: selection.bbox, ring: selection.ring }} label={selection.label} region={selection.region} isLoggedIn={signedIn} />
                 : <p>Choose a place on the <Link to="/map" style={{ color: C.warn }}>map</Link> first.</p>}
             </div>
           ) : (

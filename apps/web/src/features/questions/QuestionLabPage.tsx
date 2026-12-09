@@ -154,7 +154,7 @@ export function QuestionLabPage() {
             ) : (
               <div style={{ fontSize: 12 }}>
                 <p style={{ margin: "0 0 8px" }}>{ctx.investigationId ? "Sign in as the owner or an editor to save." : "A question is kept with a saved area. Your wording stays here until you leave; nothing is saved without your action."}</p>
-                {!ctx.investigationId && ctx.selection && <div style={{ background: C.paper, color: C.ink, padding: 10, borderRadius: 10 }}><SaveArea bbox={ctx.selection.bbox} label={ctx.selection.label} region={ctx.selection.region} isLoggedIn={signedIn} /></div>}
+                {!ctx.investigationId && ctx.selection && <div style={{ background: C.paper, color: C.ink, padding: 10, borderRadius: 10 }}><SaveArea area={{ bbox: ctx.selection.bbox, ring: ctx.selection.ring }} label={ctx.selection.label} region={ctx.selection.region} isLoggedIn={signedIn} /></div>}
               </div>
             )}
           </section>

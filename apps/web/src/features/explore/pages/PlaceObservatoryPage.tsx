@@ -8,14 +8,16 @@
 
 import { questionsApi } from "../../questions/api";
 import { screenPath } from "../../../shared/navigation";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { defaultWindow } from "../areaInput";
+import { areaLabel, areaPolygon, type Area } from "../../../shared/map/areaGeometry";
 import { usePlaceSelection, setPlaceSelection, type Bbox, type CompareCandidate } from "../../../shared/map/placeSelection";
 import { handoffApi } from "../../../shared/api/handoff";
-import { discoveryApi, bboxToPolygon, describeDiscoveryError, type CandidateItem } from "../../discovery/api";
+import { discoveryApi, describeDiscoveryError, type CandidateItem } from "../../discovery/api";
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { investigationsApi } from "../../investigations/api";
 import { CandidatePassport } from "../../evidence/components/SensorPassport";
@@ -28,6 +30,8 @@ import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
 // The one connected source. Everything else on the mockup's source list is "not connected".
 const PROVIDER = "earth_search";
 const COLLECTION = "sentinel2_l2a_collection1";
+/** Most acquisitions that can be ticked for the Comparison Studio. Differences are still computed in pairs. */
+const MAX_COMPARE = 8;
 const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
 
 export const C = { ink: "#1A3A2C", body: "#4A6B55", muted: "#7A9E82", line: "#D4E4D0", paper: "#F5F0E8", sel: "#EDE7DA", warn: "#B8762A" };
@@ -54,13 +58,6 @@ function groupObservations(items: CandidateItem[]): Observation[] {
   return [...groups.values()].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
 }
 
-const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-function defaultWindow(): { start: string; end: string } {
-  const end = new Date();
-  const start = new Date(end);
-  start.setFullYear(start.getFullYear() - 1);
-  return { start: isoDay(start), end: isoDay(end) };
-}
 
 export const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
@@ -76,11 +73,6 @@ export function sceneCloud(item: CandidateItem): string {
   return typeof v === "number" ? `${Math.round(v)}% of the whole scene` : "not reported";
 }
 
-export function bboxArea(b: Bbox): string {
-  const midLat = (b.s + b.n) / 2;
-  const km2 = (b.e - b.w) * 111.32 * Math.cos(midLat * Math.PI / 180) * (b.n - b.s) * 111.32;
-  return km2 < 1 ? `${km2.toFixed(2)} km²` : `${Math.round(km2).toLocaleString("en-GB")} km²`;
-}
 
 class PartialSave extends Error {
   constructor(readonly investigationId: string, cause: unknown) {
@@ -173,7 +165,10 @@ const primary: CSSProperties = {
 export const note: CSSProperties = { fontSize: 11, color: C.body, lineHeight: 1.5, margin: "0 0 6px" };
 
 // ─── Map: area outline, selected scene footprint, selected-observation card ───
-function ObservatoryMap({ bbox, label, selected }: { bbox: Bbox; label: string; selected: Observation | null }) {
+function ObservatoryMap({ area, label, selected }: { area: Area; label: string; selected: Observation | null }) {
+  const bbox = area.bbox;
+  // NDVI and Radar are not drawn on this screen: say so, and say what to do instead (no silent no-op).
+  const [notLive, setNotLive] = useState<"ndvi" | "radar" | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const footprints = selected?.items.map((i) => i.footprint).filter((f): f is Record<string, unknown> => f != null) ?? [];
@@ -195,7 +190,7 @@ function ObservatoryMap({ bbox, label, selected }: { bbox: Bbox; label: string; 
       center: [(bbox.w + bbox.e) / 2, (bbox.s + bbox.n) / 2],
       zoom: 12,
     });
-    const ring = [[bbox.w, bbox.s], [bbox.e, bbox.s], [bbox.e, bbox.n], [bbox.w, bbox.n], [bbox.w, bbox.s]];
+    const ring = areaPolygon(area).coordinates[0];
     map.on("load", () => {
       map.addSource("footprint", { type: "geojson", data: fcRef.current });
       map.addLayer({ id: "footprint-line", type: "line", source: "footprint", paint: { "line-color": "#E8B04A", "line-width": 1.5 } });
@@ -206,7 +201,7 @@ function ObservatoryMap({ bbox, label, selected }: { bbox: Bbox; label: string; 
     });
     mapRef.current = map;
     return () => { map.remove(); mapRef.current = null; };
-  }, [bbox]);
+  }, [area]);
 
   // The source exists only after "load"; before that, load picks up fcRef.
   const fcKey = selected?.key ?? "";
@@ -220,16 +215,27 @@ function ObservatoryMap({ bbox, label, selected }: { bbox: Bbox; label: string; 
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
       <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 5, textAlign: "center", pointerEvents: "none" }}>
         <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 20, fontWeight: 700, color: C.paper, textShadow: "0 1px 8px rgba(0,0,0,0.6)" }}>{label}</div>
-        <div style={{ fontSize: 11, color: "rgba(245,240,232,0.85)", textShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>{bboxArea(bbox)}</div>
+        <div style={{ fontSize: 11, color: "rgba(245,240,232,0.85)", textShadow: "0 1px 4px rgba(0,0,0,0.5)" }}>{areaLabel(area)}</div>
       </div>
 
       {/* Display modes: only the basemap is drawn on this screen; the rest say why not. */}
       <div style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 10, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
         <div role="group" aria-label="Display mode" style={{ display: "flex", background: "rgba(245,240,232,0.97)", borderRadius: 10, padding: 3, gap: 1, border: "1px solid rgba(200,216,200,0.6)", boxShadow: "0 2px 8px rgba(26,58,44,0.14)" }}>
           <button type="button" aria-pressed="true" style={pill(true)}>True colour</button>
-          <button type="button" disabled title="NDVI is computed inside a saved investigation (sign in and save this area)" style={{ ...pill(false), opacity: 0.5, cursor: "not-allowed" }}>NDVI</button>
-          <button type="button" disabled title="No radar source is connected" style={{ ...pill(false), opacity: 0.5, cursor: "not-allowed" }}>Radar</button>
+          <button type="button" aria-haspopup="dialog" aria-expanded={notLive === "ndvi"} onClick={() => setNotLive("ndvi")} style={{ ...pill(false), opacity: 0.75 }}>NDVI</button>
+          <button type="button" aria-haspopup="dialog" aria-expanded={notLive === "radar"} onClick={() => setNotLive("radar")} style={{ ...pill(false), opacity: 0.75 }}>Radar</button>
         </div>
+        {notLive && (
+          <div role="dialog" aria-label={notLive === "ndvi" ? "NDVI is not live here" : "Radar is not live"}
+            onKeyDown={(e) => { if (e.key === "Escape") setNotLive(null); }}
+            style={{ maxWidth: 300, background: "rgba(253,250,245,0.98)", border: `1px solid ${C.line}`, borderRadius: 10, padding: "10px 12px", boxShadow: "0 4px 16px rgba(26,58,44,0.25)", fontSize: 12, color: C.ink }}>
+            <strong style={{ display: "block", marginBottom: 4 }}>{notLive === "ndvi" ? "NDVI: not live on this screen" : "Radar: not live yet"}</strong>
+            {notLive === "ndvi"
+              ? "NDVI is a computed product, not a picture. It runs inside a saved investigation: sign in, save this area, register a scene as evidence, then run NDVI from the Map tab."
+              : "No radar source is connected, so radar was not searched. Its absence here says nothing about this place."}
+            <button type="button" autoFocus onClick={() => setNotLive(null)} style={{ display: "block", marginTop: 8, padding: "4px 10px", fontSize: 12, borderRadius: 6, border: `1px solid ${C.line}`, background: C.paper, color: C.ink, cursor: "pointer", fontFamily: "inherit" }}>Close</button>
+          </div>
+        )}
         <span style={{ fontSize: 10, color: C.paper, background: "rgba(26,58,44,0.75)", padding: "2px 8px", borderRadius: 6 }}>
           True colour is the Esri basemap: mixed dates, not evidence
         </span>
@@ -306,11 +312,11 @@ function ObservationRibbon({ rows, selectedKey, onSelect }: { rows: Observation[
 }
 
 // ─── Save (explicit; never automatic) ─────────────────────────────────────────
-export function SaveArea({ bbox, label, region, isLoggedIn }: { bbox: Bbox; label: string; region: string; isLoggedIn: boolean }) {
+export function SaveArea({ area, label, region, isLoggedIn }: { area: Area; label: string; region: string; isLoggedIn: boolean }) {
   const navigate = useNavigate();
   const [title, setTitle] = useState(label);
   const [question, setQuestion] = useState("");
-  const geometry = { type: "Polygon" as const, coordinates: bboxToPolygon(bbox.w, bbox.s, bbox.e, bbox.n).coordinates };
+  const geometry = areaPolygon(area);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -379,6 +385,7 @@ export function PlaceObservatoryPage() {
 
   // In memory only. No selection (reload, direct link) -> the page asks for a place below.
   const bbox: Bbox = selection?.bbox ?? { w: 0, s: 0, e: 0, n: 0 };
+  const area = useMemo<Area>(() => ({ bbox, ring: selection?.ring }), [selection]);  // eslint-disable-line react-hooks/exhaustive-deps
   const label = selection?.label || "Selected area";
   const region = selection?.region ?? "";
   const win = selection?.window ?? defaultWindow();
@@ -387,10 +394,10 @@ export function PlaceObservatoryPage() {
   const registry = useQuery({ queryKey: ["ways-of-knowing", "public", null], queryFn: () => questionsApi.publicWaysOfKnowing(null), staleTime: 60_000 });
   const sourceMethods = (registry.data?.all_methods ?? []).filter((m) => m.pathway === "remote_sensing" || m.pathway === "field_measurement");
   const discovery = useQuery({
-    queryKey: ["observatory-discovery", bbox.w, bbox.s, bbox.e, bbox.n, win.start, win.end],
+    queryKey: ["observatory-discovery", area, win.start, win.end],
     queryFn: ({ signal }) => discoveryApi.search({  // keyed by area: superseded requests abort
       provider: PROVIDER, collection: COLLECTION,
-      aoi: bboxToPolygon(bbox.w, bbox.s, bbox.e, bbox.n),
+      aoi: areaPolygon(area),
       datetime: { start: `${win.start}T00:00:00Z`, end: `${win.end}T23:59:59Z` },
       maxItems: MAX_ITEMS,
     }, signal),
@@ -421,12 +428,12 @@ export function PlaceObservatoryPage() {
   const period = `${formatDate(`${win.start}T00:00:00Z`)} to ${formatDate(`${win.end}T00:00:00Z`)}`;
 
   function toggleCompare(k: string) {
-    setCompareKeys((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : prev.length < 2 ? [...prev, k] : prev);
+    setCompareKeys((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : prev.length < MAX_COMPARE ? [...prev, k] : prev);
   }
   function openCompare() {
-    if (compareRows.length !== 2 || !selection) return;
+    if (compareRows.length < 2 || !selection) return;
     const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first });
-    setPlaceSelection({ ...selection, compare: [pick(compareRows[0]), pick(compareRows[1])] });
+    setPlaceSelection({ ...selection, compare: compareRows.map(pick) });
     navigate("/explore/compare");
   }
 
@@ -451,11 +458,11 @@ export function PlaceObservatoryPage() {
       <div style={{ padding: "14px 20px 10px", flexShrink: 0 }}>
         <Link to="/map" style={{ fontSize: 11, color: C.muted, textDecoration: "none", display: "inline-block", marginBottom: 10 }}>← Back to map</Link>
         <h1 style={{ margin: "0 0 4px", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 24, fontWeight: 700, color: C.ink, lineHeight: 1.15 }}>{label}</h1>
-        <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>{bboxArea(bbox)}{region ? ` • ${region}` : ""}</div>
+        <div style={{ fontSize: 11, color: C.muted, marginBottom: 4 }}>{areaLabel(area)}{region ? ` • ${region}` : ""}</div>
         <div style={{ fontSize: 11, color: C.body, marginBottom: 4 }}>
-          {selection.origin === "user" ? "User-defined area" : `Bounding box of the searched place "${label}", not its boundary`}
+          {selection.ring ? "Drawn polygon" : selection.origin === "user" ? "User-defined area" : `Default area around the centre of the searched place "${label}", not its boundary`}
         </div>
-        <div style={{ fontSize: 11, color: C.body }}>Period: {period}{selection.window ? "" : " (default: last 12 months)"}</div>
+        <div style={{ fontSize: 11, color: C.body }}>Period: {period}{selection.window ? "" : " (default: last 5 days)"}</div>
       </div>
 
       <div role="group" aria-label="Panel" style={{ display: "flex", borderBottom: `1px solid ${C.line}`, padding: "0 20px", flexShrink: 0 }}>
@@ -494,7 +501,7 @@ export function PlaceObservatoryPage() {
           {rows.length > 0 && (
             <>
               <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 20px 2px" }}>Acquisitions</h2>
-              <p style={{ fontSize: 10, color: C.muted, margin: "0 20px 4px" }}>Select one to inspect it. Tick two to compare them.</p>
+              <p style={{ fontSize: 10, color: C.muted, margin: "0 20px 4px" }}>Select one to inspect it. Tick 2 to 8 to compare them.</p>
               {rows.map((r) => {
                 const on = r.key === selectedKey;
                 const date = formatDate(r.first.acquired_at);
@@ -511,7 +518,7 @@ export function PlaceObservatoryPage() {
                       </span>
                     </button>
                     <input type="checkbox" aria-label={`Compare ${platformName(r.first)}, ${date}`} checked={compareKeys.includes(r.key)}
-                      disabled={!compareKeys.includes(r.key) && compareKeys.length >= 2} onChange={() => toggleCompare(r.key)} />
+                      disabled={!compareKeys.includes(r.key) && compareKeys.length >= MAX_COMPARE} onChange={() => toggleCompare(r.key)} />
                   </div>
                 );
               })}
@@ -554,19 +561,19 @@ export function PlaceObservatoryPage() {
       </Section>
 
       <Section title="Next steps">
-        <button type="button" style={{ ...primary, marginBottom: 4, opacity: compareRows.length === 2 ? 1 : 0.5, cursor: compareRows.length === 2 ? "pointer" : "not-allowed" }}
-          disabled={compareRows.length !== 2} aria-describedby="compare-reason" onClick={openCompare}>
+        <button type="button" style={{ ...primary, marginBottom: 4, opacity: compareRows.length >= 2 ? 1 : 0.5, cursor: compareRows.length >= 2 ? "pointer" : "not-allowed" }}
+          disabled={compareRows.length < 2} aria-describedby="compare-reason" onClick={openCompare}>
           Compare observations →
         </button>
         <p id="compare-reason" style={{ ...note, color: C.muted }}>
-          {compareRows.length === 2 ? "Opens the two ticked acquisitions side by side." : `Tick two acquisitions to compare (${compareRows.length} of 2 chosen).`}
+          {compareRows.length >= 2 ? `Opens the ${compareRows.length} ticked acquisitions side by side.` : `Tick 2 to ${MAX_COMPARE} acquisitions to compare (${compareRows.length} of ${MAX_COMPARE} chosen).`}
         </p>
         <p style={{ ...note, marginTop: 8 }}>
           <Link to="/explore/blind-spots" style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
           <Link to="/explore/ways-of-knowing" style={{ color: C.warn }}>Many ways of knowing →</Link>{" · "}
           <Link to="/explore/question-lab" style={{ color: C.warn }}>Ask a question →</Link>
         </p>
-        <SaveArea bbox={bbox} label={label} region={region} isLoggedIn={isLoggedIn} />
+        <SaveArea area={area} label={label} region={region} isLoggedIn={isLoggedIn} />
       </Section>
     </div>
   );
@@ -577,7 +584,7 @@ export function PlaceObservatoryPage() {
       <main style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: narrow ? "column" : "row", overflow: narrow ? "visible" : "hidden" }}>
         {leftPanel}
         <div style={{ flex: narrow ? "none" : 1, height: narrow ? "70vh" : undefined, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          <ObservatoryMap bbox={bbox} label={label} selected={selected} />
+          <ObservatoryMap area={area} label={label} selected={selected} />
           <ObservationRibbon rows={rows} selectedKey={selectedKey} onSelect={setSelectedKey} />
         </div>
         {rightPanel}

@@ -1,6 +1,6 @@
 /**
  * ComparisonStudioPage — Comparison Studio.
- * Two catalogue observations chosen on Place Observatory, shown side by side as provider metadata and
+ * Two to eight catalogue observations chosen on the Place Observatory, shown side by side as provider metadata and
  * display-only quicklooks. Nothing here is computed: quantitative comparison (difference, area
  * statistics, verdict) needs registered evidence in a saved investigation, so it is disabled with
  * its reason. Nothing is registered or saved unless the person asks (SaveArea).
@@ -19,9 +19,10 @@ import { usePlaceSelection, type CompareCandidate } from "../../../shared/map/pl
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { CandidatePassport } from "../../evidence/components/SensorPassport";
 import { useSession } from "../../../shared/api/useSession";
-import { SaveArea, C, bboxArea, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
+import { areaLabel, type Area } from "../../../shared/map/areaGeometry";
+import { SaveArea, C, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
 
-function Card({ side, cand }: { side: "A" | "B"; cand: CompareCandidate }) {
+function Card({ side, cand }: { side: string; cand: CompareCandidate }) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const thumb = itemThumbnailUrl(cand.item);
@@ -51,29 +52,41 @@ function Card({ side, cand }: { side: "A" | "B"; cand: CompareCandidate }) {
   );
 }
 
-// Registers the two compared observations as evidence of a saved investigation: an explicit action, never automatic.
-function RegisterPair({ investigationId, pair }: { investigationId: string; pair: [CompareCandidate, CompareCandidate] }) {
+// Registers the compared observations as evidence of a saved investigation: an explicit action, never
+// automatic. Each scene is its own request and its own result: one failure never hides the others.
+function RegisterSet({ investigationId, set }: { investigationId: string; set: CompareCandidate[] }) {
   const qc = useQueryClient();
   const reg = useMutation({
     mutationFn: async () => {
-      for (const c of pair) await evidenceApi.register(investigationId, { provider: c.provider, collection: c.collection, provider_item_id: c.itemId });
+      const out: { c: CompareCandidate; error?: unknown }[] = [];
+      for (const c of set) {
+        try { await evidenceApi.register(investigationId, { provider: c.provider, collection: c.collection, provider_item_id: c.itemId }); out.push({ c }); }
+        catch (error) { out.push({ c, error }); }
+      }
+      return out;
     },
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
   });
+  const failed = reg.data?.filter((r) => r.error) ?? [];
   return (
     <section aria-labelledby="cs-reg" style={shellCard}>
-      <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these two observations into the analysis</h2>
+      <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these {set.length} observations into the analysis</h2>
       <p style={note}>Registering records each scene as evidence of this investigation (a new immutable evidence version with its sensor passport). Nothing is registered until you press the button.</p>
-      <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={reg.isPending || reg.isSuccess} onClick={() => reg.mutate()}>
-        {reg.isPending ? "Registering…" : reg.isSuccess ? "Registered" : "Register both observations as evidence"}
+      <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={reg.isPending || (reg.isSuccess && failed.length === 0)} onClick={() => reg.mutate()}>
+        {reg.isPending ? "Registering…" : reg.isSuccess ? (failed.length ? "Retry all" : "Registered") : `Register all ${set.length} observations as evidence`}
       </button>
-      {reg.isSuccess && <p role="status" style={note}>Registered. Run NDVI on each below, then compare the two results.</p>}
+      {reg.isSuccess && failed.length === 0 && <p role="status" style={note}>Registered {set.length} of {set.length}. Run NDVI on each below, then compare two results at a time.</p>}
+      {reg.isSuccess && failed.length > 0 && (
+        <div role="alert" style={{ ...note, color: "#9B4E2F" }}>
+          Registered {set.length - failed.length} of {set.length}. Not registered: {failed.map((r) => `${formatDate(r.c.acquiredAt)} (${r.error instanceof Error ? r.error.message : "failed"})`).join("; ")}.
+        </div>
+      )}
       {reg.error && <ErrorMessage error={reg.error} />}
     </section>
   );
 }
 
-// Comparison Studio. Guest: read-only A/B metadata + quicklooks (nothing computed). Saved investigation
+// Comparison Studio. Guest: read-only metadata + quicklooks (nothing computed). Saved investigation
 // (/investigations/:id/compare): the analytical experience in the same screen: viewers, opacity,
 // legends, verdict, difference, coverage, pixel inspection, method, provenance, replay, job states.
 export function ComparisonStudioPage() {
@@ -82,47 +95,48 @@ export function ComparisonStudioPage() {
   const session = useSession();
   const invId = ctx.investigationId;
   const cmp = selection?.compare;
+  const selArea: Area = { bbox: selection?.bbox ?? { w: 0, s: 0, e: 0, n: 0 }, ring: selection?.ring };
   const signedIn = session?.authenticated === true;
   const back = invId ? { to: `/investigations/${invId}`, label: "Back to the investigation" } : { to: "/explore/place", label: "Back to the place" };
 
   if (!cmp && !invId) {
     return (
       <ScreenShell back={{ to: "/map", label: "Back to the map" }} title="Comparison Studio" subtitle="Do these observations tell the same story?">
-        <p role="status" style={note}>No two observations are chosen. The choice is held in memory only and is lost on reload.</p>
-        <Link to="/explore/place" style={{ color: C.warn, fontSize: 13 }}>Choose two observations on the place page →</Link>
+        <p role="status" style={note}>No observations are chosen. The choice is held in memory only and is lost on reload.</p>
+        <Link to="/explore/place" style={{ color: C.warn, fontSize: 13 }}>Choose 2 to 8 observations on the place page →</Link>
       </ScreenShell>
     );
   }
 
-  const place = ctx.label ? { label: ctx.label, detail: selection && !invId ? bboxArea(selection.bbox) : undefined } : undefined;
+  const place = ctx.label ? { label: ctx.label, detail: selection && !invId ? areaLabel(selArea) : undefined } : undefined;
   const quantReason = signedIn
     ? "Difference, area statistics and verdict need these scenes registered as evidence in a saved investigation. Save the area below, then open this studio from it."
     : "Difference, area statistics and verdict need registered evidence in a saved investigation. Sign in and save the area to run them.";
-  const a = cmp?.[0], b = cmp?.[1];
-  const sameDay = a && b && a.acquiredAt.slice(0, 10) === b.acquiredAt.slice(0, 10);
-  const days = a && b ? Math.round(Math.abs(Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt)) / 86_400_000) : 0;
+  const set = cmp && cmp.length >= 2 ? cmp : undefined;
+  const letter = (i: number) => String.fromCharCode(65 + i);
+  const byTime = set ? set.map((c, i) => ({ c, l: letter(i) })).sort((x, y) => x.c.acquiredAt.localeCompare(y.c.acquiredAt)) : [];
+  const spanDays = byTime.length ? Math.round((Date.parse(byTime[byTime.length - 1].c.acquiredAt) - Date.parse(byTime[0].c.acquiredAt)) / 86_400_000) : 0;
 
   return (
     <ScreenShell back={back} title="Comparison Studio" subtitle="Do these observations tell the same story?" place={place} railPath="/investigations">
-      {selection && !invId && <p style={{ ...note, marginBottom: 14 }}>{selection.label} · {bboxArea(selection.bbox)} · {selection.origin === "user" ? "user-defined area" : "bounding box of the searched place, not its boundary"}</p>}
+      {selection && !invId && <p style={{ ...note, marginBottom: 14 }}>{selection.label} · {areaLabel(selArea)} · {selection.origin === "user" ? "user-defined area" : "default area around the centre of the searched place, not its boundary"}</p>}
 
-      {cmp && a && b && (
+      {set && (
         <>
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-            <Card side="A" cand={a} />
-            <Card side="B" cand={b} />
+            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} />)}
           </div>
           <section aria-label="Observation timeline" style={{ ...shellCard, marginBottom: 14 }}>
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Observation timeline</h2>
-            <p style={note}>A: {formatDate(a.acquiredAt)} · B: {formatDate(b.acquiredAt)}</p>
-            <p style={note}>{sameDay ? "Both were acquired on the same day, possibly by different sensors." : `${days} day${days === 1 ? "" : "s"} apart. Change in between is not observed by either; a gap is not "unchanged".`}</p>
+            <p style={note}>{byTime.map(({ c, l }) => `${l}: ${formatDate(c.acquiredAt)}`).join(" · ")}</p>
+            <p style={note}>{spanDays === 0 ? "All were acquired on the same day, possibly by different sensors." : `${spanDays} day${spanDays === 1 ? "" : "s"} from the first to the last. Change in between is not observed by any of them; a difference between two of them is not yet an explanation.`}</p>
           </section>
         </>
       )}
 
       {invId ? (
         <div style={{ display: "grid", gap: 14 }}>
-          {cmp && signedIn && <RegisterPair investigationId={invId} pair={cmp} />}
+          {set && signedIn && <RegisterSet investigationId={invId} set={set} />}
           <section aria-label="Overlay and compare" style={shellCard}>
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Overlay &amp; compare</h2>
             <p style={note}>Side-by-side viewers with independent legends, opacity and pixel inspection, from finished results of this investigation. Opacity is display only and does not change analytical values.</p>
@@ -145,7 +159,8 @@ export function ComparisonStudioPage() {
             Compare quantitatively
           </button>
           <p id="quant-reason" style={{ ...note, marginTop: 8 }}>Not available yet: {quantReason}</p>
-          {selection && <SaveArea bbox={selection.bbox} label={selection.label} region={selection.region} isLoggedIn={signedIn} />}
+          <p style={note}>Even with many observations chosen, a difference is computed from two scenes at a time, and only when they measure the same thing.</p>
+          {selection && <SaveArea area={selArea} label={selection.label} region={selection.region} isLoggedIn={signedIn} />}
         </section>
       )}
 

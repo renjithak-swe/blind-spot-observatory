@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { EditorialImage } from "../../../shared/components/EditorialImage";
 import { setPlaceSelection } from "../../../shared/map/placeSelection";
-import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../../../shared/api/places";
+import { areaAround } from "../../explore/areaInput";
 
 type NominatimResult = PlaceResult;
 
@@ -15,28 +15,24 @@ export function WelcomePage() {
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(-1);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   async function doSearch() {
     if (!q.trim()) return;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setNote(null);
     try {
-      const data = (await searchPlaces(q.trim())).results;
+      const res = await searchPlaces(q.trim());
+      const data = res.results;
       setResults(data); setOpen(true); setFocused(-1);
-      if (data.length === 0) setError("No places found — try another name.");
+      setNote(res.matched_query ? `No exact match for “${q.trim()}”. Showing places for “${res.matched_query}” instead: pick one, then move the square onto your spot on the map.` : null);
+      if (data.length === 0) setError("No places found, even for a shorter version of the name. Try a nearby town, or choose a point on the map.");
     } catch (e) { setError(e instanceof Error ? e.message : "Search unavailable."); }
     finally { setLoading(false); }
   }
 
   function pick(r: NominatimResult) {
-    const [s, n, w, e] = r.boundingbox.map(Number);
-    const span = Math.max(e - w, n - s);
-    let bbox: { w: number; s: number; e: number; n: number };
-    if (span > 2) {
-      const lat = Number(r.lat), lon = Number(r.lon);
-      bbox = { w: lon - 0.1, s: lat - 0.1, e: lon + 0.1, n: lat + 0.1 };
-    } else {
-      bbox = { w, s, e, n };
-    }
+    // A small default square around the place's centre, not the place's own (often city-sized) extent.
+    const bbox = areaAround(Number(r.lon), Number(r.lat));
     setPlaceSelection({ bbox, label: r.display_name.split(",")[0], region: "", origin: "place" });
     navigate("/map");
   }
@@ -77,7 +73,8 @@ export function WelcomePage() {
 
       {/* ── Hero — framed rounded rectangle, no gradient ── */}
       <div style={{ flex: "1 1 0", minHeight: 0, borderRadius: 16, overflow: "hidden", position: "relative", marginBottom: 14 }}>
-        <ImageUnavailable label="Imagery preview unavailable" style={{ width: "100%", height: "100%", fontSize: 13, background: "var(--color-forest-mid)", color: "rgba(245, 240, 232, 0.85)" }} />
+        {/* Illustrative Landsat image, labelled as such on the image; not an observation of any place the visitor picks. */}
+        <EditorialImage id="landing-hero" sizes="(min-width: 900px) 70vw, 100vw" priority style={{ position: "absolute", inset: 0 }} />
       </div>
 
       {/* ── Headline + subtitle — full width ── */}
@@ -124,6 +121,7 @@ export function WelcomePage() {
             )}
           </div>
           {error && <p style={{ margin: "6px 0 0", fontSize: 11, color: "#9B4E2F" }}>{error}</p>}
+          {note && <p role="status" style={{ margin: "6px 0 0", fontSize: 11, color: "rgba(245,240,232,0.85)" }}>{note}</p>}
         </div>
 
         {/* Autocomplete dropdown */}

@@ -80,6 +80,7 @@ test("Layers: scene footprints come from the discovery answer", async ({ page })
   await expect(page.locator("#layers-menu")).toContainText("(1)");
   await toggle.check();
   await expect(toggle).toBeChecked();
+  await expect(page.locator("#layers-menu").getByRole("status")).toContainText("Each outline is one whole scene");  // not a silent toggle
 });
 
 test.describe("touch", () => {
@@ -102,4 +103,91 @@ test.describe("touch", () => {
     await expect.poll(() => label.textContent()).not.toBe(before);
     await expect(page.getByTestId("area-origin")).toContainText("User-defined area");
   });
+});
+
+test("zooming in or panning away never loses the area: a prompt brings it back", async ({ page }) => {
+  await openMap(page);
+  await page.locator(".maplibregl-canvas").click({ position: { x: 400, y: 300 } });
+  await page.waitForTimeout(1200);  // fitBounds animation
+  await expect(page.getByRole("button", { name: "Show the area" })).toHaveCount(0);  // framed: edges are visible
+  for (let i = 0; i < 3; i++) { await page.getByTitle("Zoom in").click(); await page.waitForTimeout(500); }
+  await expect(page.getByText("You are zoomed inside your selected area.")).toBeVisible();
+  await page.getByRole("button", { name: "Show the area" }).click();
+  await expect(page.getByRole("button", { name: "Show the area" })).toHaveCount(0);
+});
+
+async function canvasBox(page: Page) {
+  const b = (await page.locator(".maplibregl-canvas").first().boundingBox())!;
+  return { ...b, cx: b.x + b.width / 2, cy: b.y + b.height / 2 };
+}
+
+test("draw polygon: click points, close the shape, and scene search and hand-over use that exact shape", async ({ page }) => {
+  const bodies = discoveryBodies(page);
+  await openMap(page);
+  const c = await canvasBox(page);
+  await page.getByRole("button", { name: "Draw polygon" }).click();
+  await expect(page.getByText("Click on the map to place the first corner")).toBeVisible();
+  // an L-shaped, five-point outline: not a rectangle
+  const pts = [[-150, -100], [150, -100], [150, 40], [-40, 40], [-40, 120]];
+  for (const [dx, dy] of pts) await page.mouse.click(c.cx + dx, c.cy + dy);
+  await expect(page.getByText("5 points placed.")).toBeVisible();
+  await page.getByRole("button", { name: "Finish shape" }).click();
+  await expect(page.getByTestId("area-origin")).toContainText("Drawn polygon");
+  await expect.poll(() => bodies.at(-1)?.aoi?.coordinates?.[0]?.length).toBe(6);  // 5 corners, closed
+  await page.getByRole("button", { name: "Explore this area" }).last().click();
+  await expect(page).toHaveURL(/\/explore\/place$/);
+  await expect(page.getByText("Drawn polygon").first()).toBeVisible();
+  await expect.poll(() => bodies.at(-1)?.aoi?.coordinates?.[0]?.length).toBe(6);  // the same exact shape, not its bounding box
+});
+
+test("a polygon whose edges cross is refused with the reason and nothing is selected", async ({ page }) => {
+  await openMap(page);
+  const c = await canvasBox(page);
+  await page.getByRole("button", { name: "Draw polygon" }).click();
+  for (const [dx, dy] of [[-100, -100], [100, 100], [100, -100], [-100, 100]]) await page.mouse.click(c.cx + dx, c.cy + dy);  // a bow tie
+  await page.getByRole("button", { name: "Finish shape" }).click();
+  await expect(page.getByRole("alert")).toContainText("cross each other");
+  await expect(page.getByTestId("area-origin")).toHaveCount(0);  // nothing was selected
+  await page.getByRole("button", { name: "Undo point" }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Draw polygon" })).toHaveCount(0);
+});
+
+test("the rectangle can be resized by dragging a side handle", async ({ page }) => {
+  await openMap(page);
+  const c = await canvasBox(page);
+  await page.mouse.click(c.cx, c.cy);
+  await page.waitForTimeout(1500);  // fitBounds animation: the box now fills the view minus 60 px padding
+  const km2 = async () => Number((await page.getByTestId("area-origin").textContent())!.match(/([\d.]+) km²/)![1]);
+  const before = await km2();
+  // The square (in degrees) fills the view height minus 60 px padding; at 22° N it is cos(22°) as wide as it is tall.
+  const east = { x: c.cx + ((c.height - 120) * Math.cos((22 * Math.PI) / 180)) / 2, y: c.cy };
+  await page.mouse.move(east.x, east.y);
+  await page.mouse.down();
+  await page.mouse.move(east.x - 60, east.y, { steps: 6 });  // pull the east side inward
+  await page.mouse.up();
+  await expect.poll(km2).toBeLessThan(before * 0.9);
+});
+
+test("a drawn polygon's corner can be dragged; a drag that makes the edges cross is refused and put back", async ({ page }) => {
+  await openMap(page);
+  const c = await canvasBox(page);
+  await page.getByRole("button", { name: "Draw polygon" }).click();
+  for (const [dx, dy] of [[-120, -100], [120, -100], [120, 100], [-120, 100]]) await page.mouse.click(c.cx + dx, c.cy + dy);
+  await page.getByRole("button", { name: "Finish shape" }).click();
+  await expect(page.getByTestId("area-origin")).toContainText("Drawn polygon");
+  const km2 = async () => Number((await page.getByTestId("area-origin").textContent())!.match(/([\d.]+) km²/)![1]);
+  const before = await km2();
+  const drag = async (from: [number, number], to: [number, number]) => {
+    await page.mouse.move(c.cx + from[0], c.cy + from[1]);
+    await page.mouse.down();
+    await page.mouse.move(c.cx + to[0], c.cy + to[1], { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag([120, 100], [60, 160]);  // a valid reshape: the lower-right corner moves
+  await expect.poll(km2).not.toBe(before);
+  const reshaped = await km2();
+  await drag([60, 160], [-200, 20]);  // past the left side: the outline would cross itself
+  await expect(page.getByRole("alert")).toContainText("The point was put back.");
+  await expect.poll(km2).toBe(reshaped);
 });
