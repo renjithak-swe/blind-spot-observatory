@@ -52,11 +52,18 @@ test("a failed search is not 'no scenes'", async ({ page }) => {
 });
 
 test("a capped search says it is incomplete; unconnected sources say they were not searched", async ({ page }) => {
-  await mockApp(page, { "POST /api/v1/discovery/search": discovery({ truncated: true, outcome: "truncated", total_matched: null }) });
+  const m = (id: string, label: string, availability: string, pathway: string) => ({ id, label, availability, pathway });
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery({ truncated: true, outcome: "truncated", total_matched: null }),
+    // registry-derived source list (G18): not a hard-coded array
+    "GET /api/v1/ways-of-knowing": { all_methods: [m("optical_multispectral", "Optical satellite imagery (Sentinel-2)", "connected", "remote_sensing"),
+      m("sar_radar", "Radar satellite imagery (Sentinel-1)", "not_connected", "remote_sensing"), m("landsat_optical", "Landsat optical imagery", "not_connected", "remote_sensing"),
+      m("field_water_sampling", "Field water sampling", "needs_fieldwork", "field_measurement"), m("situated_knowledge", "Situated knowledge", "participation", "situated")] } });
   await openStudio(page);
   await expect(page.getByRole("status").filter({ hasText: "capped at 100" })).toContainText("this list is incomplete");
   await expect(page.getByText("at least 3 acquisitions")).toBeVisible();
-  for (const s of ["Sentinel-1 radar", "Landsat", "Weather (ERA5)", "Ground sensors"]) {
+  await expect(page.locator("li", { hasText: "Field water sampling" }).first()).toContainText("needs fieldwork: not a catalogue source");
+  await expect(page.locator("li", { hasText: "Situated knowledge" })).toHaveCount(0);  // not an observation source
+  for (const s of ["Radar satellite imagery", "Landsat optical imagery"]) {
     await expect(page.locator("li", { hasText: s }).first()).toContainText("not connected: not searched");
   }
 });

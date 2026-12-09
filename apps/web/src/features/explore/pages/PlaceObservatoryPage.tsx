@@ -6,6 +6,7 @@
  * Nothing is registered or saved unless the person asks for it.
  */
 
+import { questionsApi } from "../../questions/api";
 import { screenPath } from "../../../shared/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -28,7 +29,6 @@ import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
 const PROVIDER = "earth_search";
 const COLLECTION = "sentinel2_l2a_collection1";
 const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
-const NOT_CONNECTED = ["Sentinel-1 radar", "Landsat", "Weather (ERA5)", "Ground sensors"];
 
 export const C = { ink: "#1A3A2C", body: "#4A6B55", muted: "#7A9E82", line: "#D4E4D0", paper: "#F5F0E8", sel: "#EDE7DA", warn: "#B8762A" };
 
@@ -383,6 +383,9 @@ export function PlaceObservatoryPage() {
   const region = selection?.region ?? "";
   const win = selection?.window ?? defaultWindow();
 
+  // Source list: derived from the public capability registry projection, not hard-coded (G18, D-B-3).
+  const registry = useQuery({ queryKey: ["ways-of-knowing", "public", null], queryFn: () => questionsApi.publicWaysOfKnowing(null), staleTime: 60_000 });
+  const sourceMethods = (registry.data?.all_methods ?? []).filter((m) => m.pathway === "remote_sensing" || m.pathway === "field_measurement");
   const discovery = useQuery({
     queryKey: ["observatory-discovery", bbox.w, bbox.s, bbox.e, bbox.n, win.start, win.end],
     queryFn: ({ signal }) => discoveryApi.search({  // keyed by area: superseded requests abort (T30)
@@ -473,15 +476,19 @@ export function PlaceObservatoryPage() {
         <div style={{ flex: 1, overflowY: "auto", maxHeight: narrow ? "55vh" : undefined }}>
           <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "10px 20px 6px" }}>What have different systems observed?</h2>
           <ul style={{ listStyle: "none", margin: "0 0 8px", padding: "0 20px", fontSize: 12 }}>
-            <li style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: `1px solid ${C.sel}` }}>
-              <span style={{ color: C.ink, fontWeight: 600 }}>Sentinel-2 L2A <span style={{ fontWeight: 400, color: C.muted }}>(Earth Search)</span></span>
-              <span style={{ color: C.body }}>{discovery.isLoading ? "searching…" : discovery.error ? "unavailable" : `${truncated ? "at least " : ""}${distinct} acquisition${distinct === 1 ? "" : "s"}`}</span>
-            </li>
-            {NOT_CONNECTED.map((s) => (
-              <li key={s} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: `1px solid ${C.sel}`, color: C.muted }}>
-                <span>{s}</span><span>not connected: not searched</span>
-              </li>
-            ))}
+            {sourceMethods.map((m) => {
+              const searched = m.id === "optical_multispectral" && m.availability === "connected";  // the only source this screen searches
+              const status = searched ? (discovery.isLoading ? "searching…" : discovery.error ? "unavailable" : `${truncated ? "at least " : ""}${distinct} acquisition${distinct === 1 ? "" : "s"}`)
+                : m.availability === "connected" ? "connected: not searched on this screen"
+                : m.availability === "not_connected" ? "not connected: not searched"
+                : "needs fieldwork: not a catalogue source";
+              return (
+                <li key={m.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: `1px solid ${C.sel}`, color: searched ? C.body : C.muted }}>
+                  <span style={{ color: searched ? C.ink : C.muted, fontWeight: searched ? 600 : 400 }}>{m.label}</span><span>{status}</span>
+                </li>
+              );
+            })}
+            {registry.isError && <li style={{ color: C.muted, padding: "5px 0" }}>The source list could not be read; other systems are not shown, which says nothing about them.</li>}
           </ul>
           {discoveryState}
           {rows.length > 0 && (
