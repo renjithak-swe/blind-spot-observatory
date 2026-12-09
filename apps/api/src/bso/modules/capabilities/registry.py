@@ -39,6 +39,8 @@ class Entry(BaseModel):
     unsupported_inference: list[str]
     evidence_requirements: list[str]
     references: list[str]
+    # Signals this method can help with (see router.SIGNALS). Registry content, NOT_VALIDATED like the rest.
+    addresses: list[Literal["obscured", "coverage_gap", "temporal_gaps", "resolution"]] = []
 
     @model_validator(mode="after")
     def non_measurements_have_no_measurement_claims(self) -> Entry:

@@ -9,7 +9,10 @@ const entry = (id: string, label: string, kind: string, availability: string, ex
 const WOK = {
   registry: { version: "2026-12-09.1", digest: "d".repeat(64), validation_status: "NOT_VALIDATED", validation_note: "Not reviewed by a domain expert." },
   observable_property: "water_quality", properties: { water_quality: "Chemical, physical or microbiological state of water", water_extent: "Where open water is" },
-  inputs: { evidence_count: 0, spatial_missingness_assessments: 0, used: ["observable_property"], not_used: ["temporal_gaps", "missingness_class_shares", "question_text"] }, existing_evidence: [],
+  inputs: { evidence_count: 0, spatial_missingness_assessments: 0, used: ["observable_property"], not_used: ["question_text (free text is stored and shown, not interpreted)"] },
+  grounding: "general", suggested_properties: [],
+  signals: [{ id: "obscured", label: "Part of the area could not be used", state: "unknown", basis: "none", detail: "No missing-map assessment for this area." }],
+  signal_policy: { id: "wok-signals/1", status: "NOT_VALIDATED", threshold_share: 0.2, note: "Provisional." }, existing_evidence: [],
   potentially_relevant_datasets: [], complementary_methods_not_connected: [entry("sar_radar", "Radar satellite imagery", "measurement", "not_connected")],
   all_methods: [entry("sar_radar", "Radar satellite imagery", "measurement", "not_connected", { pathway: "remote_sensing" }), entry("field_water_sampling", "Field measurements", "measurement", "needs_fieldwork", { pathway: "field_measurement" }), entry("situated_knowledge", "Situated and local knowledge", "situated", "participation", { pathway: "situated", limitations: [], unsupported_inference: [] })],
   needs_fieldwork: [entry("field_water_sampling", "Field measurements", "measurement", "needs_fieldwork")],
@@ -35,10 +38,22 @@ test("Screen 05: five pathway cards with honest badges; unbuilt pathways are dis
   await expect(page.getByRole("region", { name: "Ecological knowledge" })).toContainText("Not yet available");
   await page.getByRole("region", { name: "Situated knowledge" }).getByRole("button", { name: /Methods/ }).click();
   await expect(page.getByRole("region", { name: "Situated knowledge" })).not.toContainText("Cannot support");
-  await expect(page.getByText(/Not used: temporal gaps, missingness class shares/)).toBeVisible();
+  await expect(page.getByText(/Nothing about your area was assessed/)).toBeVisible();
+  await expect(page.getByText(/Rules wok-signals\/1 \(NOT_VALIDATED\)/)).toBeVisible();
   await expect(page.getByText("Capability registry 2026-12-09.1 (NOT_VALIDATED)")).toBeVisible();
   await page.getByRole("link", { name: /Refine question/ }).click();
   await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/question-lab$`));
+});
+
+test("Screen 05: a method addressing a computed signal shows why, labelled as from an assessment", async ({ page }) => {
+  const grounded = { ...WOK, grounding: "investigation",
+    signals: [{ id: "obscured", label: "Part of the area could not be used", state: "present", basis: "computed", detail: "50% of the area in the missing-map assessment." }],
+    all_methods: WOK.all_methods.map((m) => m.id === "sar_radar" ? { ...m, rationale: [{ signal: "obscured", basis: "computed", text: "May help with: obscured." }] } : m) };
+  await mockApp(page, { ...base, [`GET /api/v1/investigations/${INV_ID}/ways-of-knowing`]: grounded });
+  await page.goto(`/investigations/${INV_ID}/ways-of-knowing`);
+  await expect(page.getByText(/Grounded in assessments of your saved area/)).toBeVisible();
+  await page.getByRole("region", { name: "Remote sensing" }).getByRole("button", { name: /Methods/ }).click();
+  await expect(page.getByText(/Why here \(from an assessment\)/)).toBeVisible();
 });
 
 test("Screen 05 guest: question optional, public projection, nothing created", async ({ page }) => {

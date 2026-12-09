@@ -133,6 +133,16 @@ async def temporal_availability(investigation_id: UUID, body: TemporalRequest, d
         failure=failure, items=items, registered=registered, valid_share=valid_share,
         periods=[temporal.Period(p.label, admission.parse_instant(p.start), admission.parse_instant(p.end))
                  for p in body.periods])
+    mo = result.get("missing_opportunities", {})
+    gaps = mo.get("gaps", []) if mo.get("status") == "assessed" else None
+    await db.execute(text("""
+        INSERT INTO bso.temporal_assessment (investigation_id, aoi_version_id, trace_id, provider, collection, outcome,
+            window_start, window_end, policy_id, gap_status, gap_count, longest_gap_days)
+        VALUES (CAST(:inv AS uuid), CAST(:aoi AS uuid), :trace, :prov, :coll, :outcome, :ws, :we, :pol, :gs, :gc, :lg)
+    """), {"inv": str(investigation_id), "aoi": str(aoi.id), "trace": trace_id, "prov": body.provider, "coll": collection.id,
+           "outcome": outcome, "ws": start, "we": end, "pol": (result.get("policy") or {}).get("id"),
+           "gs": str(mo.get("status")), "gc": None if gaps is None else len(gaps),
+           "lg": None if not gaps else max(int(g["days"]) for g in gaps)})
     return {**result, "record": {
         "trace_id": trace_id, "retrieved_at": datetime.now(UTC).isoformat(), "provider": body.provider,
         "provider_endpoint": provider_cfg.endpoint, "collection": collection.id, "aoi_version_id": str(aoi.id),

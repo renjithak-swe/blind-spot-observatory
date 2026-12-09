@@ -45,6 +45,7 @@ function Method({ m }: { m: MethodEntry }) {
       <strong style={{ color: C.ink }}>{m.label}</strong> <span style={{ color: b.color, fontSize: 10 }}>{b.text}</span>
       <div>{m.mechanism}</div>
       <div style={{ color: C.muted }}>Spatial: {m.spatial_support}. Time: {m.temporal_support}.</div>
+      {m.rationale?.map((r) => <div key={r.signal} style={{ color: C.ink }}>Why here ({r.basis === "computed" ? "from an assessment" : "you stated this need"}): {r.text}</div>)}
       {m.preconditions.length > 0 && <div>Needs: {m.preconditions.join("; ")}</div>}
       {measured && m.limitations.length > 0 && <div>Limits: {m.limitations.join("; ")}</div>}
       {measured && m.unsupported_inference.length > 0 && <div>Cannot support: {m.unsupported_inference.join("; ")}</div>}
@@ -131,6 +132,25 @@ export function WaysOfKnowingPage() {
               );
             })}
           </div>
+
+          <section aria-labelledby="wk-sig" style={card}>
+            <h2 id="wk-sig" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 19, color: C.ink }}>What shaped these suggestions</h2>
+            <p role="status" style={{ margin: "0 0 8px", fontSize: 12, color: C.body }}>
+              {data.grounding === "investigation"
+                ? "Grounded in assessments of your saved area, where they exist."
+                : "General suggestions for this kind of question. Nothing about your area was assessed, so no assessment shaped them."}
+            </p>
+            <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 6, fontSize: 12, color: C.body }}>
+              {data.signals.map((x) => (
+                <li key={x.id}><strong style={{ color: C.ink }}>{x.state === "present" ? "Present" : x.state === "absent" ? "Not found in the assessed scene" : "Unknown"}</strong>{" "}
+                  <span style={{ color: C.muted }}>({x.basis === "computed" ? "computed" : x.basis === "user_stated" ? "you stated" : "not assessed"})</span> · {x.label}. {x.detail}</li>
+              ))}
+            </ul>
+            <p style={{ fontSize: 10, color: C.muted, margin: "6px 0 0" }}>Rules {data.signal_policy.id} ({data.signal_policy.status}). {data.signal_policy.note}</p>
+            {!property && data.suggested_properties.length > 0 && (
+              <p style={{ fontSize: 12 }}>You named {data.suggested_properties.map((k) => data.properties[k]).join(", ")} as missing evidence. Choose it above if your question concerns it; it is not applied for you.</p>
+            )}
+          </section>
 
           <section aria-labelledby="wk-un" style={card}>
             <h2 id="wk-un" style={{ margin: "0 0 8px", fontFamily: serif, fontSize: 19, color: C.ink }}>What remains unanswered?</h2>

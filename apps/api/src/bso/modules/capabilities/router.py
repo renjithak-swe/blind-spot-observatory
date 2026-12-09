@@ -66,13 +66,68 @@ def _entry_out(e: Entry, avail: str) -> dict[str, Any]:
     return {**e.model_dump(exclude={"provider", "collection"}), "availability": avail, "pathway": pathway(e)}
 
 
-def _recommend(observable_property: str | None, providers: Any, evidence: list[dict[str, Any]], spatial: int | None) -> dict[str, Any]:
+SIGNAL_POLICY = {"id": "wok-signals/1", "status": "NOT_VALIDATED", "threshold_share": 0.20,
+                 "note": "A signal is 'present' when the computed share is at least the threshold. The threshold is a provisional engineering "
+                         "value, not a validated scientific cut-off. 'absent' only describes the assessed scene, never the place."}
+SIGNAL_LABELS = {"obscured": "Part of the area could not be used in the assessed optical scene (obscured, unusable or quality unknown)",
+                 "coverage_gap": "Part of the area was not observed (no data or outside the scene footprint)",
+                 "temporal_gaps": "Gaps between acquisitions in the searched period",
+                 "resolution": "Finer detail than the nominal grid may matter"}
+# Question-requirement chips the Question Lab offers, mapped deterministically. Anything else is kept and shown, never interpreted.
+CHIP_SIGNALS = {"higher-resolution imagery": "resolution", "longer time series": "temporal_gaps"}
+CHIP_PROPERTIES = {"water quality": "water_quality", "biodiversity": "biodiversity"}
+
+
+def _signal(sid: str, state: str, basis: str, detail: str) -> dict[str, Any]:
+    return {"id": sid, "label": SIGNAL_LABELS[sid], "state": state, "basis": basis, "detail": detail}
+
+
+def _derive_signals(shares: dict[str, float] | None, scene: str | None, temporal: Any, requirements: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Pure, deterministic: computed results first; the person's own stated needs second; otherwise 'unknown' (never zero)."""
+    th = SIGNAL_POLICY["threshold_share"]
+    out: list[dict[str, Any]] = []
+    chips = {str(m).strip().lower() for m in (requirements or {}).get("missing_evidence", [])}
+    for sid, keys in (("obscured", ("obscured", "invalid_for_method", "unknown")), ("coverage_gap", ("nodata", "outside_footprint"))):
+        if shares is None:
+            out.append(_signal(sid, "unknown", "none", "No missing-map assessment for this area."))
+        else:
+            v = sum(float(shares.get(k) or 0) for k in keys)
+            out.append(_signal(sid, "present" if v >= th else "absent", "computed",
+                               f"{v * 100:.0f}% of the area in the missing-map assessment of the scene of {scene or 'unknown date'}."))
+    if temporal is None:
+        t = _signal("temporal_gaps", "unknown", "none", "Temporal availability has not been assessed for this area.")
+    elif temporal.gap_count is None:
+        t = _signal("temporal_gaps", "unknown", "none", f"The temporal search was {temporal.outcome}; no gap claim is made.")
+    else:
+        t = _signal("temporal_gaps", "present" if temporal.gap_count > 0 else "absent", "computed",
+                    f"{temporal.gap_count} gap(s) longer than the nominal revisit, longest {temporal.longest_gap_days or 0} days (assessed {temporal.retrieved_at:%Y-%m-%d}).")
+    out.append(t)
+    res = _signal("resolution", "unknown", "none", "Effective resolution is not measured here.")
+    if "higher-resolution imagery" in chips:
+        res = _signal("resolution", "present", "user_stated", "You named higher-resolution imagery as missing evidence.")
+    out.append(res)
+    if "longer time series" in chips and t["state"] != "present":
+        t.update(state="present", basis="user_stated", detail=t["detail"] + " You named a longer time series as missing evidence.")
+    return out
+
+
+def _recommend(observable_property: str | None, providers: Any, evidence: list[dict[str, Any]], spatial: int | None,
+               signals: list[dict[str, Any]] | None = None, requirements: dict[str, Any] | None = None) -> dict[str, Any]:
     reg = load_registry()
     if observable_property is not None and observable_property not in reg.properties:
         raise HTTPException(status_code=422, detail=f"unknown observable property {observable_property!r}")
     matching = [(e, availability(e, providers)) for e in reg.entries
                 if observable_property is None or observable_property in e.observable_properties]
-    pick = lambda *av: [_entry_out(e, a) for e, a in matching if a in av]  # noqa: E731
+    active = {x["id"]: x for x in (signals or []) if x["state"] == "present"}
+
+    def out(e: Entry, a: str) -> dict[str, Any]:
+        d = _entry_out(e, a)
+        d["rationale"] = [{"signal": k, "basis": active[k]["basis"], "text": f"May help with: {active[k]['label']}. {active[k]['detail']}"} for k in e.addresses if k in active]
+        return d
+
+    def pick(*av: str) -> list[dict[str, Any]]:
+        rows = [out(e, a) for e, a in matching if a in av]
+        return sorted(rows, key=lambda r: -len(r["rationale"]))  # stable: methods that address a present signal first
     unresolved: list[str] = []
     if observable_property is None:
         unresolved.append("No observable property is chosen, so methods are not narrowed to the question.")
@@ -86,11 +141,16 @@ def _recommend(observable_property: str | None, providers: Any, evidence: list[d
         "properties": reg.properties,
         # What the recommendation actually used. Temporal gaps and missingness class shares are NOT inputs (not persisted / not read).
         "inputs": {"evidence_count": len(evidence), "spatial_missingness_assessments": spatial,
-                   "used": ["observable_property", "registered_evidence_count", "connected_source_configuration"]
-                           + (["spatial_missingness_assessment_count"] if spatial is not None else []),
-                   "not_used": ["temporal_gaps", "missingness_class_shares", "question_text"]},
+                   "used": ["observable_property", "connected_source_configuration"]
+                           + (["registered_evidence_count", "missingness_class_shares", "temporal_gap_assessment", "structured_requirements_missing_evidence"] if spatial is not None else []),
+                   "not_used": ["question_text (free text is stored and shown, not interpreted)", "requirement_scale_time_place (shown, not interpreted)"]
+                               + ([] if spatial is not None else ["missingness_class_shares", "temporal_gap_assessment (no saved area)"])},
+        "grounding": "investigation" if any(x["basis"] == "computed" for x in (signals or [])) else "general",
+        "signals": signals or [], "signal_policy": SIGNAL_POLICY,
+        "requirements": requirements,
+        "suggested_properties": sorted({v for c in (requirements or {}).get("missing_evidence", []) if (v := CHIP_PROPERTIES.get(str(c).strip().lower()))}),
         "existing_evidence": evidence,
-        "all_methods": [_entry_out(e, a) for e, a in matching],
+        "all_methods": [out(e, a) for e, a in matching],
         "potentially_relevant_datasets": pick("connected"),
         "complementary_methods_not_connected": pick("not_connected"),
         "needs_fieldwork": pick("needs_fieldwork"),
@@ -128,4 +188,25 @@ async def ways_of_knowing(
         """), {"inv": str(investigation_id)},
     )).one()
     ev = [{"id": str(r.id), "title": r.title, "evidence_kind": r.evidence_kind, "epistemic_class": r.epistemic_class} for r in evidence]
-    return _recommend(observable_property, providers, ev, assessed.spatial)
+    mm = (await db.execute(
+        text("""
+            SELECT pm.manifest_content->'method'->'assessment'->'class_share' AS shares,
+                   pm.manifest_content->'method'->'scope'->>'acquired_at' AS scene
+            FROM bso.processing_manifest pm
+            JOIN bso.processing_job pj ON pj.id = pm.processing_job_id AND pj.status = 'SUCCEEDED'
+            JOIN bso.processing_experiment pe ON pe.id = pj.experiment_id
+            WHERE pe.investigation_id = CAST(:inv AS uuid) AND pe.operation_name = 'missingness'
+            ORDER BY pm.published_at DESC LIMIT 1
+        """), {"inv": str(investigation_id)},
+    )).fetchone()
+    ta = (await db.execute(
+        text("""SELECT outcome, gap_count, longest_gap_days, retrieved_at FROM bso.temporal_assessment
+                WHERE investigation_id = CAST(:inv AS uuid) ORDER BY retrieved_at DESC LIMIT 1"""), {"inv": str(investigation_id)},
+    )).fetchone()
+    rq = (await db.execute(
+        text("""SELECT requirements FROM bso.investigation_question WHERE investigation_id = CAST(:inv AS uuid)
+                ORDER BY version_number DESC LIMIT 1"""), {"inv": str(investigation_id)},
+    )).fetchone()
+    reqs = rq.requirements if rq else None
+    signals = _derive_signals(mm.shares if mm else None, mm.scene if mm else None, ta, reqs)
+    return _recommend(observable_property, providers, ev, assessed.spatial, signals, reqs)

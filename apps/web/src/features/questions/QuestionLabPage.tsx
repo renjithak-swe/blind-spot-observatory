@@ -107,6 +107,10 @@ export function QuestionLabPage() {
                       background: draft.missing.includes(m) ? C.ink : "transparent", color: draft.missing.includes(m) ? C.paper : C.ink }}>{m}</button>
                 ))}
               </div>
+              <p style={{ fontSize: 11, color: C.muted, margin: "8px 0 0" }}>
+                What you name here shapes the suggestions in <Link to={screenPath("ways-of-knowing", ctx.investigationId)} style={{ color: C.warn }}>Many Ways of Knowing</Link>:
+                “Higher-resolution imagery” and “Longer time series” are matched to methods; other items are kept as written and not interpreted.
+              </p>
               <form onSubmit={(e) => { e.preventDefault(); const v = custom.trim(); if (v && !draft.missing.includes(v)) toggle(v); setCustom(""); }} style={{ marginTop: 8, display: "flex", gap: 6 }}>
                 <input aria-label="Add your own missing evidence" placeholder="+ Add your own" maxLength={200} value={custom} onChange={(e) => setCustom(e.target.value)} style={{ ...field, marginTop: 0 }} />
                 <button type="submit" style={{ padding: "6px 12px", borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", cursor: "pointer", fontFamily: "inherit" }}>Add</button>
