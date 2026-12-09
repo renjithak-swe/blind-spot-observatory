@@ -29,9 +29,7 @@ services:
       retries: 10
 
   migrate:
-    build:
-      context: ..
-      dockerfile: apps/api/Dockerfile
+    image: bso-api:local  # same image as `api`, built once there (no second concurrent build)
     command: alembic upgrade head
     <<: *hardening
     mem_limit: 512m
@@ -47,6 +45,7 @@ services:
     build:
       context: ..
       dockerfile: apps/api/Dockerfile
+    image: bso-api:local
     <<: *hardening
     mem_limit: 1g
     healthcheck:
