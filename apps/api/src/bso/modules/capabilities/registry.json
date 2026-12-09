@@ -1,0 +1,129 @@
+{
+  "version": "2026-12-09.1",
+  "validation_status": "NOT_VALIDATED",
+  "validation_note": "Not reviewed by a domain expert. Entries describe what a method can potentially inform, never that data exists for this place.",
+  "properties": {
+    "water_extent": "Where open water is, and how its extent changes",
+    "vegetation_condition": "Vegetation cover and greenness",
+    "water_quality": "Chemical, physical or microbiological state of water",
+    "biodiversity": "Which species and habitats are present, and how they fare",
+    "land_use_change": "How people use and change the land",
+    "rainfall": "Rain and regional weather context",
+    "lived_experience": "How people experience and remember the place"
+  },
+  "entries": [
+    {
+      "id": "optical_multispectral", "kind": "measurement", "label": "Optical satellite imagery (Sentinel-2)",
+      "provider": "earth_search", "collection": "sentinel2_l2a_collection1",
+      "observable_properties": ["water_extent", "vegetation_condition", "land_use_change"],
+      "mechanism": "Reflected sunlight in visible and near-infrared bands.",
+      "spatial_support": "10 m nominal grid (not the effective resolution)",
+      "temporal_support": "Revisit about every 5 days with both satellites; usable only in clear conditions",
+      "preconditions": ["Cloud-free and shadow-free view of the area"],
+      "limitations": ["Cannot see through cloud", "Potential surface-characteristic evidence; not a microbiological test", "Small features may be mixed with their surroundings"],
+      "supported_inference": ["Surface reflectance and derived indices such as NDVI"],
+      "unsupported_inference": ["Water chemistry, microbiology or ecological health", "What happened between two acquisitions"],
+      "evidence_requirements": ["A registered scene version and a processing record"],
+      "references": ["https://sentinels.copernicus.eu/web/sentinel/missions/sentinel-2"]
+    },
+    {
+      "id": "sar_radar", "kind": "measurement", "label": "Radar satellite imagery (Sentinel-1)",
+      "provider": "copernicus_sentinel1",
+      "observable_properties": ["water_extent", "land_use_change"],
+      "mechanism": "Backscatter of an actively emitted microwave signal; sees through cloud.",
+      "spatial_support": "About 10 m nominal", "temporal_support": "Revisit about every 6 to 12 days",
+      "preconditions": ["A configured radar catalogue source"],
+      "limitations": ["Measures surface structure and moisture, not colour or vegetation greenness", "Speckle noise"],
+      "supported_inference": ["Surface roughness and smooth-water signature"],
+      "unsupported_inference": ["Vegetation health", "Water quality"],
+      "evidence_requirements": ["A registered scene version and a processing record"],
+      "references": ["https://sentinels.copernicus.eu/web/sentinel/missions/sentinel-1"]
+    },
+    {
+      "id": "landsat_optical", "kind": "measurement", "label": "Landsat optical imagery",
+      "provider": "usgs_landsat",
+      "observable_properties": ["water_extent", "vegetation_condition", "land_use_change"],
+      "mechanism": "Reflected sunlight in visible, near- and short-wave infrared bands.",
+      "spatial_support": "30 m nominal", "temporal_support": "Revisit about every 8 to 16 days; long archive",
+      "preconditions": ["A configured Landsat catalogue source"],
+      "limitations": ["Coarser than Sentinel-2", "Cannot see through cloud"],
+      "supported_inference": ["Long-term surface change at coarse scale"],
+      "unsupported_inference": ["Small features", "Water chemistry"],
+      "evidence_requirements": ["A registered scene version and a processing record"],
+      "references": ["https://www.usgs.gov/landsat-missions"]
+    },
+    {
+      "id": "reanalysis_weather", "kind": "measurement", "label": "Weather reanalysis (ERA5)",
+      "provider": "era5",
+      "observable_properties": ["rainfall"],
+      "mechanism": "Model-based reconstruction of weather from many observations.",
+      "spatial_support": "About 25 km grid", "temporal_support": "Hourly",
+      "preconditions": ["A configured weather data source"],
+      "limitations": ["A model product, not a local gauge", "Far coarser than the area"],
+      "supported_inference": ["Regional rainfall and temperature context"],
+      "unsupported_inference": ["Rainfall at this exact place"],
+      "evidence_requirements": ["A retrieved dataset with its version"],
+      "references": ["https://cds.climate.copernicus.eu"]
+    },
+    {
+      "id": "field_water_sampling", "kind": "measurement", "label": "Field measurements",
+      "observable_properties": ["water_quality"],
+      "mechanism": "Direct sampling and sensors in the water: dissolved oxygen, pH, microbiological tests.",
+      "spatial_support": "Points where samples are taken", "temporal_support": "Moments of sampling",
+      "preconditions": ["Someone able and permitted to sample", "Appropriate methods and equipment"],
+      "limitations": ["Sparse in space and time", "Needs fieldwork"],
+      "supported_inference": ["The measured quantity at the sampled place and time"],
+      "unsupported_inference": ["Conditions elsewhere or at other times without further evidence"],
+      "evidence_requirements": ["Method, instrument, time, place and who measured"],
+      "references": []
+    },
+    {
+      "id": "drone_survey", "kind": "measurement", "label": "Higher-resolution observation (for example a drone)",
+      "observable_properties": ["water_extent", "vegetation_condition", "land_use_change"],
+      "mechanism": "Camera or sensor carried close to the surface.",
+      "spatial_support": "Centimetres to metres", "temporal_support": "Moments of flight",
+      "preconditions": ["Permission to fly", "Someone to operate it"],
+      "limitations": ["Small area, few dates", "Needs fieldwork and permissions"],
+      "supported_inference": ["Fine surface detail on the flown dates"],
+      "unsupported_inference": ["Change over time without repeat flights"],
+      "evidence_requirements": ["Flight record, sensor, time and processing"],
+      "references": []
+    },
+    {
+      "id": "ecological_survey", "kind": "ecological_survey", "label": "Ecological survey",
+      "observable_properties": ["biodiversity"],
+      "mechanism": "Observers record species and habitats, with the effort spent looking.",
+      "spatial_support": "Survey transects or sites", "temporal_support": "Survey dates",
+      "preconditions": ["Recorded survey effort, so that non-detection can be read"],
+      "limitations": ["A species not recorded is not absent; effort and detectability matter"],
+      "supported_inference": ["Presence where recorded", "Absence only with adequate effort"],
+      "unsupported_inference": ["Absence from a lack of records"],
+      "evidence_requirements": ["Survey method and effort alongside each record"],
+      "references": []
+    },
+    {
+      "id": "situated_knowledge", "kind": "situated", "label": "Situated and local knowledge",
+      "observable_properties": ["lived_experience", "land_use_change", "water_quality", "biodiversity"],
+      "mechanism": "First-person observation, local history and memory, with attribution and context.",
+      "spatial_support": "Where the person was", "temporal_support": "When they were there or remember",
+      "preconditions": ["Consent and attribution chosen by the person"],
+      "limitations": [],
+      "supported_inference": [],
+      "unsupported_inference": [],
+      "evidence_requirements": [],
+      "references": []
+    },
+    {
+      "id": "creative_inquiry", "kind": "creative", "label": "Creative inquiry",
+      "observable_properties": ["lived_experience"],
+      "mechanism": "Sound, image, writing and other expression of how a place is sensed and remembered.",
+      "spatial_support": "Where it was made", "temporal_support": "When it was made",
+      "preconditions": ["Consent and attribution chosen by the person"],
+      "limitations": [],
+      "supported_inference": [],
+      "unsupported_inference": [],
+      "evidence_requirements": [],
+      "references": []
+    }
+  ]
+}

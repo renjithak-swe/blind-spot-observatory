@@ -16,6 +16,7 @@ import { ProposalList } from "../../proposals/components/ProposalList";
 import { ProposalForm } from "../../proposals/components/ProposalForm";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
+import { WaysOfKnowingPanel } from "../../questions/WaysOfKnowingPanel";
 import { BlindSpotExplorer } from "../../missingness/BlindSpotExplorer";
 import { ComparisonStudio } from "../components/ComparisonStudio";
 
@@ -319,6 +320,8 @@ export function InvestigationDetailPage() {
 
         {tab === "interpretations" && (
           <div>
+            <WaysOfKnowingPanel investigationId={inv.id} onContribute={() => { const el = document.getElementById("contribution-form"); el?.setAttribute("open", ""); el?.scrollIntoView(); }}
+              onProposals={() => setTab("observe-next")} />
             <div className="page-header">
               <h2 style={{ fontSize: 16 }}>Claims &amp; interpretations</h2>
               <p>Propositions supported, challenged or qualified by evidence. Epistemic class and review state are tracked separately. Contributions from different perspectives appear below.</p>
@@ -330,7 +333,7 @@ export function InvestigationDetailPage() {
                 <p>Governed submissions — observations, interpretations, challenges and proposals from participants. Each carries explicit consent. Epistemic class and review state are tracked independently.</p>
               </div>
               <ContributionList investigationId={inv.id} />
-              <details style={{ marginTop: 16 }}>
+              <details id="contribution-form" style={{ marginTop: 16 }}>
                 <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--text-secondary)" }}>
                   Submit a contribution
                 </summary>

@@ -33,7 +33,7 @@ export interface AlternativeQuestion {
 }
 
 export interface QuestionsResponse {
-  original: Array<{ question_id: string; text: string; created_at: string }>;
+  original: Array<{ question_id: string; text: string; requirements?: { place?: string | null; time?: string | null; observable_property?: string | null; scale?: string | null; missing_evidence?: string[] } | null; created_at: string }>;
   alternatives: AlternativeQuestion[];
 }
 

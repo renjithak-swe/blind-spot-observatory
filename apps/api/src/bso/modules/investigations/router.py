@@ -155,7 +155,7 @@ async def get_investigation(investigation_id: UUID, db: DbDep, actor: OptionalAc
 
     questions_rows = await db.execute(
         text("""
-            SELECT id, question_text, created_at::text
+            SELECT id, question_text, requirements, created_at::text
             FROM bso.investigation_question
             WHERE investigation_id = CAST(:inv AS uuid)
             ORDER BY created_at
@@ -230,7 +230,7 @@ async def list_investigation_questions(investigation_id: UUID, db: DbDep, actor:
 
     q_rows = (await db.execute(
         text("""
-            SELECT id, question_text, created_at::text
+            SELECT id, question_text, requirements, created_at::text
             FROM bso.investigation_question
             WHERE investigation_id = CAST(:inv AS uuid)
             ORDER BY version_number
@@ -268,7 +268,7 @@ async def list_investigation_questions(investigation_id: UUID, db: DbDep, actor:
 
     return {
         "original": [
-            {"question_id": str(r.id), "text": r.question_text, "created_at": r.created_at}
+            {"question_id": str(r.id), "text": r.question_text, "requirements": r.requirements, "created_at": r.created_at}
             for r in q_rows
         ],
         "alternatives": alternatives,

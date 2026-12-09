@@ -17,8 +17,8 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | `03-observatory.jpg` | Place Observatory | `/explore/place` (also `/explore/compare` until slice D) | **built (slice C)**: honest discovery states, sources, ribbon + table, quicklook card, candidate passport, explicit save. Live passport check pending (API image rebuild failed) | **C (D-M04-9)** |
 | `03a-comparison.jpg` | Comparison Studio / Many Eyes Lens | `/explore/compare` | **built (slice D)**: A/B metadata + quicklooks + passports, timeline, quantitative disabled with reason, explicit save. Quantitative tools remain in the investigation Map tab | **D (D-M05-7)** |
 | `04-blindspot.jpg` | Blind Spot Explorer | investigation → Blind Spots tab | **built (slice E)**: Coverage / Uncertainty / Observation gaps views, why / might-be-missing / observe-better panels; no confidence rings by design (D-M06-3) | **E (D-M06-3)** |
-| `05-redesign-storyboard.jpg` | storyboard (reference) | — | reference only | — |
-| `06-gateway.jpg` … `16-atlas.jpg` | Perspectives, roles, proposals, collective, governance, living investigation, atlas | various / none | outside M03–M07 except Many Ways of Knowing (M07, slice F) | — |
+| `05-redesign-storyboard.jpg`, `11-explorer.jpg` | Many Ways of Knowing + Question Lab (storyboard 05, Question Lab 11) | investigation → Perspectives tab, top panel | **built (slice F)**: question + optional requirements saved as a new version, six deterministic groups, registry version shown, no AI (D-M07-1) | **F (D-M07-1)** |
+| `06-gateway.jpg`, `07`–`10`, `12`–`16` | Perspectives, roles, proposals, collective, governance, living investigation, atlas | various / none | outside M03–M07 | — |
 
 ## Vertical-slice plan (D-VS-1); update the status as each slice lands
 | Slice | Scope | Status |
@@ -28,14 +28,14 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | C ✅ | Screen 03 Place Observatory: own route, identifiable; complete discovery (no truncation hidden, failure ≠ no scenes), not-configured sources, selectable ribbon + table, quicklook preview labelled, candidate Sensor Passport (inspect + build_passport, "not registered"), Key Insights without scene-cloud area claims, links to compare / blind spots / ways of knowing, explicit save | done, except the live passport check |
 | D ✅ | Screen 03a Comparison Studio: from 03 with two candidates; guest read-only (A/B metadata, quantitative disabled with reason + handoff); signed-in keyed by investigation id, reusing ProcessingPanel/ComparisonMapView, opacity, legends, verdict, difference, coverage, pixel, method, provenance, replay; no auto-save/registration | todo |
 | E ✅ | M06 Screen 04 Blind Spot Explorer structure (Coverage / Uncertainty / Observation gaps; why / what might be missing / how to observe better), detectability, capability, human limitations separate | done (D-M06-3) |
-| F | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | todo |
+| F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G | Mobile pass, final observation report, traceability refresh | todo |
 
-## Resume here: slice F (M07 Screen 05 Many Ways of Knowing + Question Lab)
-Slice E done (D-M06-3): typecheck + build exit 0; full e2e 51 passed. No API change.
-- Scope F: capability registry + deterministic recommendations with UI. Inspect the mockup for Many Ways of Knowing (see `docs/product/COMPONENT_TRACEABILITY.csv`; storyboard `05-redesign-storyboard.jpg`; the "Perspectives"/interpretations tab is the current home) before planning.
-- **Blocked, network:** API image rebuild (`uv sync` cannot reach files.pythonhosted.org); live passport check still pending.
-- Open minor items: quicklook "n/a" cause unchecked; phone list capped at 55vh; passport panel long; slice E phone layout not checked in a browser.
+## Resume here: slice G (mobile pass, final observation report, traceability refresh)
+Slice F done (D-M07-1): API 455 + worker 96 passed (host, `make test`), migration 0029 roundtrip exit 0, web typecheck + build 0, e2e 53 passed.
+- **Dev DB not migrated:** the API image rebuild fails (network: files.pythonhosted.org unreachable), so migration 0029 and the new endpoints are only verified against the disposable test DB. Until the image is rebuilt and `alembic upgrade head` is run on the dev DB, the Perspectives tab's panel will show an error against the dev stack.
+- Slice G: phone-width pass over Screens 02, 03, 03a, 04, 05/11 (browser, not only mocks); update `M03_M07_OBSERVATION_REPORT.md` for M06 and M07; refresh `COMPONENT_TRACEABILITY.csv` impl_* for 03a, 04, 05, 11 (not yet done for D, E, F); replace Screen 03's hardcoded `NOT_CONNECTED` with the registry derivation; clean-clone `make ci-local`.
+- Open minor items: quicklook "n/a" cause unchecked; phone list capped at 55vh; passport panel long.
 
 ## Open items
 - Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`, scientific reviewer for M05, expert thresholds for M06 policies.

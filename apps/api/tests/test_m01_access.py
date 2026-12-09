@@ -67,6 +67,8 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/investigations/{investigation_id}/temporal-availability"): "visible",
     ("GET", "/api/v1/investigations/{investigation_id}/proposals"): "visible",
     ("GET", "/api/v1/investigations/{investigation_id}/questions"): "visible",
+    ("POST", "/api/v1/investigations/{investigation_id}/questions"): "write",
+    ("GET", "/api/v1/investigations/{investigation_id}/ways-of-knowing"): "visible",
     ("GET", "/api/v1/claims/{claim_id}"): "visible",
     ("POST", "/api/v1/claims/{claim_id}/evidence"): "write",
     ("POST", "/api/v1/comparison-assessments"): "write",

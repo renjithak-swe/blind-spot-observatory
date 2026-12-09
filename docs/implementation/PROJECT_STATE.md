@@ -28,7 +28,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M04 P0 | M03,M02 | Engineering verified locally (S1–S4b, D-M04-1..6): T02, T03, raster study adopted, passport, source previews, T22 live | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M04; [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md); open items for M05 in D-M04-6 |
 | M05 P0 | M04,M02 | Engineering verified locally (S1–S5, D-M05-1..6); T33 edge weighting partial (to M06); reviewer release condition open | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M05 |
 | M06 P0 | M05 | In progress: S1 spatial missingness + Missing Map (D-M06-1) and S2 temporal availability (D-M06-2) verified locally; M06 report section next | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M06 |
-| M07 P0 | M06 | Partial | See inventory |
+| M07 P0 | M06 | Engineering verified locally (slice F, D-M07-1): registry, six-group recommendations, question requirements, no AI; registry NOT_VALIDATED | [DECISION_LOG D-M07-1](DECISION_LOG.md); release condition (participants) open |
 | M08 P0 | M01,M07 | Partial | See inventory |
 | M09 P0 | M08,M01 | Unsafe (C1, C2) | See inventory |
 | M10 P1 | M08,M09 | Missing | See inventory |
@@ -50,9 +50,11 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 | M04 (Screen 03) | done | done | Screen 03 rebuilt (slice C, D-M04-9): failure/capped/empty distinct, not-connected sources, ribbon + table, candidate passport, explicit save; live passport check pending API rebuild | verified in browser tests (mocked API); live passport pending | blocked: participants |
 | M05 (Screen 03a) | done | done | `/explore/compare` Comparison Studio built (slice D, read-only; quantitative disabled with reason); processing tools remain in the investigation Map tab | partial | blocked: scientific reviewer |
 | M06 (Screen 04) | done | S1, S2 done | Blind Spot Explorer in the Blind Spots tab (slice E, D-M06-3); no confidence rings by design | partial | blocked: expert thresholds |
-| M07 (Screen 05) | — | partial | partial | not audited | — |
+| M07 (Screens 05, 11) | — | registry + recommendations + question requirements (D-M07-1) | Perspectives tab panel; AI help, related-question search deferred | verified with mocked API; not on the dev stack | blocked: expert review of registry |
 
 ## Test execution ledger
+
+| 2026-12-09 / slice F | `make test` (API + worker, host); `make migrate-roundtrip`; `npm run typecheck`; `npm run build`; `npx playwright test` | 0; 0; 0; 0; 0 | API 455 passed, worker 96 passed; 0029 up/down/up ok; e2e 53 passed incl. `ways-of-knowing.spec.ts` | API image rebuild blocked by network; dev DB not migrated |
 
 | 2026-12-09 / slice E | `npm run typecheck`; `npm run build`; `npx playwright test` (apps/web) | 0; 0; 0 | 51 passed incl. new `blindspot-explorer.spec.ts`; missing-map and temporal specs adapted | none for web; API rebuild still blocked by network |
 

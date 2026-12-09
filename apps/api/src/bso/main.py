@@ -18,6 +18,7 @@ from bso.modules.annotations.router import router as annotations_router
 from bso.modules.aoi.router import router as aoi_router
 from bso.modules.auth.router import router as auth_router
 from bso.modules.blindspots.router import router as blindspots_router
+from bso.modules.capabilities.router import router as capabilities_router
 from bso.modules.catalogue.router import router as catalogue_router
 from bso.modules.comparison.router import router as comparison_router
 from bso.modules.contributions.router import router as contributions_router
@@ -106,6 +107,7 @@ app.include_router(places_router)
 app.include_router(aoi_router)
 app.include_router(handoff_router)
 app.include_router(blindspots_router)
+app.include_router(capabilities_router)
 
 
 @app.get("/health")
