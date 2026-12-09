@@ -248,3 +248,22 @@ def test_passport_contract_fixture_is_what_the_api_builds() -> None:
                          licence={"status": "REPORTED", "identifier": want["licence"]["identifier"]["value"],
                                   "url": want["licence"]["url"]["value"], "retrieved_at": want["licence"]["retrievedAt"]})
     assert json.loads(json.dumps(got)) == want
+
+
+# --- Screen 03-04: candidate Sensor Passport, live and unregistered (D-VS-1 slice C) ---
+
+async def test_candidate_passport_is_live_and_says_it_is_not_registered(provider: Any) -> None:
+    items = _items(2)
+    provider(items, page=10)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.post("/api/v1/discovery/passport", json={
+            "provider": "earth_search", "collection": "sentinel2_l2a_collection1", "item_id": items[0]["id"]})
+        assert r.status_code == 200, r.text
+        p = r.json()
+        assert p["evidenceVersionId"] is None and p["provenance"]["registered"] is False
+        assert p["provenance"]["snapshotId"] is None  # never an invented id
+        assert p["acquisition"]["platform"]["value"] and p["bands"]
+        assert p["quality"]["sceneCloudCoverPercent"]["status"] in ("REPORTED", "UNKNOWN")
+        r = await c.post("/api/v1/discovery/passport", json={
+            "provider": "earth_search", "collection": "nope", "item_id": "x"})
+        assert r.status_code == 422

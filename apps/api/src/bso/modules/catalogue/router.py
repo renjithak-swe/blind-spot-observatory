@@ -244,3 +244,51 @@ async def discovery_search(
         distinct_acquisitions=len({i.acquisition_key for i in page.items if i.acquisition_key}),
         unknown_identity=sum(1 for i in page.items if not i.acquisition_key),
     )
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/discovery/passport (Screen 03-04, D-VS-1 slice C)
+# ---------------------------------------------------------------------------
+
+class CandidatePassportRequest(BaseModel):
+    provider: str
+    collection: str
+    item_id: str = Field(..., min_length=1, max_length=300)
+
+
+@router.post("/passport",
+             dependencies=[admission.rate_limit("discovery", lambda: admission.Limit(
+                 settings.discovery_per_minute, settings.discovery_per_minute))])
+async def candidate_passport(body: CandidatePassportRequest, providers: ProvidersConfigDep) -> dict[str, Any]:
+    """Sensor Passport of a catalogue candidate, read live and stored nowhere. Same builder as a
+    registered version; the registration fields are null and say why (never invented ids)."""
+    from datetime import UTC, datetime
+
+    from bso.modules.evidence.passport import build_passport
+
+    try:
+        provider_cfg = providers.get(body.provider)
+        provider_cfg.collection(body.collection)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"error": "provider_or_collection_unavailable", "message": str(exc)}) from exc
+    adapter = StacCatalogueProvider(body.provider, provider_cfg)
+    try:
+        async with admission.upstream_slot():
+            cand = await adapter.inspect(body.collection, body.item_id)
+            licence = await adapter.collection_licence(body.collection)
+    except ProviderTimeoutError as exc:
+        raise HTTPException(status_code=504, detail={"error": "provider_timeout", "message": str(exc)}) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail={"error": "provider_error", "message": str(exc)}) from exc
+    now = datetime.now(UTC).isoformat()
+    p = build_passport(version_id="", evidence_id="", version_number=0, platform=None, instrument=None,
+                       acquisition_start=cand.acquired_at, footprint=None, source_properties={}, snapshot_id="",
+                       snapshot_checksum=None, retrieved_at=now, item_dict=cand.raw_item,
+                       licence=licence if licence.get("status") == "REPORTED" else None,
+                       acquisition_key=cand.acquisition_key)
+    if licence.get("status") != "REPORTED":
+        p["licence"]["note"] = f"unknown: {licence.get('reason') or 'the provider does not state it'}"
+    p.update(evidenceVersionId=None, evidenceId=None, versionNumber=None,
+             provenance={"snapshotId": None, "snapshotChecksum": None, "retrievedAt": now, "registered": False,
+                         "note": "Read live from the provider; not registered, nothing stored."})
+    return p

@@ -1,5 +1,5 @@
 /**
- * ComparisonStudioPage — Screen 3.
+ * PlaceObservatoryPage — Screen 03 (03-observatory.jpg). Being rebuilt in D-VS-1 slice C.
  * Standalone full-viewport page reached from MapExplorePage "Explore this area".
  * Shows real STAC scenes for the selected bbox. No invented data.
  */
@@ -304,7 +304,7 @@ function ExploreMap({ bbox, label }: { bbox: Bbox; label: string }) {
 }
 
 // ─── Main page ────────────────────────────────────────────────────────────────
-export function ComparisonStudioPage() {
+export function PlaceObservatoryPage() {
   const navigate = useNavigate();
   const selection = usePlaceSelection();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());

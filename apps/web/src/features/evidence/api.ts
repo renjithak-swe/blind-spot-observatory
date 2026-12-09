@@ -35,7 +35,8 @@ export interface SensorPassport {
     representation: { scale: MetaField<number>; offset: MetaField<number>; nodata: MetaField<number>; dataType: MetaField<string> };
   }>;
   stacExtensions: string[];
-  provenance: { snapshotId: string; snapshotChecksum: string | null; retrievedAt: string };
+  // Candidate passports (discovery/passport) are not registered: null ids, registered false, a note.
+  provenance: { snapshotId: string | null; snapshotChecksum: string | null; retrievedAt: string; registered?: boolean; note?: string };
 }
 
 export interface RegisterEvidenceRequest {
@@ -56,6 +57,10 @@ export const evidenceApi = {
   get: (id: string) => apiFetch<EvidenceDetail>(`/api/v1/evidence/${id}`),
   versions: (id: string) => apiFetch<EvidenceVersionSummary[]>(`/api/v1/evidence/${id}/versions`),
   passport: (versionId: string) => apiFetch<SensorPassport>(`/api/v1/evidence-versions/${versionId}/sensor-passport`),
+  candidatePassport: (provider: string, collection: string, itemId: string) => apiFetch<SensorPassport>("/api/v1/discovery/passport", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider, collection, item_id: itemId }),
+  }),
   register: (investigationId: string, body: RegisterEvidenceRequest) =>
     apiFetch<RegisterEvidenceResponse>(`/api/v1/investigations/${investigationId}/evidence`, {
       method: "POST",

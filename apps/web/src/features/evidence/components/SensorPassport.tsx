@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { evidenceApi, type MetaField } from "../api";
+import { evidenceApi, type MetaField, type SensorPassport as Passport } from "../api";
 import { ApiError } from "../../../shared/api/client";
 import { Spinner } from "../../../shared/components/Spinner";
 import { ErrorMessage } from "../../../shared/components/ErrorMessage";
@@ -50,7 +50,22 @@ export function SensorPassport({ versionId }: { versionId: string }) {
     return <ErrorMessage error={error} />;
   }
   if (!data) return null;
+  return <PassportView data={data} />;
+}
 
+/** Screen 03-04: the passport of a catalogue candidate, read live; nothing is registered or stored. */
+export function CandidatePassport({ provider, collection, itemId }: { provider: string; collection: string; itemId: string }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["candidate-passport", provider, collection, itemId],
+    queryFn: () => evidenceApi.candidatePassport(provider, collection, itemId),
+    staleTime: 5 * 60_000,
+  });
+  if (isLoading) return <Spinner label="Reading the sensor passport from the provider…" />;
+  if (error) return <ErrorMessage error={error} />;
+  return data ? <PassportView data={data} /> : null;
+}
+
+export function PassportView({ data }: { data: Passport }) {
   return (
     <div>
       <div className="passport-section">
@@ -69,9 +84,14 @@ export function SensorPassport({ versionId }: { versionId: string }) {
         <Row label="Licence terms" field={data.licence.url} />
         {data.licence.note ? <Plain label="Licence record" value={data.licence.note} />
           : <Plain label="Licence recorded" value={data.licence.retrievedAt} />}
-        <Plain label="Catalogue snapshot" value={data.provenance.snapshotId} />
-        <Plain label="Snapshot checksum (sha256)" value={data.provenance.snapshotChecksum} />
-        <Plain label="Snapshot retrieved" value={data.provenance.retrievedAt} />
+        {data.provenance.registered === false ? <>
+          <Plain label="Registration" value={data.provenance.note} />
+          <Plain label="Read from provider" value={data.provenance.retrievedAt} />
+        </> : <>
+          <Plain label="Catalogue snapshot" value={data.provenance.snapshotId} />
+          <Plain label="Snapshot checksum (sha256)" value={data.provenance.snapshotChecksum} />
+          <Plain label="Snapshot retrieved" value={data.provenance.retrievedAt} />
+        </>}
       </div>
 
       {data.bands.length > 0 && (
