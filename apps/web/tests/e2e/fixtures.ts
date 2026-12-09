@@ -101,8 +101,8 @@ export async function ivoryPixelCount(page: Page, selector: string): Promise<num
   }, png);
 }
 
-/** Opens Comparison Studio the way a person does: pick a spot on the explore map, then the CTA.
- *  The selection travels in memory only (T31), so the studio cannot be opened with a bbox URL. */
+/** Opens the Place Observatory (Screen 03) the way a person does: pick a spot on the explore map, then the CTA.
+ *  The selection travels in memory only (T31), so the page cannot be opened with a bbox URL. */
 export async function openStudio(page: Page): Promise<void> {
   await page.goto("/map");
   const canvas = page.locator(".maplibregl-canvas").first();
@@ -110,7 +110,7 @@ export async function openStudio(page: Page): Promise<void> {
   await page.waitForTimeout(500);  // the click handler is attached on map load
   await canvas.click({ position: { x: 400, y: 300 } });
   await page.getByRole("button", { name: "Explore this area" }).last().click();
-  await expect(page).toHaveURL(/\/explore\/compare$/);  // no geometry in the URL
+  await expect(page).toHaveURL(/\/explore\/place$/);  // no geometry in the URL
 }
 
 export function popupApi(description: string, epistemic_class?: string) {

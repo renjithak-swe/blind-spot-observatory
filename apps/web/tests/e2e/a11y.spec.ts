@@ -68,7 +68,7 @@ for (const path of ["/map", "/handoff"]) {
   });
 }
 
-test("every visible control has an accessible name: comparison studio", async ({ page }) => {
+test("every visible control has an accessible name: place observatory", async ({ page }) => {
   await mockApp(page, { "POST /api/v1/aoi/validate": CHECK, "POST /api/v1/discovery/search": DISCOVERY });
   await openStudio(page);
   await page.waitForTimeout(800);

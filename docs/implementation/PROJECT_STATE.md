@@ -46,7 +46,7 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 
 | Module | Infra | Backend | Frontend | Integrated product | Release |
 |---|---|---|---|---|---|
-| M03 (Screens 01–02) | done | done | partial: no coordinate/radius editor, no time window, touch drag missing, dead Layers button, fake source dots | partial (audit 2026-12-09) | blocked: participants |
+| M03 (Screens 01–02) | done | done | Screen 02 complete (D-M03-6); Screen 01: 01-03 unanswered questions (M14) and 01-04 How BSO works not built | Screen 02 verified; Screen 01 partial | blocked: participants |
 | M04 (Screen 03) | done | done | partial: Screen 03 shows truncated/failed discovery as fact, passport not reachable for candidates, no not-configured sources | partial | blocked: participants |
 | M05 (Screen 03a) | done | done | pieces inside the investigation Map tab only; no standalone Comparison Studio | partial | blocked: scientific reviewer |
 | M06 (Screen 04) | done | S1, S2 done | Missing Map + Temporal sections in Blind Spots tab; not yet the 04 screen structure | partial | blocked: expert thresholds |
@@ -173,6 +173,7 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 | 2026-12-09 / M06-S2 | `make test` ; ratchet ; typecheck ; build ; e2e | 0 ; 0 ; 0 ; 0 ; 0 | 446 API (7 new in `test_m06_temporal.py`) + 96 worker; ratchet ruff 41 / mypy 55 unchanged; 40 e2e (2 new `temporal.spec.ts`) | — |
 | 2026-12-09 / M06-S2 | live endpoint (dev stack, Earth Search) + real UI (Blind Spots → Assess availability) | 0 | 12 acquisitions / 46 d and 89 / 1 y, both complete, no false gaps after the tolerance fix; UI rendered, no page errors | — |
 | 2026-12-09 / D-M03-5 | typecheck ; build ; e2e ; real UI drag on /map | 0 ; 0 ; 0 ; 0 | 40 e2e (maplibre spec: drag outside pans, drag inside moves the box, scale unchanged); real UI: box moved 22.02° N, 78.50° E → 22.00° N, 78.55° E, then Explore this area → /explore/compare, no page errors | — |
+| 2026-12-09 / slice B (D-M03-6) | typecheck ; build ; unit ; e2e ; real UI /map desktop + 390×844 | 0 ; 0 ; 0 ; 0 ; 0 | 11 unit, 44 e2e (4 new area.spec.ts); live: 2 km radius at Bellandur → 15.9 km², '50+ products (more not fetched)', footprints layer on, no page errors | — |
 | 2026-12-09 / M05-S5 review fixes | `make test` ; ratchet ; typecheck ; unit ; e2e ; `make storage-check` | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 91 worker; 8 unit; 37 e2e (masked pixel "not 0"); storage-check 0 failed in 212 s incl. real point inspection (valid 0.8805 = raster; masked null; other account 404) | — |
 | 2026-12-09 / M05-S5 review fixes | real UI (dev stack): layer About (method, provenance, limitations); Compare tab Split shows real layers | 0 | `evidence/m05-layer-about.png`, `evidence/m05-compare-tab-split.png` | — |
 | 2026-12-09 / M05-S5 commit | `make test` ; ratchet ; typecheck ; build ; unit ; e2e | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 91 worker; 8 unit (tile retry); 36 e2e (compare form allowed / refused) | — |

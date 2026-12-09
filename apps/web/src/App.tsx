@@ -16,6 +16,7 @@ export default function App() {
         {/* Map exploration — full viewport, no sidebar */}
         <Route path="/map" element={<MapExplorePage />} />
         {/* Comparison studio — area exploration before investigation */}
+        <Route path="/explore/place" element={<ComparisonStudioPage />} />
         <Route path="/explore/compare" element={<ComparisonStudioPage />} />
         {/* Investigation workspace — sidebar layout */}
         {/* Guest -> signed-in handoff (M03-S2) */}

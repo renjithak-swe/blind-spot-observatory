@@ -10,6 +10,9 @@ import { Spinner } from "../../../shared/components/Spinner";
 import { ImageUnavailable } from "../../../shared/components/ImageUnavailable";
 import { OSM_ATTRIBUTION, searchPlaces, type PlaceResult } from "../../../shared/api/places";
 import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
+import { AreaEditor } from "../components/AreaEditor";
+import { parseWindow } from "../areaInput";
+import { useNarrow } from "../../../shared/hooks/useNarrow";
 
 // --- Types ---
 type NominatimResult = PlaceResult;
@@ -187,6 +190,9 @@ export function MapExplorePage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const bboxRef = useRef<Bbox | null>(null);
+  // Layers menu: catalogue footprints of the discovered scenes (real data, off by default).
+  const footprintsRef = useRef<GeoJSON.FeatureCollection>({ type: "FeatureCollection", features: [] });
+  const showFootprintsRef = useRef(false);
   const labelMarkerRef = useRef<maplibregl.Marker | null>(null);
 
   const [bbox, setBbox] = useState<Bbox | null>(null);
@@ -200,25 +206,28 @@ export function MapExplorePage() {
   const [focused, setFocused] = useState(-1);
   const [mapLayer, setMapLayer] = useState<MapLayerKey>("satellite");
   const [drawCardDismissed, setDrawCardDismissed] = useState(false);
-  // Rolling 12-month window
-  const windowEnd = new Date();
-  const windowStart = new Date(windowEnd);
-  windowStart.setFullYear(windowStart.getFullYear() - 1);
-  const windowStartIso = windowStart.toISOString();
-  const windowEndIso = windowEnd.toISOString();
+  const [origin, setOrigin] = useState<"place" | "user">("user");
+  const [showFootprints, setShowFootprints] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const narrow = useNarrow();
+  // 02-05 inquiry window: default the last 12 months; refused (not repaired) when invalid.
+  const [winStart, setWinStart] = useState(() => getPlaceSelection()?.window?.start ?? new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10));
+  const [winEnd, setWinEnd] = useState(() => getPlaceSelection()?.window?.end ?? new Date().toISOString().slice(0, 10));
+  const win = parseWindow(winStart, winEnd);
+  const windowOk = typeof win !== "string";
 
   // STAC discovery
   // Keyed by the selected area (T30): selecting another area cancels the in-flight request and an
   // answer for an earlier area is never shown for the current one.
   const discovery = useQuery<DiscoverySearchResponse, Error>({
-    queryKey: ["explore-discovery", bbox],
+    queryKey: ["explore-discovery", bbox, winStart, winEnd],
     queryFn: ({ signal }) => discoveryApi.search({
       provider: "earth_search", collection: "sentinel2_l2a_collection1",  // primary public source, no credentials (M04)
       aoi: bboxToPolygon(bbox!),
-      datetime: { start: windowStartIso, end: windowEndIso },
+      datetime: { start: `${winStart}T00:00:00Z`, end: `${winEnd}T23:59:59Z` },
       maxItems: 50,
     }, signal),
-    enabled: bbox !== null,
+    enabled: bbox !== null && windowOk,
   });
   const aoiCheck = useQuery({
     queryKey: ["aoi-validate", bbox],
@@ -238,8 +247,9 @@ export function MapExplorePage() {
     (map.getSource("selection") as maplibregl.GeoJSONSource | undefined)?.setData(selectionData(b));
   }
 
-  const selectBbox = useCallback((b: Bbox, label: string, region?: string, fit = true) => {
+  const selectBbox = useCallback((b: Bbox, label: string, region?: string, fit = true, from: "place" | "user" = "user") => {
     setBbox(b);
+    setOrigin(from);
     bboxRef.current = b;
     setPlaceLabel(label);
     setPlaceRegion(region ?? "");
@@ -288,7 +298,7 @@ export function MapExplorePage() {
     const region = parts.slice(1, 3).join(",").trim();
     setSearchInput(label);
     setSearchResults([]);
-    selectBbox(b, label, region);
+    selectBbox(b, label, region, true, "place");
   }
 
   function handleKeyDown(ev: React.KeyboardEvent) {
@@ -316,6 +326,9 @@ export function MapExplorePage() {
       map.addSource("selection", { type: "geojson", data: selectionData(bboxRef.current) });
       map.addLayer({ id: "sel-fill", type: "fill", source: "selection", paint: { "fill-color": "#F5F0E8", "fill-opacity": 0.08 } });
       map.addLayer({ id: "sel-outline", type: "line", source: "selection", paint: { "line-color": "#F5F0E8", "line-width": 1.8, "line-dasharray": [6, 3] } });
+      map.addSource("footprints", { type: "geojson", data: footprintsRef.current });
+      map.addLayer({ id: "footprints", type: "line", source: "footprints", layout: { visibility: showFootprintsRef.current ? "visible" : "none" },
+        paint: { "line-color": "#E6B450", "line-width": 1.2, "line-opacity": 0.85 } }, "sel-fill");
     });
     map.on("click", (e) => {
       const { lng, lat } = e.lngLat;
@@ -323,38 +336,47 @@ export function MapExplorePage() {
       selectBbox(b, `${fmtLat(lat)}, ${fmtLon(lng)}`);
       setSearchInput("");
     });
-    // Drag the selection box to move it; its size is kept. On release it becomes a new selection,
-    // labelled by its centre (a moved box is no longer the searched place). Mouse only.
+    // Drag the selection box (mouse or one finger) to move it; its size is kept. The box stops at
+    // latitude ±85 and longitude ±180 (an area across the 180° meridian is not supported). On release
+    // it becomes a new, user-defined selection labelled by its centre: no longer the searched place.
+    // Keyboard and non-drag path: the coordinate editor in the panel.
     let drag: { start: maplibregl.LngLat; from: Bbox } | null = null;
-    map.on("mouseenter", "sel-fill", () => { map.getCanvas().style.cursor = "move"; });
-    map.on("mouseleave", "sel-fill", () => { if (!drag) map.getCanvas().style.cursor = ""; });
-    map.on("mousedown", "sel-fill", (e) => {
-      if (!bboxRef.current) return;
+    const startDrag = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+      if (!bboxRef.current || ("points" in e && e.points.length !== 1)) return;
       e.preventDefault();  // keeps the map from panning during this gesture
       drag = { start: e.lngLat, from: bboxRef.current };
-    });
-    map.on("mousemove", (e) => {
+    };
+    const moveDrag = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
       if (!drag) return;
       const f = drag.from;
-      const dx = e.lngLat.lng - drag.start.lng;
+      const dx = Math.min(180 - f.e, Math.max(-180 - f.w, e.lngLat.lng - drag.start.lng));
       const dy = Math.min(85 - f.n, Math.max(-85 - f.s, e.lngLat.lat - drag.start.lat));
       const b: Bbox = { w: f.w + dx, e: f.e + dx, s: f.s + dy, n: f.n + dy };
       bboxRef.current = b;
       applyMapSelection(map, b);
       labelMarkerRef.current?.setLngLat([(b.w + b.e) / 2, (b.s + b.n) / 2]);
-    });
-    map.on("mouseup", () => {
+    };
+    map.on("mouseenter", "sel-fill", () => { map.getCanvas().style.cursor = "move"; });
+    map.on("mouseleave", "sel-fill", () => { if (!drag) map.getCanvas().style.cursor = ""; });
+    map.on("mousedown", "sel-fill", startDrag);
+    map.on("touchstart", "sel-fill", startDrag);
+    map.on("mousemove", moveDrag);
+    map.on("touchmove", moveDrag);
+    const endDrag = () => {
       if (!drag) return;
       const { from } = drag;
       drag = null;
       map.getCanvas().style.cursor = "";
       const b = bboxRef.current;
       if (b && b !== from) selectBbox(b, `${fmtLat((b.s + b.n) / 2)}, ${fmtLon((b.w + b.e) / 2)}`, undefined, false);
-    });
+    };
+    map.on("mouseup", endDrag);
+    map.on("touchend", endDrag);
+    map.on("touchcancel", endDrag);
     map.on("load", () => {
       const sel = getPlaceSelection();  // handed over in memory, never via the URL (T31)
       if (sel) {
-        selectBbox(sel.bbox, sel.label || "Selected area");
+        selectBbox(sel.bbox, sel.label || "Selected area", sel.region, true, sel.origin ?? "user");
         if (sel.label) setSearchInput(sel.label);
       }
     });
@@ -370,6 +392,24 @@ export function MapExplorePage() {
     // diff: false forces a full reload, so "style.load" fires and re-adds the selection overlay.
     map.setStyle(MAP_STYLES[layer], { diff: false });
   }
+
+  // Footprints layer follows the current discovery answer and the Layers toggle.
+  useEffect(() => {
+    footprintsRef.current = { type: "FeatureCollection", features: (discovery.data?.items ?? [])
+      .filter((i) => i.footprint).map((i) => ({ type: "Feature", geometry: i.footprint as unknown as GeoJSON.Geometry, properties: {} })) };
+    showFootprintsRef.current = showFootprints;
+    const map = mapRef.current;
+    (map?.getSource("footprints") as maplibregl.GeoJSONSource | undefined)?.setData(footprintsRef.current);
+    if (map?.getLayer("footprints")) map.setLayoutProperty("footprints", "visibility", showFootprints ? "visible" : "none");
+  }, [discovery.data, showFootprints]);
+
+  // Screen 02 → 03: explicit confirmation carries the area, its origin and the window, in memory only.
+  function confirmArea() {
+    if (!bbox || !windowOk) return;
+    setPlaceSelection({ bbox, label: placeLabel || "Selected area", region: placeRegion, origin, window: win });
+    navigate("/explore/place");
+  }
+  const originNote = origin === "place" ? "Bounding box of the searched place, not its boundary" : "User-defined area";
 
   // Computed
   const latestAcq = discovery.data?.items?.[0]?.acquired_at;
@@ -392,20 +432,20 @@ export function MapExplorePage() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden", fontFamily: "inherit", background: "#1A3A2C" }}>
-      {/* Main row: sidebar + content (cream panel + map) */}
-      <div style={{ display: "flex", flex: 1, overflow: "hidden", minHeight: 0 }}>
+    <div style={{ display: "flex", flexDirection: "column", height: narrow ? "auto" : "100vh", minHeight: "100vh", overflow: narrow ? "visible" : "hidden", fontFamily: "inherit", background: "#1A3A2C" }}>
+      {/* Main row: sidebar + content (cream panel + map). Phone width: panel above the map, no sidebar. */}
+      <div style={{ display: "flex", flex: 1, overflow: narrow ? "visible" : "hidden", minHeight: 0 }}>
 
         {/* Narrow sidebar */}
-        <NarrowSidebar activePath="/map" />
+        {!narrow && <NarrowSidebar activePath="/map" />}
 
         {/* Content area — padded inside the dark shell */}
-        <div style={{ flex: 1, display: "flex", gap: 12, padding: "16px 16px 0", overflow: "hidden", minWidth: 0 }}>
+        <div style={{ flex: 1, display: "flex", flexDirection: narrow ? "column" : "row", gap: 12, padding: narrow ? 8 : "16px 16px 0", overflow: narrow ? "visible" : "hidden", minWidth: 0 }}>
 
         {/* Search panel */}
         <div style={{
-          width: 320, flexShrink: 0, background: "#F3EFE6", display: "flex", flexDirection: "column",
-          borderRadius: 16, overflow: "hidden",
+          width: narrow ? "auto" : 320, flexShrink: 0, background: "#F3EFE6", display: "flex", flexDirection: "column",
+          borderRadius: 16, overflow: narrow ? "visible" : "auto", paddingBottom: 16,
         }}>
           {/* Back link */}
           <div style={{ padding: "14px 20px 0" }}>
@@ -533,12 +573,11 @@ export function MapExplorePage() {
                   <div>
                     <div style={{ fontFamily: "'Playfair Display', Georgia, serif", fontSize: 16, fontWeight: 700, color: "#1A3A2C", lineHeight: 1.2 }}>{placeLabel}</div>
                     {placeRegion && <div style={{ fontSize: 10, color: "#4A6B55", marginTop: 1 }}>{placeRegion}</div>}
+                    <div data-testid="area-origin" style={{ fontSize: 10, color: "#7A9E82", marginTop: 2 }}>{originNote} · {bboxArea(bbox)}</div>
                   </div>
                   <button
-                    onClick={() => {
-                      setPlaceSelection({ bbox, label: placeLabel, region: placeRegion });
-                      navigate("/explore/compare");
-                    }}
+                    onClick={confirmArea}
+                    disabled={!windowOk}
                     style={{ width: 32, height: 32, borderRadius: "50%", background: "#1A3A2C", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: "#F5F0E8", flexShrink: 0 }}
                     aria-label="Explore this area"
                   >
@@ -547,10 +586,23 @@ export function MapExplorePage() {
                 </div>
               </div>
             ) : (
-              <p style={{ margin: 0, fontSize: 11, color: "#B8C8B8", fontStyle: "italic" }}>
-                Click anywhere on the map to select an area.
+              <p style={{ margin: 0, fontSize: 11, color: "#4A6B55", fontStyle: "italic" }}>
+                Click anywhere on the map to select an area, or enter coordinates below.
               </p>
             )}
+            <AreaEditor bbox={bbox} onApply={(b) => { selectBbox(b, `${fmtLat((b.s + b.n) / 2)}, ${fmtLon((b.w + b.e) / 2)}`); setSearchInput(""); }} />
+            <fieldset style={{ border: "none", padding: 0, margin: "12px 0 0" }}>
+              <legend style={{ fontSize: 12, fontWeight: 600, color: "#1A3A2C", padding: 0 }}>Observation period</legend>
+              <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+                {([["From", winStart, setWinStart], ["To", winEnd, setWinEnd]] as const).map(([l, val, set]) => (
+                  <label key={l} style={{ flex: 1, display: "flex", flexDirection: "column", fontSize: 10, color: "#4A6B55", gap: 2 }}>{l}
+                    <input type="date" value={val} onChange={(e) => set(e.target.value)} aria-invalid={!windowOk}
+                      style={{ padding: "5px 6px", fontSize: 12, border: "1px solid #C8D8C8", borderRadius: 6, background: "#fff", color: "#1A3A2C", fontFamily: "inherit" }} />
+                  </label>
+                ))}
+              </div>
+              {!windowOk && <p role="alert" style={{ margin: "4px 0 0", fontSize: 11, color: "#9B4E2F" }}>{win as string}</p>}
+            </fieldset>
           </div>
 
           {/* Spacer pushes content up */}
@@ -558,12 +610,12 @@ export function MapExplorePage() {
         </div>
 
         {/* Map area */}
-        <div style={{ flex: 1, position: "relative", overflow: "hidden", borderRadius: "16px 16px 0 0" }}>
+        <div style={{ flex: narrow ? "none" : 1, height: narrow ? "75vh" : undefined, position: "relative", overflow: "hidden", borderRadius: narrow ? 16 : "16px 16px 0 0" }}>
           {/* Map container */}
           <div ref={containerRef} style={{ position: "absolute", inset: 0 }} aria-label="Planetary exploration map" />
 
           {/* ── Top-right controls ── */}
-          <div style={{ position: "absolute", top: 12, right: 12, zIndex: 10, display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ position: "absolute", top: 12, right: 12, zIndex: 11, display: "flex", alignItems: "center", gap: 8 }}>
             {/* Layer pill switcher */}
             <div style={{ display: "flex", background: "rgba(245,240,232,0.97)", borderRadius: 10, padding: 3, gap: 2, border: "1px solid rgba(200,216,200,0.6)", boxShadow: "0 2px 8px rgba(26,58,44,0.14)" }}>
               {([
@@ -583,11 +635,21 @@ export function MapExplorePage() {
               ))}
             </div>
             {/* Layers dropdown button */}
-            <button style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(245,240,232,0.97)", border: "1px solid rgba(200,216,200,0.6)", borderRadius: 10, padding: "6px 12px", fontSize: 11, fontWeight: 500, color: "#1A3A2C", cursor: "pointer", boxShadow: "0 2px 8px rgba(26,58,44,0.14)" }}>
+            <div style={{ position: "relative" }}>
+            <button aria-expanded={layersOpen} aria-controls="layers-menu" onClick={() => setLayersOpen((o) => !o)} style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(245,240,232,0.97)", border: "1px solid rgba(200,216,200,0.6)", borderRadius: 10, padding: "6px 12px", fontSize: 11, fontWeight: 500, color: "#1A3A2C", cursor: "pointer", boxShadow: "0 2px 8px rgba(26,58,44,0.14)" }}>
               <svg width={13} height={13} viewBox="0 0 13 13" fill="none" stroke="#4A6B55" strokeWidth={1.3} strokeLinecap="round"><path d="M1 3l5.5 2.5L12 3M1 6.5l5.5 2.5L12 6.5M1 10l5.5 2.5L12 10" /></svg>
               Layers
               <svg width={9} height={9} viewBox="0 0 9 9" fill="none" stroke="#4A6B55" strokeWidth={1.4} strokeLinecap="round"><path d="M2 3.5l2.5 2.5L7 3.5" /></svg>
             </button>
+            {layersOpen && (
+              <div id="layers-menu" style={{ position: "absolute", right: 0, top: 36, width: 230, background: "rgba(245,240,232,0.98)", border: "1px solid #C8D8C8", borderRadius: 10, padding: 10, fontSize: 11, color: "#1A3A2C", boxShadow: "0 4px 16px rgba(26,58,44,0.18)" }}>
+                <label style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                  <input type="checkbox" checked={showFootprints} onChange={(e) => setShowFootprints(e.target.checked)} />
+                  <span>Scene footprints<br /><span style={{ color: "#4A6B55" }}>Catalogue footprints of the scenes found for this area and period ({discovery.data?.items.length ?? 0}). Where a scene was acquired, not where it is usable.</span></span>
+                </label>
+              </div>
+            )}
+            </div>
           </div>
 
           {/* ── Custom zoom + locate stack ── */}
@@ -608,9 +670,9 @@ export function MapExplorePage() {
           {/* ── Bottom-left: selected place summary card ── */}
           {bbox && (
             <div style={{
-              position: "absolute", bottom: 20, left: 20, zIndex: 10,
+              position: "absolute", bottom: narrow ? 72 : 20, left: narrow ? 8 : 20, right: narrow ? 8 : undefined, zIndex: 10,
               background: "rgba(245,240,232,0.97)", borderRadius: 14,
-              border: "1px solid #C8D8C8", padding: "14px 16px", width: 360,
+              border: "1px solid #C8D8C8", padding: "14px 16px", width: narrow ? "auto" : 360,
               boxShadow: "0 4px 24px rgba(26,58,44,0.18)",
             }}>
               {/* Header row */}
@@ -636,13 +698,10 @@ export function MapExplorePage() {
               </div>
               {/* Source icons row */}
               <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid #D4E4D0", display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ display: "flex" }}>
-                  {[{ bg: "#1A3A2C" }, { bg: "#2B5240" }, { bg: "#4A7A5C" }, { bg: "#7A9E82" }, { bg: "#9B4E2F" }].map((s, i) => (
-                    <div key={i} style={{ width: 26, height: 26, borderRadius: "50%", background: s.bg, border: "2px solid #F5F0E8", marginLeft: i > 0 ? -7 : 0, position: "relative", zIndex: 5 - i }} />
-                  ))}
-                </div>
                 <span style={{ fontSize: 11, color: "#4A6B55" }}>
-                  {totalReturned > 0 && acqCount > 0 ? sceneLabel : discovery.isFetching ? "Searching…" : discovery.isError ? "Discovery unavailable" : "No scenes found"}
+                  <strong style={{ color: "#1A3A2C" }}>Sentinel-2 L2A</strong> (Earth Search):{" "}
+                  {!windowOk ? "set a valid period" : totalReturned > 0 && acqCount > 0 ? sceneLabel : discovery.isFetching ? "Searching…" : discovery.isError ? "discovery unavailable (not the same as no scenes)" : discovery.data ? "no scenes returned for this period" : "—"}
+                  <br /><span style={{ color: "#7A9E82" }}>Radar, Landsat, weather and ground sources are not connected.</span>
                 </span>
               </div>
               {aoiCheck.data && ndviCheck && (
@@ -667,8 +726,8 @@ export function MapExplorePage() {
 
           {/* ── Bottom-right: draw/adjust card + explore CTA ── */}
           {(!drawCardDismissed || bbox) && (
-            <div style={{ position: "absolute", bottom: 20, right: 20, zIndex: 10, width: 210, display: "flex", flexDirection: "column", gap: 8 }}>
-              {!drawCardDismissed && (
+            <div style={{ position: "absolute", bottom: narrow ? 12 : 20, right: narrow ? 8 : 20, left: narrow ? 8 : undefined, zIndex: 10, width: narrow ? "auto" : 210, display: "flex", flexDirection: "column", gap: 8 }}>
+              {!drawCardDismissed && !narrow && (
                 <div style={{ background: "rgba(245,240,232,0.97)", borderRadius: 14, border: "1px solid #C8D8C8", padding: "14px 16px", boxShadow: "0 4px 24px rgba(26,58,44,0.18)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                     <span style={{ fontSize: 12, fontWeight: 700, color: "#1A3A2C", display: "flex", alignItems: "center", gap: 5 }}>
@@ -688,10 +747,8 @@ export function MapExplorePage() {
               {/* Explore CTA — only once a place is selected */}
               {bbox && (
                 <button
-                  onClick={() => {
-                    setPlaceSelection({ bbox, label: placeLabel || "Selected area", region: placeRegion || "" });
-                    navigate("/explore/compare");
-                  }}
+                  onClick={confirmArea}
+                  disabled={!windowOk}
                   style={{ width: "100%", padding: "12px 16px", borderRadius: 12, background: "rgba(245,240,232,0.97)", color: "#1A3A2C", border: "1px solid #C8D8C8", cursor: "pointer", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "0 4px 16px rgba(26,58,44,0.14)" }}
                 >
                   Explore this area

@@ -69,7 +69,7 @@ test("explore map: init, attribution, navigation, AOI selection survives basemap
   expect(errors).toEqual([]);
 });
 
-test("comparison studio: map with AOI layer and attribution", async ({ page }) => {
+test("place observatory: map with AOI layer and attribution", async ({ page }) => {
   const errors = watchErrors(page);
   await mockApp(page, {
     "POST /api/v1/discovery/search": {

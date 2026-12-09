@@ -8,7 +8,10 @@
 import { useSyncExternalStore } from "react";
 
 export interface Bbox { w: number; s: number; e: number; n: number }
-export interface PlaceSelection { bbox: Bbox; label: string; region: string }
+// origin: "place" = the bounding box of a searched place (not its boundary); "user" = drawn,
+// moved or typed by the user. window: the inquiry period chosen on Screen 02 (YYYY-MM-DD).
+export interface PlaceSelection { bbox: Bbox; label: string; region: string; origin?: "place" | "user";
+  window?: { start: string; end: string } }
 
 let current: PlaceSelection | null = null;
 const listeners = new Set<() => void>();

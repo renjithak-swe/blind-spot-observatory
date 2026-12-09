@@ -36,7 +36,7 @@ export function WelcomePage() {
     } else {
       bbox = { w, s, e, n };
     }
-    setPlaceSelection({ bbox, label: r.display_name.split(",")[0], region: "" });
+    setPlaceSelection({ bbox, label: r.display_name.split(",")[0], region: "", origin: "place" });
     navigate("/map");
   }
 

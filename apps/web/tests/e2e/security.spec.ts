@@ -166,7 +166,7 @@ test("thumbnails: only the approved origin is requested, with no referrer", asyn
   expect(nonBasemapHosts(rec.external)).toEqual([APPROVED_HOST]);
 });
 
-test("comparison studio thumbnails: same policy, no rejected requests, no referrer", async ({ page }) => {
+test("place observatory thumbnails: same policy, no rejected requests, no referrer", async ({ page }) => {
   const items = [
     candidate("earth_search", "S2A_APPROVED", APPROVED),
     ...REJECTED.map(([p, href], i) => candidate(p, `S2A_REJECTED_${i}`, href)),
