@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { investigationsApi, type AlternativeQuestion } from "../api";
 import { AoiPicker, type AoiSelection } from "../../../shared/map/AoiPicker";
@@ -22,7 +22,8 @@ import { TemporalAvailability } from "../../missingness/TemporalAvailability";
 import { AnnotationPanel } from "../../annotations/components/AnnotationPanel";
 import { ComparisonStudio } from "../components/ComparisonStudio";
 
-type Tab = "overview" | "observations" | "discover" | "compare" | "blind-spots" | "interpretations" | "observe-next" | "governance" | "map";
+const TABS = ["overview", "observations", "discover", "compare", "blind-spots", "interpretations", "observe-next", "governance", "map"] as const;
+type Tab = typeof TABS[number];
 
 
 function ObservationsContent({
@@ -112,7 +113,9 @@ export function InvestigationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<Tab>("overview");
+  // ?tab= is untrusted: only a known tab name is used (deep link from Screen 03; never geometry, T31).
+  const requested = useSearchParams()[0].get("tab");
+  const [tab, setTab] = useState<Tab>(TABS.find((t) => t === requested) ?? "overview");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const { data: inv, isLoading, error } = useQuery({
