@@ -23,7 +23,7 @@ from sqlalchemy import text
 from bso import policy
 from bso.auth import ActorDep
 from bso.db.session import DbDep
-from bso.modules.contributions import media
+from bso.modules.contributions import media, pathways
 
 router = APIRouter(tags=["contribution-drafts"])
 
@@ -78,7 +78,9 @@ async def _consent(db: Any, cid: UUID) -> dict[str, Any] | None:
 def eligibility(content: dict[str, Any], consent: dict[str, Any] | None) -> list[str]:
     """Reasons a draft cannot be submitted yet (empty = eligible). Explicit choices are required: no defaults are assumed."""
     why: list[str] = []
-    if not any(isinstance(v, str) and v.strip() for v in content.values()):
+    if "pathway" in content:
+        why.extend(pathways.missing(content))
+    elif not any(isinstance(v, str) and v.strip() for v in content.values()):
         why.append("Write something in your own words first.")
     if consent is None:
         return [*why, "Choose who may see it (consent), how you are credited and what location is shared."]
@@ -106,6 +108,7 @@ async def create_draft(body: DraftCreate, db: DbDep, actor: ActorDep) -> dict[st
     if body.contribution_type not in CONTRIBUTION_TYPES or body.epistemic_class not in EPISTEMIC_CLASSES:
         raise HTTPException(status_code=422, detail="unknown contribution_type or epistemic_class")
     _check_content(body.content)
+    pathways.validate(body.content, body.contribution_type, body.epistemic_class)
     await policy.require_investigation(db, actor, body.investigation_id, "write")
     row = (await db.execute(text("""
         INSERT INTO bso.contribution (investigation_id, contribution_type, epistemic_class, content, owner_actor_id, status)
@@ -140,9 +143,10 @@ async def get_draft(contribution_id: UUID, db: DbDep, actor: ActorDep) -> dict[s
 async def save_draft(contribution_id: UUID, body: DraftSave, db: DbDep, actor: ActorDep) -> dict[str, Any]:
     _check_content(body.content)
     await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
-    cur = (await db.execute(text("SELECT status, revision, content FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).one()
+    cur = (await db.execute(text("SELECT status, revision, content, contribution_type, epistemic_class::text AS epistemic_class FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).one()
     if cur.status != "DRAFT":
         raise HTTPException(status_code=409, detail="Only a draft can be edited; a submitted contribution is revised through review")
+    pathways.validate(body.content, cur.contribution_type, cur.epistemic_class)
     if body.base_revision != cur.revision:
         raise HTTPException(status_code=409, detail={"error": "revision_conflict", "current_revision": cur.revision, "current_content": cur.content,
                                                     "message": "This draft changed since you opened it (another tab or device). Nothing was overwritten."})
