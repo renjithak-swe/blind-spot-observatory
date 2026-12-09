@@ -10,6 +10,7 @@ import { BlindSpotExplorerPage } from "./features/missingness/BlindSpotExplorerP
 import { WaysOfKnowingPage } from "./features/questions/WaysOfKnowingPage";
 import { QuestionLabPage } from "./features/questions/QuestionLabPage";
 import { HowItWorksPage } from "./features/welcome/pages/HowItWorksPage";
+import { DraftListPage, DraftWorkspacePage } from "./features/drafts/DraftWorkspacePage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -29,6 +30,8 @@ export default function App() {
         <Route path="/explore/ways-of-knowing" element={<WaysOfKnowingPage />} />
         <Route path="/explore/question-lab" element={<QuestionLabPage />} />
         <Route path="/investigations/:id/compare" element={<ComparisonStudioPage />} />
+        <Route path="/investigations/:id/drafts" element={<DraftListPage />} />
+        <Route path="/investigations/:id/drafts/:cid" element={<DraftWorkspacePage />} />
         <Route path="/investigations/:id/blind-spots" element={<BlindSpotExplorerPage />} />
         <Route path="/investigations/:id/ways-of-knowing" element={<WaysOfKnowingPage />} />
         <Route path="/investigations/:id/question-lab" element={<QuestionLabPage />} />
