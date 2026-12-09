@@ -35,12 +35,15 @@ interface ThumbnailSource {
   assets: ReadonlyArray<{ href: string; roles: readonly string[] }>;
 }
 
-/** First thumbnail/overview asset of the item that passes the policy, or null (show "unavailable"). */
+/** First approved thumbnail asset, else overview; or null (show "unavailable"). Thumbnail wins because live
+ *  Earth Search lists an `overview` GeoTIFF before the JPEG thumbnail, and a browser cannot show a TIFF. */
 export function itemThumbnailUrl(item: ThumbnailSource): string | null {
-  for (const asset of item.assets) {
-    if (!asset.roles.includes("thumbnail") && !asset.roles.includes("overview")) continue;
-    const url = approvedThumbnailUrl(item.provider_id, asset.href);
-    if (url) return url;
+  for (const role of ["thumbnail", "overview"]) {
+    for (const asset of item.assets) {
+      if (!asset.roles.includes(role)) continue;
+      const url = approvedThumbnailUrl(item.provider_id, asset.href);
+      if (url) return url;
+    }
   }
   return null;
 }

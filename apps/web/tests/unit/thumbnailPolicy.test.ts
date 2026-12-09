@@ -67,3 +67,8 @@ test("itemThumbnailUrl: first approved thumbnail/overview asset, else null", () 
   assert.equal(itemThumbnailUrl({ provider_id: "earth_search", assets: assets.slice(0, 2) }), null);
   assert.equal(itemThumbnailUrl({ provider_id: "earth_search", assets: [] }), null);
 });
+
+test("itemThumbnailUrl: a thumbnail beats an earlier overview (live GeoTIFF preview)", () => {
+  const assets = [{ href: OK.replace(".jpg", ".tif"), roles: ["overview"] }, { href: OK, roles: ["thumbnail"] }];
+  assert.equal(itemThumbnailUrl({ provider_id: "earth_search", assets }), OK);
+});
