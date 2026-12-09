@@ -11,6 +11,8 @@ COPY packages/ packages/
 COPY worker/pyproject.toml worker/pyproject.toml
 COPY apps/api/ apps/api/
 
+# Slow links: uv's default 30 s read timeout fails large wheels. Set here, after the pip layer, so that layer stays cached.
+ENV UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=2
 RUN uv sync --locked --package bso-api --no-dev
 
 ENV PATH="/app/.venv/bin:$PATH"
