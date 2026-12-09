@@ -25,9 +25,8 @@ async function open(page: Page, answer: unknown) {
     [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [],
     "GET /api/v1/discovery/providers": [{ id: "earth_search", collections: ["sentinel2_l2a_collection1"] }],
     [URL_]: answer });
-  await page.goto(`/investigations/${INV_ID}`);
-  await page.getByRole("button", { name: /^Blind Spots/ }).click();
-  await page.getByRole("button", { name: "Observation gaps" }).click();
+  await page.goto(`/investigations/${INV_ID}/blind-spots`);
+  await page.getByRole("button", { name: "Observation gaps", exact: true }).click();
   await page.getByRole("button", { name: "Assess availability" }).click();
 }
 

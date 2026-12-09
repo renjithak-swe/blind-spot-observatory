@@ -20,6 +20,16 @@ export const MISSINGNESS_CLASSES: Array<{ key: string; label: string; color: str
   { key: "outside_footprint", label: "Not observed (outside the footprint)", color: "#999999" },
 ];
 const POLICY = "s2-l2a-missingness/1";
+
+// Latest finished missing-map assessment of an investigation (same query keys as MissingMap, so one fetch).
+export function useLatestAssessment(investigationId: string | undefined) {
+  const { data: jobs } = useQuery({ queryKey: ["processing-jobs", investigationId],
+    queryFn: () => processingApi.listJobs(investigationId!), enabled: !!investigationId, refetchInterval: 10000 });
+  const job = (jobs ?? []).filter((j) => j.operation_name === "missingness" && j.status === "SUCCEEDED")[0];
+  const { data } = useQuery({ queryKey: ["manifest", job?.experiment_id], queryFn: () => processingApi.getManifest(job!.experiment_id), enabled: !!job });
+  const method = data?.manifest.method;
+  return { job, assessment: method?.assessment, policy: method?.policy, acquiredAt: method?.scope?.acquired_at as string | undefined };
+}
 const ha = (m2: number) => `${(m2 / 1e4).toFixed(2)} ha`;
 const pct = (v: number) => `${(v * 100).toFixed(1)} %`;
 
@@ -91,6 +101,11 @@ function Assessment({ job, aoiGeojson }: { job: JobSummary; aoiGeojson: string |
     <div style={{ display: "grid", gap: 12 }}>
       <InvestigationMap aoiGeojson={aoiGeojson} height={360}
         layers={[{ id: job.experiment_id, tileUrl: experimentTileUrl(job.experiment_id), opacity: 0.85, label: "Missing map" }]} />
+      <ul aria-label="Map legend" style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", listStyle: "none", margin: 0, padding: 0, fontSize: 12 }}>
+        {MISSINGNESS_CLASSES.map((c) => (
+          <li key={c.key}><span aria-hidden style={{ display: "inline-block", width: 12, height: 12, marginRight: 5, background: c.color, border: "1px solid #666", verticalAlign: "middle" }} />{c.label}</li>
+        ))}
+      </ul>
       <table className="data-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
         <caption style={{ textAlign: "left", fontWeight: 600, marginBottom: 6 }}>
           Where the area can and cannot be used: {job.experiment_name} (text equivalent of the map)

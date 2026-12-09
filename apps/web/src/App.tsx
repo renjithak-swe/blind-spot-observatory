@@ -6,6 +6,9 @@ import { PlaceObservatoryPage } from "./features/explore/pages/PlaceObservatoryP
 import { ComparisonStudioPage } from "./features/explore/pages/ComparisonStudioPage";
 import { InvestigationListPage } from "./features/investigations/pages/InvestigationListPage";
 import { InvestigationDetailPage } from "./features/investigations/pages/InvestigationDetailPage";
+import { BlindSpotExplorerPage } from "./features/missingness/BlindSpotExplorerPage";
+import { WaysOfKnowingPage } from "./features/questions/WaysOfKnowingPage";
+import { QuestionLabPage } from "./features/questions/QuestionLabPage";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -19,6 +22,13 @@ export default function App() {
         {/* Comparison studio — area exploration before investigation */}
         <Route path="/explore/place" element={<PlaceObservatoryPage />} />
         <Route path="/explore/compare" element={<ComparisonStudioPage />} />
+        {/* Screens 04, 05, 11: own routes (G18). Guest = in-memory place; :id = saved investigation (opaque, authorised server-side). */}
+        <Route path="/explore/blind-spots" element={<BlindSpotExplorerPage />} />
+        <Route path="/explore/ways-of-knowing" element={<WaysOfKnowingPage />} />
+        <Route path="/explore/question-lab" element={<QuestionLabPage />} />
+        <Route path="/investigations/:id/blind-spots" element={<BlindSpotExplorerPage />} />
+        <Route path="/investigations/:id/ways-of-knowing" element={<WaysOfKnowingPage />} />
+        <Route path="/investigations/:id/question-lab" element={<QuestionLabPage />} />
         {/* Investigation workspace — sidebar layout */}
         {/* Guest -> signed-in handoff (M03-S2) */}
         <Route path="/handoff" element={<HandoffPage />} />

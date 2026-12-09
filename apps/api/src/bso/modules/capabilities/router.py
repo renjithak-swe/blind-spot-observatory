@@ -55,36 +55,21 @@ async def add_question_version(investigation_id: UUID, body: QuestionVersionRequ
     return {"question_id": str(row.id), "version_number": row.version_number}
 
 
+def pathway(e: Entry) -> str:
+    """Screen 05 card each method belongs to (05-redesign-storyboard): one rule, used by both endpoints."""
+    if e.kind == "measurement":
+        return "remote_sensing" if e.provider else "field_measurement"
+    return {"ecological_survey": "ecological", "situated": "situated", "creative": "creative"}[e.kind]
+
+
 def _entry_out(e: Entry, avail: str) -> dict[str, Any]:
-    return {**e.model_dump(exclude={"provider", "collection"}), "availability": avail}
+    return {**e.model_dump(exclude={"provider", "collection"}), "availability": avail, "pathway": pathway(e)}
 
 
-@router.get("/api/v1/investigations/{investigation_id}/ways-of-knowing")
-async def ways_of_knowing(
-    investigation_id: UUID, db: DbDep, actor: OptionalActorDep, providers: ProvidersConfigDep,
-    observable_property: Annotated[str | None, Query(max_length=60)] = None,
-) -> dict[str, Any]:
-    await policy.require_investigation(db, actor, investigation_id, "read")
+def _recommend(observable_property: str | None, providers: Any, evidence: list[dict[str, Any]], spatial: int | None) -> dict[str, Any]:
     reg = load_registry()
     if observable_property is not None and observable_property not in reg.properties:
         raise HTTPException(status_code=422, detail=f"unknown observable property {observable_property!r}")
-
-    evidence = (await db.execute(
-        text("""
-            SELECT e.id, e.title, e.evidence_kind, e.epistemic_class::text AS epistemic_class
-            FROM bso.investigation_evidence ie JOIN bso.evidence e ON e.id = ie.evidence_id
-            WHERE ie.investigation_id = CAST(:inv AS uuid) ORDER BY e.title, e.id LIMIT 100
-        """), {"inv": str(investigation_id)},
-    )).fetchall()
-    # Blind-spot inputs: whether any assessment has succeeded. Shares are on the Blind Spots tab.
-    assessed = (await db.execute(
-        text("""
-            SELECT COUNT(*) FILTER (WHERE x.operation_name = 'missingness') AS spatial
-            FROM bso.processing_job j JOIN bso.processing_experiment x ON x.id = j.experiment_id
-            WHERE j.investigation_id = CAST(:inv AS uuid) AND j.status = 'SUCCEEDED'
-        """), {"inv": str(investigation_id)},
-    )).one()
-
     matching = [(e, availability(e, providers)) for e in reg.entries
                 if observable_property is None or observable_property in e.observable_properties]
     pick = lambda *av: [_entry_out(e, a) for e, a in matching if a in av]  # noqa: E731
@@ -95,16 +80,52 @@ async def ways_of_knowing(
         unresolved.append(f"No registered method is known to inform “{reg.properties[observable_property]}”. This is unresolved, not impossible.")
     if observable_property and not pick("connected"):
         unresolved.append("No connected data source is known to inform this property; absence of a source is not absence of the phenomenon.")
-
     return {
         "registry": {"version": reg.version, "digest": reg.digest, "validation_status": reg.validation_status, "validation_note": reg.validation_note},
         "observable_property": observable_property,
         "properties": reg.properties,
-        "inputs": {"evidence_count": len(evidence), "spatial_missingness_assessments": assessed.spatial},
-        "existing_evidence": [{"id": str(r.id), "title": r.title, "evidence_kind": r.evidence_kind, "epistemic_class": r.epistemic_class} for r in evidence],
+        # What the recommendation actually used. Temporal gaps and missingness class shares are NOT inputs (not persisted / not read).
+        "inputs": {"evidence_count": len(evidence), "spatial_missingness_assessments": spatial,
+                   "used": ["observable_property", "registered_evidence_count", "connected_source_configuration"]
+                           + (["spatial_missingness_assessment_count"] if spatial is not None else []),
+                   "not_used": ["temporal_gaps", "missingness_class_shares", "question_text"]},
+        "existing_evidence": evidence,
+        "all_methods": [_entry_out(e, a) for e, a in matching],
         "potentially_relevant_datasets": pick("connected"),
         "complementary_methods_not_connected": pick("not_connected"),
         "needs_fieldwork": pick("needs_fieldwork"),
         "collaboration_opportunities": pick("participation"),
         "unresolved": unresolved,
     }
+
+
+@router.get("/api/v1/ways-of-knowing")
+async def ways_of_knowing_public(
+    providers: ProvidersConfigDep, observable_property: Annotated[str | None, Query(max_length=60)] = None,
+) -> dict[str, Any]:
+    """Guest projection: registry + connected-source configuration only; no investigation, no private data."""
+    return _recommend(observable_property, providers, [], None)
+
+
+@router.get("/api/v1/investigations/{investigation_id}/ways-of-knowing")
+async def ways_of_knowing(
+    investigation_id: UUID, db: DbDep, actor: OptionalActorDep, providers: ProvidersConfigDep,
+    observable_property: Annotated[str | None, Query(max_length=60)] = None,
+) -> dict[str, Any]:
+    await policy.require_investigation(db, actor, investigation_id, "read")
+    evidence = (await db.execute(
+        text("""
+            SELECT e.id, e.title, e.evidence_kind, e.epistemic_class::text AS epistemic_class
+            FROM bso.investigation_evidence ie JOIN bso.evidence e ON e.id = ie.evidence_id
+            WHERE ie.investigation_id = CAST(:inv AS uuid) ORDER BY e.title, e.id LIMIT 100
+        """), {"inv": str(investigation_id)},
+    )).fetchall()
+    assessed = (await db.execute(
+        text("""
+            SELECT COUNT(*) FILTER (WHERE x.operation_name = 'missingness') AS spatial
+            FROM bso.processing_job j JOIN bso.processing_experiment x ON x.id = j.experiment_id
+            WHERE j.investigation_id = CAST(:inv AS uuid) AND j.status = 'SUCCEEDED'
+        """), {"inv": str(investigation_id)},
+    )).one()
+    ev = [{"id": str(r.id), "title": r.title, "evidence_kind": r.evidence_kind, "epistemic_class": r.epistemic_class} for r in evidence]
+    return _recommend(observable_property, providers, ev, assessed.spatial)

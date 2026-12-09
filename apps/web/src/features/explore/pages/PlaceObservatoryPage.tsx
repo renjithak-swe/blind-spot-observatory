@@ -6,6 +6,7 @@
  * Nothing is registered or saved unless the person asks for it.
  */
 
+import { screenPath } from "../../../shared/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -325,13 +326,12 @@ export function SaveArea({ bbox, label, region, isLoggedIn }: { bbox: Bbox; labe
   const handoff = useMutation({ mutationFn: () => handoffApi.save(geometry, label, region), onSuccess: () => navigate("/handoff") });
 
   const savedId = save.data;
-  const go = (id: string, tab: string) => `/investigations/${id}?tab=${tab}`;
   if (savedId) {
     return (
       <div role="status">
         <p style={note}>Saved as an investigation. Blind spots and other ways of knowing are worked out there.</p>
-        <Link to={go(savedId, "blind-spots")} style={{ ...primary, display: "block", textDecoration: "none", marginBottom: 6 }}>Open Blind Spot Explorer →</Link>
-        <Link to={go(savedId, "interpretations")} style={{ fontSize: 12, color: C.warn }}>Open Many Ways of Knowing →</Link>
+        <Link to={screenPath("blind-spots", savedId)} style={{ ...primary, display: "block", textDecoration: "none", marginBottom: 6 }}>Open Blind Spot Explorer →</Link>
+        <Link to={screenPath("ways-of-knowing", savedId)} style={{ fontSize: 12, color: C.warn }}>Open Many Ways of Knowing →</Link>
       </div>
     );
   }
@@ -552,6 +552,11 @@ export function PlaceObservatoryPage() {
         </button>
         <p id="compare-reason" style={{ ...note, color: C.muted }}>
           {compareRows.length === 2 ? "Opens the two ticked acquisitions side by side." : `Tick two acquisitions to compare (${compareRows.length} of 2 chosen).`}
+        </p>
+        <p style={{ ...note, marginTop: 8 }}>
+          <Link to="/explore/blind-spots" style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
+          <Link to="/explore/ways-of-knowing" style={{ color: C.warn }}>Many ways of knowing →</Link>{" · "}
+          <Link to="/explore/question-lab" style={{ color: C.warn }}>Ask a question →</Link>
         </p>
         <SaveArea bbox={bbox} label={label} region={region} isLoggedIn={isLoggedIn} />
       </Section>

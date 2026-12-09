@@ -10,15 +10,18 @@ const base = { ...popupApi("x"), [`GET /api/v1/investigations/${INV_ID}`]: inves
 
 test("Blind Spot Explorer fits a phone", async ({ page }) => {
   await mockApp(page, base);
-  await page.goto(`/investigations/${INV_ID}?tab=blind-spots`);
+  await page.goto(`/investigations/${INV_ID}/blind-spots`);
   await expect(page.getByRole("heading", { name: "Blind Spot Explorer" })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
-test("Perspectives (ways of knowing) fits a phone", async ({ page }) => {
+test("Many Ways of Knowing and Question Lab fit a phone", async ({ page }) => {
   await mockApp(page, base);
-  await page.goto(`/investigations/${INV_ID}?tab=interpretations`);
-  await expect(page.getByRole("heading", { name: "Many ways of knowing" })).toBeVisible();
+  await page.goto(`/investigations/${INV_ID}/ways-of-knowing`);
+  await expect(page.getByRole("heading", { name: "Many Ways of Knowing" })).toBeVisible();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await page.goto(`/investigations/${INV_ID}/question-lab`);
+  await expect(page.getByRole("heading", { name: "What makes you curious?" })).toBeVisible();
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 

@@ -113,7 +113,7 @@ test("compare needs two acquisitions; saving is explicit and opens the Blind Spo
   await page.getByRole("button", { name: "Save this area as an investigation" }).click();
   expect((await created).postDataJSON().questions).toEqual(["Did the lake shrink?"]);
   await page.getByRole("link", { name: "Open Blind Spot Explorer →" }).click();
-  await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}\\?tab=blind-spots$`));
+  await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/blind-spots$`));
 });
 
 test("Comparison Studio: two observations side by side, quantitative comparison disabled with its reason, no auto-save", async ({ page }) => {

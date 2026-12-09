@@ -67,6 +67,13 @@ class TestWaysOfKnowing:
         situated = [e for e in d["collaboration_opportunities"] if e["id"] == "situated_knowledge"][0]
         assert situated["supported_inference"] == [] and situated["availability"] == "participation"
 
+    def test_public_projection_needs_no_investigation_and_states_unused_inputs(self):
+        d = self.client.get("/api/v1/ways-of-knowing?observable_property=water_quality", headers={"Authorization": ""}).json()
+        assert d["existing_evidence"] == [] and d["inputs"]["spatial_missingness_assessments"] is None
+        assert "temporal_gaps" in d["inputs"]["not_used"] and "missingness_class_shares" in d["inputs"]["not_used"]
+        assert {e["pathway"] for e in d["all_methods"]} == {"field_measurement", "situated"}
+        assert self.client.get("/api/v1/ways-of-knowing?observable_property=mood", headers={"Authorization": ""}).status_code == 422
+
     def test_no_property_chosen_is_stated_not_empty(self):
         d = self.client.get(f"/api/v1/investigations/{self.inv}/ways-of-knowing").json()
         assert d["unresolved"] and d["observable_property"] is None

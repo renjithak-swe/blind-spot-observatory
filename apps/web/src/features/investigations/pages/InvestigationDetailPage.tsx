@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { investigationsApi, type AlternativeQuestion } from "../api";
 import { AoiPicker, type AoiSelection } from "../../../shared/map/AoiPicker";
@@ -16,8 +16,7 @@ import { ProposalList } from "../../proposals/components/ProposalList";
 import { ProposalForm } from "../../proposals/components/ProposalForm";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
-import { WaysOfKnowingPanel } from "../../questions/WaysOfKnowingPanel";
-import { BlindSpotExplorer } from "../../missingness/BlindSpotExplorer";
+import { screenPath } from "../../../shared/navigation";
 import { ComparisonStudio } from "../components/ComparisonStudio";
 
 const TABS = ["overview", "observations", "discover", "compare", "blind-spots", "interpretations", "observe-next", "governance", "map"] as const;
@@ -305,10 +304,7 @@ export function InvestigationDetailPage() {
           </div>
         )}
 
-        {tab === "blind-spots" && (
-          <BlindSpotExplorer investigationId={inv.id} aoiGeojson={inv.aoi?.geometry_geojson} hasAoi={!!inv.aoi}
-            question={primaryQuestion?.question_text ?? null} onCompare={() => setTab("compare")} onObserveNext={() => setTab("observe-next")} />
-        )}
+        {tab === "blind-spots" && <Navigate to={screenPath("blind-spots", inv.id)} replace />}
 
         {tab === "compare" && (
           <ComparisonStudio
@@ -320,8 +316,10 @@ export function InvestigationDetailPage() {
 
         {tab === "interpretations" && (
           <div>
-            <WaysOfKnowingPanel investigationId={inv.id} onContribute={() => { const el = document.getElementById("contribution-form"); el?.setAttribute("open", ""); el?.scrollIntoView(); }}
-              onProposals={() => setTab("observe-next")} />
+            <p style={{ fontSize: 13 }}>
+              <Link to={screenPath("ways-of-knowing", inv.id)}>Many Ways of Knowing →</Link>{" · "}
+              <Link to={screenPath("question-lab", inv.id)}>Question Lab →</Link>
+            </p>
             <div className="page-header">
               <h2 style={{ fontSize: 16 }}>Claims &amp; interpretations</h2>
               <p>Propositions supported, challenged or qualified by evidence. Epistemic class and review state are tracked separately. Contributions from different perspectives appear below.</p>

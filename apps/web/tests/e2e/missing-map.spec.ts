@@ -31,8 +31,7 @@ test("Missing map: classes, areas and meaning as a table; total closes on the po
                         display_rule: "x" } } } },
   });
   await page.route("**/tiles/**", (route) => route.fulfill({ status: 204 }));
-  await page.goto(`/investigations/${INV_ID}`);
-  await page.getByRole("button", { name: /^Blind Spots/ }).click();
+  await page.goto(`/investigations/${INV_ID}/blind-spots`);
   const table = page.getByRole("table", { name: /Where the area can and cannot be used/ });
   await expect(table.getByRole("row")).toHaveCount(1 + 6 + 1);  // header, six classes, total
   await expect(table.getByRole("row", { name: /Usable for the method/ })).toContainText("584.09 ha");

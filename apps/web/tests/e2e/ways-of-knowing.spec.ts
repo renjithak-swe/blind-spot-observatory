@@ -1,5 +1,4 @@
-// Screens 05 + 11 (slice F, M07): deterministic ways of knowing; potential is not availability;
-// the person's wording is shown as written; saving details is a new version.
+// Screens 05 and 11 as separate screens (G18). FIXTURE-BASED (mocked API): structure and navigation only.
 import { expect, test } from "@playwright/test";
 import { INV_ID, investigation, mockApp, popupApi } from "./fixtures";
 
@@ -10,48 +9,70 @@ const entry = (id: string, label: string, kind: string, availability: string, ex
 const WOK = {
   registry: { version: "2026-12-09.1", digest: "d".repeat(64), validation_status: "NOT_VALIDATED", validation_note: "Not reviewed by a domain expert." },
   observable_property: "water_quality", properties: { water_quality: "Chemical, physical or microbiological state of water", water_extent: "Where open water is" },
-  inputs: { evidence_count: 0, spatial_missingness_assessments: 0 }, existing_evidence: [],
+  inputs: { evidence_count: 0, spatial_missingness_assessments: 0, used: ["observable_property"], not_used: ["temporal_gaps", "missingness_class_shares", "question_text"] }, existing_evidence: [],
   potentially_relevant_datasets: [], complementary_methods_not_connected: [entry("sar_radar", "Radar satellite imagery", "measurement", "not_connected")],
+  all_methods: [entry("sar_radar", "Radar satellite imagery", "measurement", "not_connected", { pathway: "remote_sensing" }), entry("field_water_sampling", "Field measurements", "measurement", "needs_fieldwork", { pathway: "field_measurement" }), entry("situated_knowledge", "Situated and local knowledge", "situated", "participation", { pathway: "situated", limitations: [], unsupported_inference: [] })],
   needs_fieldwork: [entry("field_water_sampling", "Field measurements", "measurement", "needs_fieldwork")],
   collaboration_opportunities: [entry("situated_knowledge", "Situated and local knowledge", "situated", "participation", { limitations: [], unsupported_inference: [], preconditions: ["Consent chosen by the person"] })],
   unresolved: ["No connected data source is known to inform this property; absence of a source is not absence of the phenomenon."],
 };
 const SIGNED_IN = { authenticated: true, methods: { oidc: false, dev: true }, csrf_token: "c", actor: { id: "a", display_name: "Researcher" } };
 
-test("Many ways of knowing: groups say what they are; no creative or situated measurement claims; wording untouched", async ({ page }) => {
-  await mockApp(page, {
-    ...popupApi("x"), "GET /api/v1/auth/session": SIGNED_IN,
-    [`GET /api/v1/investigations/${INV_ID}`]: investigation,
-    [`GET /api/v1/investigations/${INV_ID}/questions`]: { original: [{ question_id: "q1", text: "Why does the lake look different in different images?", requirements: null, created_at: "2026-12-09" }], alternatives: [] },
-    [`GET /api/v1/investigations/${INV_ID}/ways-of-knowing`]: WOK,
-    [`POST /api/v1/investigations/${INV_ID}/questions`]: { question_id: "q2", version_number: 2 },
-  });
-  await page.goto(`/investigations/${INV_ID}?tab=interpretations`);
-  await expect(page.getByRole("blockquote")).toContainText("Why does the lake look different in different images?");
-  await expect(page.getByText("Methods below are possibilities, not data that exists for this place.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Potentially relevant data from connected sources" })).toContainText("No connected source is known to inform this.");
-  await expect(page.getByRole("region", { name: "Complementary methods, not connected" })).toContainText("nothing was searched");
-  await expect(page.getByRole("region", { name: "Would need fieldwork" })).toContainText("Field measurements");
-  const people = page.getByRole("region", { name: "Invite different perspectives" });
-  await expect(people).toContainText("not measurements");
-  await expect(people).not.toContainText("Cannot support");
-  await expect(page.getByRole("region", { name: "Unsupported or unresolved" })).toContainText("absence of a source is not absence of the phenomenon");
-  await expect(page.getByText("Capability registry 2026-12-09.1 (NOT_VALIDATED)")).toBeVisible();
+const QS = { original: [{ question_id: "q1", text: "Why does the lake look different in different images?", requirements: null, created_at: "2026-12-09" }], alternatives: [] };
+const base = { ...popupApi("x"), "GET /api/v1/auth/session": SIGNED_IN, [`GET /api/v1/investigations/${INV_ID}`]: investigation,
+  [`GET /api/v1/investigations/${INV_ID}/questions`]: QS, [`GET /api/v1/investigations/${INV_ID}/ways-of-knowing`]: WOK, "GET /api/v1/ways-of-knowing": WOK };
 
-  await page.getByText("Add optional details").click();
-  await page.getByLabel("Scale").fill("whole lake");
+test("Screen 05: five pathway cards with honest badges; unbuilt pathways are disabled with a reason; inputs stated", async ({ page }) => {
+  await mockApp(page, base);
+  await page.goto(`/investigations/${INV_ID}/ways-of-knowing`);
+  await expect(page.getByRole("heading", { name: "Many Ways of Knowing" })).toBeVisible();
+  await expect(page.getByText("Why does the lake look different in different images?")).toBeVisible();
+  for (const t of ["Remote sensing", "Field measurements", "Ecological knowledge", "Situated knowledge", "Creative inquiry"]) await expect(page.getByRole("region", { name: t })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Field measurements" })).toContainText("Needs fieldwork");
+  await expect(page.getByRole("region", { name: "Situated knowledge" })).toContainText("Open to contribution");
+  await expect(page.getByRole("region", { name: "Remote sensing" })).toContainText("Not connected");
+  await expect(page.getByRole("region", { name: "Creative inquiry" })).toContainText("None known");  // never "available" by default
+  await expect(page.getByRole("region", { name: "Ecological knowledge" })).toContainText("Not yet available");
+  await page.getByRole("region", { name: "Situated knowledge" }).getByRole("button", { name: /Methods/ }).click();
+  await expect(page.getByRole("region", { name: "Situated knowledge" })).not.toContainText("Cannot support");
+  await expect(page.getByText(/Not used: temporal gaps, missingness class shares/)).toBeVisible();
+  await expect(page.getByText("Capability registry 2026-12-09.1 (NOT_VALIDATED)")).toBeVisible();
+  await page.getByRole("link", { name: /Refine question/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/question-lab$`));
+});
+
+test("Screen 05 guest: question optional, public projection, nothing created", async ({ page }) => {
+  await mockApp(page, { ...popupApi("x"), "GET /api/v1/ways-of-knowing": WOK });
+  await page.goto("/explore/ways-of-knowing?property=water_quality");
+  await expect(page.getByText(/No question yet/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Chemical, physical or microbiological state of water" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/No saved area: existing evidence is not consulted/)).toBeVisible();
+});
+
+test("Screen 11 Question Lab: its own screen, first question without an observable property, explicit save", async ({ page }) => {
+  await mockApp(page, { ...base, [`GET /api/v1/investigations/${INV_ID}/questions`]: { original: [], alternatives: [] },
+    [`GET /api/v1/investigations/${INV_ID}/evidence`]: [], [`POST /api/v1/investigations/${INV_ID}/questions`]: { question_id: "q2", version_number: 1 } });
+  await page.goto(`/investigations/${INV_ID}/question-lab`);
+  await expect(page.getByRole("heading", { name: "What makes you curious?" })).toBeVisible();
+  await expect(page.getByText(/Autosaved/)).toHaveCount(0);
+  await page.getByLabel("Write it in your own words").fill("Why does the lake look different?");
+  await page.getByRole("button", { name: "Water quality" }).click();
+  await page.getByLabel("Add your own missing evidence").fill("Inflow records");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Invite different perspectives" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Scientist" })).toBeDisabled();  // Screen 06 is M10
   const posted = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/questions"));
-  await page.getByRole("button", { name: "Save as an open question" }).click();
+  await page.getByRole("button", { name: "Save question →" }).click();
   const body = (await posted).postDataJSON();
-  expect(body.question_text).toBe("Why does the lake look different in different images?");
-  expect(body.requirements.scale).toBe("whole lake");
-  await expect(page.getByRole("status").filter({ hasText: "Saved as version 2" })).toBeVisible();
+  expect(body.question_text).toBe("Why does the lake look different?");
+  expect(body.requirements.observable_property).toBeNull();
+  expect(body.requirements.missing_evidence).toEqual(["Water quality", "Inflow records"]);
+  await expect(page.getByRole("status").filter({ hasText: "Saved as version 1" })).toBeVisible();
 });
 
 test("a failed registry read is an error, not an empty answer", async ({ page }) => {
-  await mockApp(page, { ...popupApi("x"), [`GET /api/v1/investigations/${INV_ID}`]: investigation,
-    [`GET /api/v1/investigations/${INV_ID}/questions`]: { original: [], alternatives: [] } });
-  await page.goto(`/investigations/${INV_ID}?tab=interpretations`);
+  await mockApp(page, { ...popupApi("x"), [`GET /api/v1/investigations/${INV_ID}`]: investigation, [`GET /api/v1/investigations/${INV_ID}/questions`]: { original: [], alternatives: [] } });
+  await page.goto(`/investigations/${INV_ID}/ways-of-knowing`);
   await expect(page.getByRole("alert").first()).toBeVisible();
-  await expect(page.getByText("Methods below are possibilities")).toHaveCount(0);
+  await expect(page.getByText(/Capability registry/)).toHaveCount(0);
 });

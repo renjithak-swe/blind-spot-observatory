@@ -38,6 +38,7 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/auth/logout"): "public",
     ("POST", "/api/v1/auth/dev-session"): "public",
     ("GET", "/api/v1/discovery/providers"): "public",
+    ("GET", "/api/v1/ways-of-knowing"): "public",  # registry projection only (M07/G18)
     ("POST", "/api/v1/discovery/search"): "public",
     ("POST", "/api/v1/discovery/passport"): "public",  # D-VS-1 slice C: live read, nothing stored
     ("POST", "/api/v1/places/search"): "public",
