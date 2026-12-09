@@ -201,3 +201,16 @@ Applies to every slice that introduces or changes a user-facing feature, in M03�
 **Implementation status vocabulary** (traceability `impl_status`): Fully integrated and verified · Integrated but unverified · UI implemented, API missing · API implemented, UI missing · Component exists but is not mounted · Partially implemented · Not implemented · Blocked by a documented external dependency.
 
 **Completion is tracked in five separate dimensions** per module: engineering infrastructure · backend · frontend · integrated product · release readiness (plus G12's validation and governance dimensions).
+
+## G18. Product design and navigation fidelity (owner decision D-B-1, 2026-12-09; all remaining modules)
+The original mockups (`docs/product/original-mockups/`), `BSO_Fellowship_Interactive.html`, `PRODUCT_COMPONENTS.md`, both traceability CSVs and `SCREEN_NAVIGATION_CONTRACT.md` are product implementation contracts, not visual inspiration. Functionality that exists somewhere in the app is not the intended experience.
+
+**Before a user-facing slice:** (1) open and look at the original mockup image; (2) inspect its interactions in the interactive prototype; (3) state its place in the user journey; (4) inventory its components and controls; (5) its entry and exit navigation; (6) required backend capabilities; (7) reuse existing implementation; (8) implement the whole integrated slice; (9) inspect the rendered app; (10) compare with the original; (11) verify navigation and interactions; (12) update traceability and keep screenshots.
+
+**Not screen completion:** an isolated component; part of a screen mounted in an unrelated tab; an API alone; a simplified substitute; tests that skip the intended journey; merging distinct product experiences without a documented, approved reason. Shared components, layouts and services are encouraged; shared code must not erase distinct experiences.
+
+**Preserve:** forest green, warm ivory, sage, ochre, clay; editorial type; cartographic observatory identity; original hierarchy, compositions, whitespace, map contexts, progressive disclosure, multidisciplinary perspectives, intended interactions. No generic dashboards or admin panels.
+
+**Deviations:** do not copy scientifically unsupported figures (invented confidence %, illustrative rings, fake counts) or insecure controls. Keep the component's purpose with defensible information and record the deviation (DECISION_LOG + traceability). Never silently drop a control.
+
+**Acceptance gate:** desktop and phone render inspected against the original; every control and navigation destination exercised; guest and signed-in; real API; permission/unavailable states; keyboard alternatives; justified deviations recorded; before/after screenshots kept (no real participant data). Baselines come from the original design, never from the current implementation. A screen is "fully integrated and verified" only when components, interactions, navigation and backend are all verified. Each module ends with an independent product review.

@@ -104,6 +104,9 @@ Rules:
 
 - **UI/UX Skills**: For all frontend and map UI work, apply `impeccable` for visual polish and layout density, `emil-design-eng` for micro-interactions, drawers, and transitions, and `shadcn` for accessible UI primitives—keeping chrome neutral so it never competes with MapLibre/TiTiler map layers.
 
+## G18 — Product design and navigation fidelity (D-B-1)
+Original mockups (`docs/product/original-mockups/`), the interactive prototype and `docs/product/SCREEN_NAVIGATION_CONTRACT.md` are product contracts. Before any user-facing slice, look at the mockup image; after, compare the rendered app with it. Do not merge distinct screens, mount a screen part in an unrelated tab, or silently drop controls. Record deviations. Detail: MASTER_IMPLEMENTATION_GUIDE G18; approval: `docs/implementation/M08_M12_BATCH_APPROVAL.md`.
+
 ## Mandatory vertical-slice product delivery
 
 BSO is a user-facing research observatory, not a backend-only engineering project.

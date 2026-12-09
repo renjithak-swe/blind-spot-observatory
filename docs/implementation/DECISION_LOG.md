@@ -137,3 +137,6 @@ Kind: **E** = engineering blocker, **R** = research/release blocker (blocks part
 
 ## D-VS-3 — Thumbnail asset preference (2026-12-09, live check)
 Live Earth Search items list an `overview` GeoTIFF (`preview`) before the JPEG `thumbnail`; `itemThumbnailUrl` took the first match, so every real quicklook showed "unavailable" (fixtures hid it). Now role `thumbnail` is tried first, then `overview`. Unit test added. Found by driving the real stack (api image rebuilt, migration 0029 applied, dev DB at 0029).
+
+## D-B-1 — M08–M12 batch approval and G18 product fidelity (2026-12-09)
+Owner reviewed the running app: Screens 04, 05 and 11 are not the approved experiences (04 is an investigation tab, 05 and 11 are merged into one tab panel, 03a analytical tools live in the Map tab). Decision: (a) G18 added to MASTER_IMPLEMENTATION_GUIDE and referenced in CLAUDE.md; mockups and prototype are contracts. (b) `M08_M12_BATCH_APPROVAL.md` authorises Phases A–F (M03–M07 fidelity closure, then M08–M12), local commits only, no push/deploy/real data/M13+. (c) `docs/product/SCREEN_NAVIGATION_CONTRACT.md` fixes routes. (d) Earlier "built (slice E/F)" statuses for Screens 04/05/11 in SESSION_HANDOFF and PROJECT_STATE are **superseded**: the components exist, the intended screens do not. Historical rows are kept.
