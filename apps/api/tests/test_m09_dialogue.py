@@ -104,3 +104,21 @@ def test_draft_is_not_open_for_dialogue(world):
     as_("owner")
     d = c.post("/api/v1/contribution-drafts", json={"investigation_id": inv, "contribution_type": "OBSERVATION", "epistemic_class": "SITUATED", "content": {"account": "x"}}).json()["contribution_id"]
     assert c.post(f"/api/v1/contributions/{d}/dialogue", json={"body": "hi"}).status_code == 409
+
+
+def test_withdrawal_request_denies_reviewers_immediately_but_not_the_steward_or_owner(world):
+    c, as_, inv, cid, tok = world
+    as_("steward")
+    c.post(f"/api/v1/investigations/{inv}/reviewer-assignments", json={"actor_id": _sub(tok["rev"]), "reviewer_role": "Local ecologist"})
+    as_("rev")
+    assert [q["id"] for q in c.get("/api/v1/review/queue").json()] == [cid]
+    as_("owner")
+    assert c.post(f"/api/v1/contributions/{cid}/withdrawal", json={"reason_category": "PERSONAL_DATA"}).status_code == 201
+    as_("rev")  # logical deny on request, not on the steward's later decision
+    assert c.get("/api/v1/review/queue").json() == []
+    assert c.get(f"/api/v1/contributions/{cid}/dialogue").status_code in (403, 404)
+    as_("owner")
+    assert c.get(f"/api/v1/contributions/{cid}/dialogue").status_code == 200
+    assert c.post(f"/api/v1/contributions/{cid}/assets", files={"file": ("a.png", b"x", "image/png")}, data={"alt_text": "a"}).status_code == 409
+    as_("steward")
+    assert c.get(f"/api/v1/contributions/{cid}/dialogue").status_code == 200
