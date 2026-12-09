@@ -115,3 +115,29 @@ test("compare needs two acquisitions; saving is explicit and opens the Blind Spo
   await page.getByRole("link", { name: "Open Blind Spot Explorer →" }).click();
   await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}\\?tab=blind-spots$`));
 });
+
+test("Comparison Studio: two observations side by side, quantitative comparison disabled with its reason, no auto-save", async ({ page }) => {
+  const calls = apiCalls(page);
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT });
+  await openStudio(page);
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  await expect(page).toHaveURL(/\/explore\/compare$/);
+  await expect(page.getByRole("heading", { name: "Comparison Studio" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Observation A" })).toContainText("23 Nov 2026");
+  await expect(page.getByRole("region", { name: "Observation B" })).toContainText("13 Nov 2026");
+  await expect(page.getByRole("region", { name: "Observation timeline" })).toContainText("10 days apart");
+  await expect(page.getByRole("button", { name: "Compare quantitatively" })).toBeDisabled();
+  await expect(page.getByText("Not available yet: Difference, area statistics")).toBeVisible();
+  await page.getByRole("region", { name: "Observation A" }).getByRole("button", { name: "Show sensor passport" }).click();
+  await expect(page.locator(".passport-row", { hasText: "Registration" })).toContainText("Not registered");
+  expect(calls.filter((c) => c.startsWith("POST /api/v1/investigations"))).toEqual([]);  // nothing saved
+});
+
+test("Comparison Studio with nothing chosen says so", async ({ page }) => {
+  await mockApp(page, {});
+  await page.goto("/explore/compare");
+  await expect(page.getByRole("status")).toContainText("No two observations are chosen");
+});

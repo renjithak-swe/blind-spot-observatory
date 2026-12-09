@@ -6,6 +6,7 @@
  * exploration across sign-in is the explicit handoff (M03-S2). Cleared on sign-out.
  */
 import { useSyncExternalStore } from "react";
+import type { CandidateItem } from "../../features/discovery/api";
 
 export interface Bbox { w: number; s: number; e: number; n: number }
 // origin: "place" = the bounding box of a searched place (not its boundary); "user" = drawn,
@@ -13,7 +14,7 @@ export interface Bbox { w: number; s: number; e: number; n: number }
 // compare: the two catalogue candidates chosen on Screen 03 for the Comparison Studio (03a).
 export interface PlaceSelection { bbox: Bbox; label: string; region: string; origin?: "place" | "user";
   window?: { start: string; end: string }; compare?: [CompareCandidate, CompareCandidate] }
-export interface CompareCandidate { provider: string; collection: string; itemId: string; acquiredAt: string }
+export interface CompareCandidate { provider: string; collection: string; itemId: string; acquiredAt: string; item: CandidateItem }
 
 let current: PlaceSelection | null = null;
 const listeners = new Set<() => void>();

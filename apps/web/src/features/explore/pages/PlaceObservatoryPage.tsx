@@ -29,7 +29,7 @@ const COLLECTION = "sentinel2_l2a_collection1";
 const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
 const NOT_CONNECTED = ["Sentinel-1 radar", "Landsat", "Weather (ERA5)", "Ground sensors"];
 
-const C = { ink: "#1A3A2C", body: "#4A6B55", muted: "#7A9E82", line: "#D4E4D0", paper: "#F5F0E8", sel: "#EDE7DA", warn: "#B8762A" };
+export const C = { ink: "#1A3A2C", body: "#4A6B55", muted: "#7A9E82", line: "#D4E4D0", paper: "#F5F0E8", sel: "#EDE7DA", warn: "#B8762A" };
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 interface Observation {
@@ -61,21 +61,21 @@ function defaultWindow(): { start: string; end: string } {
   return { start: isoDay(start), end: isoDay(end) };
 }
 
-const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+export const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
 
-function platformName(item: CandidateItem): string {
+export function platformName(item: CandidateItem): string {
   const p = item.platform.value == null ? "" : String(item.platform.value);
   if (!p) return "Platform unknown";
   return p.replace(/^sentinel-(\d)([a-z]?)$/i, (_, n: string, l: string) => `Sentinel-${n}${l.toUpperCase()}`);
 }
 
-function sceneCloud(item: CandidateItem): string {
+export function sceneCloud(item: CandidateItem): string {
   const v = item.scene_cloud_cover.value;
   return typeof v === "number" ? `${Math.round(v)}% of the whole scene` : "not reported";
 }
 
-function bboxArea(b: Bbox): string {
+export function bboxArea(b: Bbox): string {
   const midLat = (b.s + b.n) / 2;
   const km2 = (b.e - b.w) * 111.32 * Math.cos(midLat * Math.PI / 180) * (b.n - b.s) * 111.32;
   return km2 < 1 ? `${km2.toFixed(2)} km²` : `${Math.round(km2).toLocaleString("en-GB")} km²`;
@@ -95,7 +95,7 @@ const CSP_NAV_ITEMS = [
   { to: "/", label: "Learn", path: "learn", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h5a2 2 0 0 1 2 2v12a1 1 0 0 0-1-1H4z" /><path d="M18 4h-5a2 2 0 0 0-2 2v12a1 1 0 0 1 1-1h5z" /></svg> },
 ];
 
-function NarrowSidebar({ activePath }: { activePath: string }) {
+export function NarrowSidebar({ activePath }: { activePath: string }) {
   return (
     <aside style={{
       width: 112, flexShrink: 0, background: C.ink,
@@ -169,7 +169,7 @@ const primary: CSSProperties = {
   width: "100%", padding: "9px 14px", borderRadius: 8, background: C.ink, color: C.paper,
   border: "none", cursor: "pointer", fontSize: 12, fontWeight: 600, fontFamily: "inherit", textAlign: "left",
 };
-const note: CSSProperties = { fontSize: 11, color: C.body, lineHeight: 1.5, margin: "0 0 6px" };
+export const note: CSSProperties = { fontSize: 11, color: C.body, lineHeight: 1.5, margin: "0 0 6px" };
 
 // ─── Map: area outline, selected scene footprint, selected-observation card ───
 function ObservatoryMap({ bbox, label, selected }: { bbox: Bbox; label: string; selected: Observation | null }) {
@@ -305,7 +305,7 @@ function ObservationRibbon({ rows, selectedKey, onSelect }: { rows: Observation[
 }
 
 // ─── Save (explicit; never automatic) ─────────────────────────────────────────
-function SaveArea({ bbox, label, region, isLoggedIn }: { bbox: Bbox; label: string; region: string; isLoggedIn: boolean }) {
+export function SaveArea({ bbox, label, region, isLoggedIn }: { bbox: Bbox; label: string; region: string; isLoggedIn: boolean }) {
   const navigate = useNavigate();
   const [title, setTitle] = useState(label);
   const [question, setQuestion] = useState("");
@@ -421,7 +421,7 @@ export function PlaceObservatoryPage() {
   }
   function openCompare() {
     if (compareRows.length !== 2 || !selection) return;
-    const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at });
+    const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first });
     setPlaceSelection({ ...selection, compare: [pick(compareRows[0]), pick(compareRows[1])] });
     navigate("/explore/compare");
   }
