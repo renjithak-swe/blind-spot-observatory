@@ -27,6 +27,7 @@ async function open(page: Page, answer: unknown) {
     [URL_]: answer });
   await page.goto(`/investigations/${INV_ID}`);
   await page.getByRole("button", { name: /^Blind Spots/ }).click();
+  await page.getByRole("button", { name: "Observation gaps" }).click();
   await page.getByRole("button", { name: "Assess availability" }).click();
 }
 

@@ -41,5 +41,6 @@ test("Missing map: classes, areas and meaning as a table; total closes on the po
   await expect(table.getByRole("row", { name: /Total/ })).toContainText("within 0.0 %");
   await expect(page.getByText("not validated by a scientific reviewer")).toBeVisible();
   await expect(page.getByText(/It does not detect every blind spot/)).toBeVisible();
+  await page.getByRole("button", { name: "Uncertainty" }).click();
   await expect(page.getByRole("heading", { name: "Contributed limitations" })).toBeVisible();
 });

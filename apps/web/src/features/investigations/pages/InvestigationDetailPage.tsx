@@ -16,10 +16,7 @@ import { ProposalList } from "../../proposals/components/ProposalList";
 import { ProposalForm } from "../../proposals/components/ProposalForm";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
-import { LimitationsPanel } from "../../limitations/components/LimitationsPanel";
-import { MissingMap } from "../../missingness/MissingMap";
-import { TemporalAvailability } from "../../missingness/TemporalAvailability";
-import { AnnotationPanel } from "../../annotations/components/AnnotationPanel";
+import { BlindSpotExplorer } from "../../missingness/BlindSpotExplorer";
 import { ComparisonStudio } from "../components/ComparisonStudio";
 
 const TABS = ["overview", "observations", "discover", "compare", "blind-spots", "interpretations", "observe-next", "governance", "map"] as const;
@@ -308,30 +305,8 @@ export function InvestigationDetailPage() {
         )}
 
         {tab === "blind-spots" && (
-          <div>
-            <div className="page-header">
-              <h2 style={{ fontSize: 16 }}>Blind spots &amp; limitations</h2>
-              <p>
-                Observability limitations and structural blind spots for this investigation.
-                Non-detection must not be interpreted as absence. Unknown values must remain unknown.
-                Absence of a recorded limitation does not mean no blind spots exist — inspect Sensor Passports, coverage data and processing assumptions.
-              </p>
-            </div>
-            <MissingMap investigationId={inv.id} aoiGeojson={inv.aoi?.geometry_geojson} />
-            <TemporalAvailability investigationId={inv.id} hasAoi={!!inv.aoi} />
-            <div className="page-header">
-              <h2 style={{ fontSize: 16 }}>Contributed limitations</h2>
-              <p>Limitations people have recorded, kept apart from the computed missing map above.</p>
-            </div>
-            <LimitationsPanel investigationId={inv.id} />
-            <div style={{ marginTop: 24 }}>
-              <div className="page-header">
-                <h2 style={{ fontSize: 16 }}>Dataset annotations</h2>
-                <p>Spatial, temporal, whole-dataset and processing annotations. Each links to an exact evidence version and carries an epistemic class. Evidence version changes do not silently alter existing annotation context.</p>
-              </div>
-              <AnnotationPanel investigationId={inv.id} />
-            </div>
-          </div>
+          <BlindSpotExplorer investigationId={inv.id} aoiGeojson={inv.aoi?.geometry_geojson} hasAoi={!!inv.aoi}
+            question={primaryQuestion?.question_text ?? null} onCompare={() => setTab("compare")} onObserveNext={() => setTab("observe-next")} />
         )}
 
         {tab === "compare" && (
