@@ -15,6 +15,7 @@ import { ImageCreditsPage } from "./features/welcome/pages/ImageCreditsPage";
 import { GovernancePage, MyContributionsPage, ReviewQueuePage, ReviewRecordPage } from "./features/reviews/ReviewGovernancePage";
 import { PerspectivesGatewayPage } from "./features/perspectives/PerspectivesGatewayPage";
 import { PathwayPage } from "./features/perspectives/PathwayPage";
+import { ProposalDesignPage, ProposalStudioPage, ProposalWorkspacePage } from "./features/proposals/ProposalStudioPages";
 import { HandoffPage } from "./features/handoff/HandoffPage";
 
 export default function App() {
@@ -28,6 +29,9 @@ export default function App() {
         <Route path="/perspectives" element={<PerspectivesGatewayPage />} />
         <Route path="/perspectives/:slug" element={<PathwayPage />} />
         <Route path="/perspectives/:slug/:cid" element={<PathwayPage />} />
+        <Route path="/proposals" element={<ProposalStudioPage />} />
+        <Route path="/proposals/new" element={<ProposalDesignPage />} />
+        <Route path="/proposals/:id" element={<ProposalWorkspacePage />} />
         <Route path="/review" element={<MyContributionsPage />} />
         <Route path="/review/queue" element={<ReviewQueuePage />} />
         <Route path="/review/governance" element={<GovernancePage />} />

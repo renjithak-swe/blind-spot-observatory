@@ -3,7 +3,7 @@
 // there blind spots here?" (filled from the real assessment when there is one, else labelled general);
 // "What might be missing?"; "Coverage at a glance" (class shares of area, NOT confidence: deviation from
 // the mock's confidence rings, D-M06-3); "How could we observe better?". Exits: Many Ways of Knowing
-// (05), Propose an observation (12, via the investigation's Observe-next tab until M11), Back.
+// (05), Propose an observation (12, Screen 12 studio), Back.
 // A guest has no investigation: nothing is computed and nothing is created by arriving here.
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -168,7 +168,7 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
               </label></li>
             ))}
           </ul>
-          <Link to={investigationId ? `/investigations/${investigationId}?tab=observe-next` : "/map"}
+          <Link to={investigationId ? "/proposals/new" : "/map"}
             style={{ display: "inline-block", ...darkCard, padding: "9px 16px", borderRadius: 10, textDecoration: "none", fontSize: 13 }}>
             Propose an observation →
           </Link>
