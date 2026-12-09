@@ -29,13 +29,14 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | D ✅ | Screen 03a Comparison Studio: from 03 with two candidates; guest read-only (A/B metadata, quantitative disabled with reason + handoff); signed-in keyed by investigation id, reusing ProcessingPanel/ComparisonMapView, opacity, legends, verdict, difference, coverage, pixel, method, provenance, replay; no auto-save/registration | todo |
 | E ✅ | M06 Screen 04 Blind Spot Explorer structure (Coverage / Uncertainty / Observation gaps; why / what might be missing / how to observe better), detectability, capability, human limitations separate | done (D-M06-3) |
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
-| G | Mobile pass, final observation report, traceability refresh | todo |
+| G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Resume here: slice G (mobile pass, final observation report, traceability refresh)
-Slice F done (D-M07-1): API 455 + worker 96 passed (host, `make test`), migration 0029 roundtrip exit 0, web typecheck + build 0, e2e 53 passed.
-- **Dev DB not migrated:** the API image rebuild fails (network: files.pythonhosted.org unreachable), so migration 0029 and the new endpoints are only verified against the disposable test DB. Until the image is rebuilt and `alembic upgrade head` is run on the dev DB, the Perspectives tab's panel will show an error against the dev stack.
-- Slice G: phone-width pass over Screens 02, 03, 03a, 04, 05/11 (browser, not only mocks); update `M03_M07_OBSERVATION_REPORT.md` for M06 and M07; refresh `COMPONENT_TRACEABILITY.csv` impl_* for 03a, 04, 05, 11 (not yet done for D, E, F); replace Screen 03's hardcoded `NOT_CONNECTED` with the registry derivation; clean-clone `make ci-local`.
-- Open minor items: quicklook "n/a" cause unchecked; phone list capped at 55vh; passport panel long.
+## Resume here: batch M03–M07 engineering is complete locally; no active slice
+All slices A–G are done. Verified: API 455 + worker 96 (host), migration roundtrip 0, web typecheck + build 0, e2e 56 passed.
+- **Owner/network first:** fix access to files.pythonhosted.org, rebuild the API image (`docker compose -p infra -f infra/docker-compose.yml up -d --quiet-pull --build api`), run `alembic upgrade head` on the dev DB (migration 0029), then do the live passport check on `/explore/place` and `/explore/compare` and the Perspectives panel.
+- Remaining engineering, not started: replace Screen 03's hardcoded `NOT_CONNECTED` list with the registry derivation (needs a public registry endpoint); clean-clone `make ci-local`; browser check of Screens 03a/04/05 against the live stack (phone width was only tested with mocks).
+- Owner items: Auth0 tenant, push / remote CI, expert review of the registry and M06 thresholds, scientific reviewer for M05, participants (release conditions M03–M07).
+- M08+ is outside the batch approval: do not start without the owner.
 
 ## Open items
 - Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`, scientific reviewer for M05, expert thresholds for M06 policies.

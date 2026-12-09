@@ -134,3 +134,17 @@ Cross-zone and unvalidated harmonisation stay unavailable.
 | Six exclusive missingness classes, versioned QA policy, nearest 20 m SCL, footprint and weighted AOI intersections; area partition closes within tolerance (T06, T33) | **Verified** (D-M06-1) | Golden fixture: hand-counted areas within 3 m², 2×2 SCL blocks, AOI past the raster edge. Live 23 Nov 2026: closure 1.6e-7 over 6.010 km². A partition that does not close fails the job |
 | Persist each assessment with method, denominator, scope, exact evidence and mask asset; map and text alternative; contributed limitations separate | **Verified** (D-M06-1) | The manifest `method` is the assessment record; the class raster is stored by checksum; no evidence created; replay reproduced. Missing Map: map plus an equivalent table; contributed limitations under their own heading. `evidence/m06-missing-map.png` |
 | Distinguish incomplete search, no usable observation and unknown quality; detectability is not a probability | **Partial** | Unknown quality is its own class; detectability and capability texts carry no probabilities. Temporal availability (incomplete search, provider failure, missing opportunity) is next |
+
+**M06 update (2026-12-09, slice E, D-M06-3, D-M06-2):** temporal availability (D-M06-2) is verified: search outcome, gaps longer than the nominal revisit labelled "not confirmed", usability per scene, question periods; the server runs the search, nothing is persisted. The Blind Spot Explorer (Screen 04) structure is built: Coverage, Uncertainty (human-recorded limitations and annotations, apart from computed) and Observation gaps views, with why / might-be-missing / observe-better panels. Still open: expert thresholds for the policies (owner), no computed-uncertainty or gap map layers, detectability and capability are text only. No combined confidence figure by design (invariant 7).
+
+## M07 — Questions and Many Ways of Knowing (slice F, D-M07-1)
+
+| DoD criterion | Status | Evidence |
+|---|---|---|
+| Versioned capability registry and question requirements; each match has method, conditions and source reference | **Verified locally** | `registry.json` (version + SHA-256 echoed in each response), migration 0029 (requirements on a new question version, wording untouched); `test_m07_capabilities.py` (registry validity, version rows, unknown property rejected) |
+| Distinguish a potential method from retrieved data or an active proposal; unknown coverage is not absence | **Verified locally** | Six groups; "Methods below are possibilities, not data that exists for this place"; no match returns an explicit unresolved entry; availability derived from `providers.toml`; `ways-of-knowing.spec.ts` |
+| Complete flows in manual mode, retain edits, accessible language | **Partial** | Whole flow works with no AI; each save is a new version. Not done: autosave, rich text, related-question search, visibility choice (M08/M09); screen-reader and contrast checks not automated |
+| Situated and creative knowledge not forced into measurement categories | **Verified locally** | Registry validator rejects measurement-style limits or inference on those entries; UI shows none |
+| Release condition: agree framing with participants | **Open** | Registry is `NOT_VALIDATED`; expert review and participant teach-back are owner items |
+
+Not run on the dev stack: the API image rebuild is blocked by the network, so migration 0029 is applied only to the disposable test DB.

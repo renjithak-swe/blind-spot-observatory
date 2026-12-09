@@ -54,6 +54,8 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 
 ## Test execution ledger
 
+| 2026-12-09 / slice G | `npm run typecheck`; `npm run build`; `npx playwright test` (apps/web) | 0; 0; 0 | 56 passed incl. `phone-layout.spec.ts` (3) | live stack not rebuilt (network) |
+
 | 2026-12-09 / slice F | `make test` (API + worker, host); `make migrate-roundtrip`; `npm run typecheck`; `npm run build`; `npx playwright test` | 0; 0; 0; 0; 0 | API 455 passed, worker 96 passed; 0029 up/down/up ok; e2e 53 passed incl. `ways-of-knowing.spec.ts` | API image rebuild blocked by network; dev DB not migrated |
 
 | 2026-12-09 / slice E | `npm run typecheck`; `npm run build`; `npx playwright test` (apps/web) | 0; 0; 0 | 51 passed incl. new `blindspot-explorer.spec.ts`; missing-map and temporal specs adapted | none for web; API rebuild still blocked by network |
