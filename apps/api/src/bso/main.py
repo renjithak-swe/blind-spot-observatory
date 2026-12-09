@@ -21,18 +21,18 @@ from bso.modules.blindspots.router import router as blindspots_router
 from bso.modules.capabilities.router import router as capabilities_router
 from bso.modules.catalogue.router import router as catalogue_router
 from bso.modules.comparison.router import router as comparison_router
-from bso.modules.contributions.router import router as contributions_router
+from bso.modules.contributions.constellation import router as constellation_router
 from bso.modules.contributions.drafts import router as contribution_drafts_router
+from bso.modules.contributions.router import router as contributions_router
 from bso.modules.evidence.router import router as evidence_router
 from bso.modules.handoff.router import router as handoff_router
 from bso.modules.investigations.router import router as investigations_router
 from bso.modules.limitations.router import router as limitations_router
 from bso.modules.places.router import router as places_router
 from bso.modules.processing.router import router as processing_router
+from bso.modules.proposals.collab import router as proposal_collab_router
 from bso.modules.proposals.router import router as proposals_router
 from bso.modules.provenance.router import router as provenance_router
-from bso.modules.contributions.constellation import router as constellation_router
-from bso.modules.proposals.collab import router as proposal_collab_router
 from bso.modules.reviews.dialogue import router as dialogue_router
 from bso.modules.reviews.router import router as reviews_router
 

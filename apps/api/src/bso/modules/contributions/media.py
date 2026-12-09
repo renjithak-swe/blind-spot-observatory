@@ -22,7 +22,7 @@ TIMEOUT_S = 20
 _CHILD = r"""
 import io, json, sys
 from PIL import Image, ImageOps
-Image.MAX_IMAGE_PIXELS = %d
+Image.MAX_IMAGE_PIXELS = @PX@
 data = sys.stdin.buffer.read()
 try:
     head = data[:8]
@@ -30,11 +30,11 @@ try:
     if kind is None:
         raise ValueError("not a JPEG or PNG file")
     im = Image.open(io.BytesIO(data))
-    if im.format != kind or im.width * im.height > %d:
+    if im.format != kind or im.width * im.height > @PX@:
         raise ValueError("unsupported or oversized image")
     im.load()
     im = ImageOps.exif_transpose(im)
-    im.thumbnail((%d, %d))
+    im.thumbnail((@EDGE@, @EDGE@))
     out = io.BytesIO()
     if kind == "JPEG":
         im.convert("RGB").save(out, "JPEG", quality=85, optimize=True)
@@ -44,7 +44,7 @@ try:
     sys.stdout.buffer.write(out.getvalue())
 except Exception as e:  # decoder errors of any kind: the file is refused, details stay server-side
     sys.stdout.buffer.write((json.dumps({"ok": False}) + "\n").encode())
-""" % (MAX_PIXELS, MAX_PIXELS, MAX_EDGE, MAX_EDGE)
+""".replace("@PX@", str(MAX_PIXELS)).replace("@EDGE@", str(MAX_EDGE))
 
 
 class MediaRejected(ValueError):

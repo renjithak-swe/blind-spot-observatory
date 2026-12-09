@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
@@ -221,7 +221,7 @@ async def submit(contribution_id: UUID, db: DbDep, actor: ActorDep) -> dict[str,
 # ---- sanitised image assets (M08-S2) -----------------------------------------------------------
 
 @router.post("/api/v1/contributions/{contribution_id}/assets", status_code=201)
-async def upload_asset(contribution_id: UUID, db: DbDep, actor: ActorDep, file: UploadFile = File(...), alt_text: str = Form(..., min_length=1, max_length=500)) -> dict[str, Any]:
+async def upload_asset(contribution_id: UUID, db: DbDep, actor: ActorDep, file: Annotated[UploadFile, File()], alt_text: Annotated[str, Form(min_length=1, max_length=500)]) -> dict[str, Any]:
     await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
     st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
     if st != "DRAFT":
