@@ -330,6 +330,7 @@ export function SaveArea({ bbox, label, region, isLoggedIn }: { bbox: Bbox; labe
     return (
       <div role="status">
         <p style={note}>Saved as an investigation. Blind spots and other ways of knowing are worked out there.</p>
+        <Link to={screenPath("compare", savedId)} style={{ display: "block", fontSize: 12, color: C.warn, marginBottom: 6 }}>Open the Comparison Studio →</Link>
         <Link to={screenPath("blind-spots", savedId)} style={{ ...primary, display: "block", textDecoration: "none", marginBottom: 6 }}>Open Blind Spot Explorer →</Link>
         <Link to={screenPath("ways-of-knowing", savedId)} style={{ fontSize: 12, color: C.warn }}>Open Many Ways of Knowing →</Link>
       </div>

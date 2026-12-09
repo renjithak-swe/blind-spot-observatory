@@ -26,6 +26,7 @@ export default function App() {
         <Route path="/explore/blind-spots" element={<BlindSpotExplorerPage />} />
         <Route path="/explore/ways-of-knowing" element={<WaysOfKnowingPage />} />
         <Route path="/explore/question-lab" element={<QuestionLabPage />} />
+        <Route path="/investigations/:id/compare" element={<ComparisonStudioPage />} />
         <Route path="/investigations/:id/blind-spots" element={<BlindSpotExplorerPage />} />
         <Route path="/investigations/:id/ways-of-knowing" element={<WaysOfKnowingPage />} />
         <Route path="/investigations/:id/question-lab" element={<QuestionLabPage />} />

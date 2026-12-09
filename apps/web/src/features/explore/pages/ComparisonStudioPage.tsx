@@ -7,12 +7,19 @@
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { evidenceApi } from "../../evidence/api";
+import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
+import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
+import { ScreenShell, card as shellCard, darkCard, serif } from "../../../shared/components/ScreenShell";
+import { useScreenContext } from "../../../shared/hooks/useScreenContext";
+import { ErrorMessage } from "../../../shared/components/ErrorMessage";
+import { screenPath } from "../../../shared/navigation";
 import { usePlaceSelection, type CompareCandidate } from "../../../shared/map/placeSelection";
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { CandidatePassport } from "../../evidence/components/SensorPassport";
 import { useSession } from "../../../shared/api/useSession";
-import { useNarrow } from "../../../shared/hooks/useNarrow";
-import { SaveArea, NarrowSidebar, C, bboxArea, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
+import { SaveArea, C, bboxArea, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
 
 function Card({ side, cand }: { side: "A" | "B"; cand: CompareCandidate }) {
   const [failed, setFailed] = useState(false);
@@ -44,62 +51,109 @@ function Card({ side, cand }: { side: "A" | "B"; cand: CompareCandidate }) {
   );
 }
 
-export function ComparisonStudioPage() {
-  const selection = usePlaceSelection();
-  const narrow = useNarrow();
-  const session = useSession();
-  const cmp = selection?.compare;
+// Registers the two compared observations as evidence of a saved investigation: an explicit action, never automatic.
+function RegisterPair({ investigationId, pair }: { investigationId: string; pair: [CompareCandidate, CompareCandidate] }) {
+  const qc = useQueryClient();
+  const reg = useMutation({
+    mutationFn: async () => {
+      for (const c of pair) await evidenceApi.register(investigationId, { provider: c.provider, collection: c.collection, provider_item_id: c.itemId });
+    },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
+  });
+  return (
+    <section aria-labelledby="cs-reg" style={shellCard}>
+      <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these two observations into the analysis</h2>
+      <p style={note}>Registering records each scene as evidence of this investigation (a new immutable evidence version with its sensor passport). Nothing is registered until you press the button.</p>
+      <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={reg.isPending || reg.isSuccess} onClick={() => reg.mutate()}>
+        {reg.isPending ? "Registering…" : reg.isSuccess ? "Registered" : "Register both observations as evidence"}
+      </button>
+      {reg.isSuccess && <p role="status" style={note}>Registered. Run NDVI on each below, then compare the two results.</p>}
+      {reg.error && <ErrorMessage error={reg.error} />}
+    </section>
+  );
+}
 
-  if (!selection || !cmp) {
+// Screen 03a. Guest: read-only A/B metadata + quicklooks (nothing computed). Saved investigation
+// (/investigations/:id/compare): the analytical experience in the same screen: viewers, opacity,
+// legends, verdict, difference, coverage, pixel inspection, method, provenance, replay, job states.
+export function ComparisonStudioPage() {
+  const ctx = useScreenContext();
+  const selection = usePlaceSelection();
+  const session = useSession();
+  const invId = ctx.investigationId;
+  const cmp = selection?.compare;
+  const signedIn = session?.authenticated === true;
+  const back = invId ? { to: `/investigations/${invId}`, label: "Back to the investigation" } : { to: "/explore/place", label: "Back to the place" };
+
+  if (!cmp && !invId) {
     return (
-      <div style={{ padding: 32, background: C.paper, minHeight: "100vh" }}>
-        <h1 style={{ fontFamily: "'Playfair Display', Georgia, serif", color: C.ink }}>Comparison Studio</h1>
+      <ScreenShell back={{ to: "/map", label: "Back to the map" }} title="Comparison Studio" subtitle="Do these observations tell the same story?">
         <p role="status" style={note}>No two observations are chosen. The choice is held in memory only and is lost on reload.</p>
         <Link to="/explore/place" style={{ color: C.warn, fontSize: 13 }}>Choose two observations on the place page →</Link>
-        {" · "}<Link to="/map" style={{ color: C.warn, fontSize: 13 }}>Back to map</Link>
-      </div>
+      </ScreenShell>
     );
   }
 
-  const [a, b] = cmp;
-  const sameDay = a.acquiredAt.slice(0, 10) === b.acquiredAt.slice(0, 10);
-  const days = Math.round(Math.abs(Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt)) / 86_400_000);
-  const signedIn = session?.authenticated === true;
+  const place = ctx.label ? { label: ctx.label, detail: selection && !invId ? bboxArea(selection.bbox) : undefined } : undefined;
   const quantReason = signedIn
-    ? "Difference, area statistics and verdict need these scenes registered as evidence in a saved investigation. Save the area below, then register them in its Map tab."
+    ? "Difference, area statistics and verdict need these scenes registered as evidence in a saved investigation. Save the area below, then open this studio from it."
     : "Difference, area statistics and verdict need registered evidence in a saved investigation. Sign in and save the area to run them.";
+  const a = cmp?.[0], b = cmp?.[1];
+  const sameDay = a && b && a.acquiredAt.slice(0, 10) === b.acquiredAt.slice(0, 10);
+  const days = a && b ? Math.round(Math.abs(Date.parse(a.acquiredAt) - Date.parse(b.acquiredAt)) / 86_400_000) : 0;
 
   return (
-    <div style={{ display: "flex", minHeight: "100vh", background: C.sel }}>
-      {!narrow && <NarrowSidebar activePath="/map" />}
-      <main style={{ flex: 1, padding: narrow ? 16 : 24, minWidth: 0 }}>
-        <Link to="/explore/place" style={{ fontSize: 11, color: C.muted, textDecoration: "none" }}>← Back to the place</Link>
-        <h1 style={{ margin: "6px 0 2px", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 30, color: C.ink }}>Comparison Studio</h1>
-        <p style={{ margin: "0 0 4px", fontStyle: "italic", color: C.body }}>Do these observations tell the same story?</p>
-        <p style={{ ...note, marginBottom: 14 }}>{selection.label} · {bboxArea(selection.bbox)} · {selection.origin === "user" ? "user-defined area" : "bounding box of the searched place, not its boundary"}</p>
+    <ScreenShell back={back} title="Comparison Studio" subtitle="Do these observations tell the same story?" place={place} railPath="/investigations">
+      {selection && !invId && <p style={{ ...note, marginBottom: 14 }}>{selection.label} · {bboxArea(selection.bbox)} · {selection.origin === "user" ? "user-defined area" : "bounding box of the searched place, not its boundary"}</p>}
 
-        <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-          <Card side="A" cand={a} />
-          <Card side="B" cand={b} />
-        </div>
-
-        <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-          <section aria-label="Observation timeline" style={{ flex: 2, minWidth: 260, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
-            <h2 style={{ margin: "0 0 6px", fontSize: 13, color: C.ink }}>Observation timeline</h2>
+      {cmp && a && b && (
+        <>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
+            <Card side="A" cand={a} />
+            <Card side="B" cand={b} />
+          </div>
+          <section aria-label="Observation timeline" style={{ ...shellCard, marginBottom: 14 }}>
+            <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Observation timeline</h2>
             <p style={note}>A: {formatDate(a.acquiredAt)} · B: {formatDate(b.acquiredAt)}</p>
             <p style={note}>{sameDay ? "Both were acquired on the same day, possibly by different sensors." : `${days} day${days === 1 ? "" : "s"} apart. Change in between is not observed by either; a gap is not "unchanged".`}</p>
           </section>
+        </>
+      )}
 
-          <section aria-label="Quantitative comparison" style={{ flex: 3, minWidth: 260, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 12, padding: 14 }}>
-            <h2 style={{ margin: "0 0 6px", fontSize: 13, color: C.ink }}>Overlay, area comparison and difference map</h2>
-            <button type="button" disabled aria-describedby="quant-reason" style={{ padding: "7px 12px", borderRadius: 8, border: `1px solid ${C.line}`, background: C.sel, color: C.muted, cursor: "not-allowed", fontFamily: "inherit" }}>
-              Compare quantitatively
-            </button>
-            <p id="quant-reason" style={{ ...note, marginTop: 8 }}>Not available yet: {quantReason}</p>
-            <SaveArea bbox={selection.bbox} label={selection.label} region={selection.region} isLoggedIn={signedIn} />
+      {invId ? (
+        <div style={{ display: "grid", gap: 14 }}>
+          {cmp && signedIn && <RegisterPair investigationId={invId} pair={cmp} />}
+          <section aria-label="Overlay and compare" style={shellCard}>
+            <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Overlay &amp; compare</h2>
+            <p style={note}>Side-by-side viewers with independent legends, opacity and pixel inspection, from finished results of this investigation. Opacity is display only and does not change analytical values.</p>
+            <ComparisonMapView investigationId={invId} />
+          </section>
+          <section aria-label="Area comparison and difference" style={shellCard}>
+            <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Area comparison &amp; difference map</h2>
+            <p style={note}>Processing jobs, the scientific compatibility verdict (with the reason for any refusal), the supported difference, common valid coverage, method, provenance and replay.</p>
+            <ProcessingPanel investigationId={invId} />
+          </section>
+          <section aria-label="Key insights" style={shellCard}>
+            <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Key insights</h2>
+            <p style={note}>Insights are the verdicts and areas computed above, not written for you. An optical index and radar backscatter are different quantities and are not subtracted. Cloud in optical imagery can hide change; see the <Link to={screenPath("blind-spots", invId)} style={{ color: C.warn }}>Blind Spot Explorer</Link>.</p>
           </section>
         </div>
-      </main>
-    </div>
+      ) : (
+        <section aria-label="Quantitative comparison" style={shellCard}>
+          <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Overlay, area comparison and difference map</h2>
+          <button type="button" disabled aria-describedby="quant-reason" style={{ padding: "7px 12px", borderRadius: 8, border: `1px solid ${C.line}`, background: C.sel, color: C.muted, cursor: "not-allowed", fontFamily: "inherit" }}>
+            Compare quantitatively
+          </button>
+          <p id="quant-reason" style={{ ...note, marginTop: 8 }}>Not available yet: {quantReason}</p>
+          {selection && <SaveArea bbox={selection.bbox} label={selection.label} region={selection.region} isLoggedIn={signedIn} />}
+        </section>
+      )}
+
+      <section style={{ ...darkCard, borderRadius: 14, marginTop: 14 }} aria-label="Something different">
+        <h2 style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18 }}>Something different?</h2>
+        <p style={{ fontSize: 12, margin: "0 0 8px" }}>Add your observation, annotation or question.</p>
+        <Link to={screenPath("question-lab", invId)} style={{ color: C.paper, fontSize: 13 }}>Ask a question →</Link>
+      </section>
+    </ScreenShell>
   );
 }

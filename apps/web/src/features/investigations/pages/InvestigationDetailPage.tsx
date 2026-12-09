@@ -17,7 +17,6 @@ import { ProposalForm } from "../../proposals/components/ProposalForm";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
 import { screenPath } from "../../../shared/navigation";
-import { ComparisonStudio } from "../components/ComparisonStudio";
 
 const TABS = ["overview", "observations", "discover", "compare", "blind-spots", "interpretations", "observe-next", "governance", "map"] as const;
 type Tab = typeof TABS[number];
@@ -306,13 +305,7 @@ export function InvestigationDetailPage() {
 
         {tab === "blind-spots" && <Navigate to={screenPath("blind-spots", inv.id)} replace />}
 
-        {tab === "compare" && (
-          <ComparisonStudio
-            investigationId={inv.id}
-            invTitle={inv.title ?? inv.slug}
-            aoi={inv.aoi}
-          />
-        )}
+        {tab === "compare" && <Navigate to={screenPath("compare", inv.id)} replace />}
 
         {tab === "interpretations" && (
           <div>
