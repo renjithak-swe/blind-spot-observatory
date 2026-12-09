@@ -17,3 +17,8 @@
 - Final deliverable: `docs/implementation/M08_M12_PARTICIPATION_REPORT.md`.
 - At each module end: independent review that asks specifically "has the product experience been silently simplified?"
 - Persist state after every coherent slice.
+
+## Amendment 2026-12-09 (D-B-3, D-B-4)
+- **G19 continuous execution** supersedes the "stop at ~50% context" convention (it existed only in agent auto-memory, not in any project doc, skill or hook). No stopping for thresholds, slice/module ends, handoff updates or permission re-asks.
+- **Recommendation integration** is in scope for Phase A: question-specific deterministic recommendations using the question's structured requirements, authorised investigation context, observations, missingness assessments, temporal availability, sensor limits and the versioned registry; no semantic understanding of free text is claimed; guest recommendations are labelled general.
+- **Imagery** standing approval per G18 asset policy; `docs/product/ASSET_PROVENANCE.md`.

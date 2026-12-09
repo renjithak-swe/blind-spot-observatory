@@ -107,6 +107,12 @@ Rules:
 ## G18 — Product design and navigation fidelity (D-B-1)
 Original mockups (`docs/product/original-mockups/`), the interactive prototype and `docs/product/SCREEN_NAVIGATION_CONTRACT.md` are product contracts. Before any user-facing slice, look at the mockup image; after, compare the rendered app with it. Do not merge distinct screens, mount a screen part in an unrelated tab, or silently drop controls. Record deviations. Detail: MASTER_IMPLEMENTATION_GUIDE G18; approval: `docs/implementation/M08_M12_BATCH_APPROVAL.md`.
 
+## G19 — Continuous execution (D-B-3)
+~50% context is a checkpoint, not a stop. Commit, update SESSION_HANDOFF/PROJECT_STATE, let auto-compaction run, resume. Never ask for a new session or end an approved batch because of a threshold. Stop only for the conditions in MASTER_IMPLEMENTATION_GUIDE G19. Imagery: standing approval for licence-cleared assets with `docs/product/ASSET_PROVENANCE.md` (G18, D-B-4).
+
+## Compact Instructions
+When compacting, preserve: approved batch (`M08_M12_BATCH_APPROVAL.md`) and scope; active slice and remaining slices (see SESSION_HANDOFF); branch, HEAD, uncommitted changes; latest verification results and unresolved defects; accepted decisions (DECISION_LOG D-B-1..4); G17, G18, G19; scientific invariants; security/governance limits (no push/deploy/real data/M13+); the exact next action. After compaction read `docs/implementation/SESSION_HANDOFF.md` and continue; do not replan or repeat audits.
+
 ## Mandatory vertical-slice product delivery
 
 BSO is a user-facing research observatory, not a backend-only engineering project.
