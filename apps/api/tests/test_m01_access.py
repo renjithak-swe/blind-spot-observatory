@@ -79,6 +79,16 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/disagreements/{disagreement_id}"): "visible",
     ("POST", "/api/v1/disagreements/{disagreement_id}/claim-links"): "write",
     ("POST", "/api/v1/contributions"): "write",
+    # M08-S1 private drafts: owner-only, deny by default
+    ("GET", "/api/v1/consent/options"): "public",
+    ("POST", "/api/v1/contribution-drafts"): "write",
+    ("GET", "/api/v1/me/contribution-drafts"): "authenticated",
+    ("GET", "/api/v1/contributions/{contribution_id}/draft"): "owner",
+    ("PUT", "/api/v1/contributions/{contribution_id}/draft"): "owner",
+    ("DELETE", "/api/v1/contributions/{contribution_id}/draft"): "owner",
+    ("GET", "/api/v1/contributions/{contribution_id}/revisions"): "owner",
+    ("GET", "/api/v1/contributions/{contribution_id}/disclosure-preview"): "owner",
+    ("POST", "/api/v1/contributions/{contribution_id}/submit"): "owner",
     ("GET", "/api/v1/contributions/{contribution_id}"): "visible",
     ("POST", "/api/v1/contributions/{contribution_id}/consent"): "owner",
     ("GET", "/api/v1/contributions/{contribution_id}/evidence-links"): "visible",
@@ -252,14 +262,15 @@ def _url(path: str, ids: dict[str, str]) -> str:
 
 
 def _private(method: str) -> list[tuple[str, str]]:
-    return [(m, p) for (m, p), cls in INVENTORY.items() if m == method and cls != "public"]
+    # "owner" GETs (M08 drafts) are owner-only reads, covered by tests/test_m08_drafts.py; these generic tests assume reader-visible GETs.
+    return [(m, p) for (m, p), cls in INVENTORY.items() if m == method and cls != "public" and not (method == "GET" and cls == "owner")]
 
 
 @pytest.mark.parametrize("who", ["b", "guest"])
 async def test_outsiders_cannot_read_by_direct_id(scene: Any, who: str) -> None:
     """Horizontal: every private GET, with ids that really exist, is the same 404 as a missing id."""
     for _, path in _private("GET"):
-        if path == "/api/v1/investigations":
+        if path in ("/api/v1/investigations", "/api/v1/me/contribution-drafts"):  # lists of the caller's own items
             continue
         r = await scene[who].get(_url(path, scene["ids"]))
         assert r.status_code == 404, (who, path, r.status_code)

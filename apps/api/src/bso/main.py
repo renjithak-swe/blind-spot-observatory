@@ -22,6 +22,7 @@ from bso.modules.capabilities.router import router as capabilities_router
 from bso.modules.catalogue.router import router as catalogue_router
 from bso.modules.comparison.router import router as comparison_router
 from bso.modules.contributions.router import router as contributions_router
+from bso.modules.contributions.drafts import router as contribution_drafts_router
 from bso.modules.evidence.router import router as evidence_router
 from bso.modules.handoff.router import router as handoff_router
 from bso.modules.investigations.router import router as investigations_router
@@ -99,6 +100,7 @@ app.include_router(limitations_router)
 app.include_router(investigations_router)
 app.include_router(comparison_router)
 app.include_router(contributions_router)
+app.include_router(contribution_drafts_router)
 app.include_router(proposals_router)
 app.include_router(provenance_router)
 app.include_router(reviews_router)
