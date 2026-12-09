@@ -5,33 +5,33 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 **Updated:** 2026-12-09 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
 
 ## Standing approval: read first
-**`M03_M07_BATCH_APPROVAL.md` (D-B-0) is active.** It covers continuous execution through M07:
-- no per-slice or per-module approval;
-- stop only for its §14 reasons;
-- no push and no deployment;
-- not M08+, not M15.
+- `M03_M07_BATCH_APPROVAL.md` (D-B-0) plus **§17 amendment (D-VS-1)**.
+- Every user-facing slice ships backend and UI together, per MASTER_IMPLEMENTATION_GUIDE **G17**.
+- No push, no deploy, no real participant data, no M08+. No routine approval requests.
 
-## Done
-- Foundation, M03, M04, M05 verified locally (report: `M03_M07_OBSERVATION_REPORT.md`). M05 reviewer release condition open.
-- M06-S1 spatial missingness + Missing Map (D-M06-1).
-- **M06-S2 temporal availability (D-M06-2)**: `POST /api/v1/investigations/{id}/temporal-availability`, pure classifier `modules/blindspots/temporal.py` (policy `s2-l2a-temporal/1`), UI section under the Missing Map. Verified: tests, e2e, live endpoint, real UI.
+## Vertical-slice plan (D-VS-1); update the status as each slice lands
+| Slice | Scope | Status |
+|---|---|---|
+| A | Rule persisted + audit of Screens 01–03a in `COMPONENT_TRACEABILITY.csv` impl_* columns | done |
+| B | Screen 02 `/map`: coordinate N/S/E/W + centre/radius editor (keyboard, resize, inline errors, no silent repair), touch drag, time window (02-05, ≤365 d guest), honest source list (no fake dots), Layers button, place bbox labelled as "bounding box of <place>" → user-defined area after edits, explicit confirm → Screen 03 | next |
+| C | Screen 03 Place Observatory: own route, identifiable; complete discovery (no truncation hidden, failure ≠ no scenes), not-configured sources, selectable ribbon + table, quicklook preview labelled, candidate Sensor Passport (inspect + build_passport, "not registered"), Key Insights without scene-cloud area claims, links to compare / blind spots / ways of knowing, explicit save | todo |
+| D | Screen 03a Comparison Studio: from 03 with two candidates; guest read-only (A/B metadata, quantitative disabled with reason + handoff); signed-in keyed by investigation id, reusing ProcessingPanel/ComparisonMapView, opacity, legends, verdict, difference, coverage, pixel, method, provenance, replay; no auto-save/registration | todo |
+| E | M06 Screen 04 Blind Spot Explorer structure (Coverage / Uncertainty / Observation gaps; why / what might be missing / how to observe better), detectability, capability, human limitations separate | todo |
+| F | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | todo |
+| G | Mobile pass, final observation report, traceability refresh | todo |
 
-## Owner decision (2026-12-09, D-M03-5)
-- Polygon drawing on /map: not now. The selection box is now draggable (done, verified).
-- Mockup 03a (Comparison Studio) has no standalone screen. `/explore/compare` is 03-observatory. The 03a pieces are in an investigation's Map tab. Building 03a as its own screen is not approved yet.
-
-## Active task: M06 close-out
-Next: the remaining M06 items from approval §8:
-- detectability;
-- capability limitations;
-- human-identified limitations kept separate (these already exist as texts and panels; check them against §8);
-- then the M06 section in `M03_M07_OBSERVATION_REPORT.md`;
-- then M07.
-
-Open scientific items: expert validation of `s2-l2a-missingness/1` and `s2-l2a-temporal/1` thresholds; T27 teach-back with participants.
+## Known defects to fix (from the audit)
+- Screen 03 (`/explore/compare`):
+  - a failed discovery reads "No scenes found";
+  - only 20 items are read, and the truncation is hidden;
+  - scene cloud cover is averaged into an area claim;
+  - the eye toggle is dead;
+  - "Explore comparison" silently creates an investigation;
+  - the links go to `/investigations`.
+- Screen 02: fake source dots; dead Layers button; "try entering coordinates" with no coordinate entry; mouse-only drag.
 
 ## Open items
-- Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`, scientific reviewer for M05.
+- Owner actions, tracked only: Auth0 tenant, push / remote CI, Docker build-cache cleanup, rotation of the secrets in `apps/api/.env`, scientific reviewer for M05, expert thresholds for M06 policies.
 - Clean-clone `make ci-local` at the batch's final HEAD.
 
 ## Dev stack

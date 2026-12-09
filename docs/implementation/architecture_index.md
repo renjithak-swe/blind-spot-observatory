@@ -11,12 +11,13 @@ Read this at session start. Open only the rows for the current task. For Markdow
 | [API contracts](../architecture/API_CONTRACTS.md) | Target operation contracts |
 | [ADRs](../architecture/adr/README.md) | A01–A19 decisions; status mapping D-S1-9, updated D-F-7 |
 | [Product components](../product/PRODUCT_COMPONENTS.md) | Screen requirements |
-| [Component traceability](../product/COMPONENT_TRACEABILITY.csv) | UI/API/module mappings |
+| [Component traceability](../product/COMPONENT_TRACEABILITY.csv) | UI/API/module mappings + `impl_*` implementation status per component (D-VS-1) |
+| [Original mockups](../product/original-mockups/) | Approved screens 01–16 (02 map, 03 observatory, 03a comparison, 04 blind spot, …) |
 | [Original feature traceability](../product/ORIGINAL_FEATURE_TRACEABILITY.csv) | Features preserved from original designs |
 | [Interactive product](../product/BSO_Fellowship_Interactive.html) | Illustrative interaction reference |
 | [Roadmap](ROADMAP.md) | Dependency order, acceptance tests T01–T36 |
 | [Definition of Done](BSO_Module_Definition_of_Done.md) | Module completion contract |
-| [Master guide](MASTER_IMPLEMENTATION_GUIDE.md) | Requirements digest G1–G16 (see map below) |
+| [Master guide](MASTER_IMPLEMENTATION_GUIDE.md) | Requirements digest G1–G17 (see map below); **G17 = mandatory vertical-slice delivery (D-VS-1)** |
 | [Master prompt (verbatim)](MASTER_PROMPT_ORIGINAL.md) · [Reconciliation](MASTER_PROMPT_RECONCILIATION.md) | Source of G1–G16; conflicts R1–R12 |
 | [Project state](PROJECT_STATE.md) · [Handoff](SESSION_HANDOFF.md) · [Decisions](DECISION_LOG.md) | Live memory |
 | [M00 report](M00_REPORT.md) | Environment, baseline, DoD assessment, M01/M02 slice plan, commit lists |
@@ -29,7 +30,7 @@ Read this at session start. Open only the rows for the current task. For Markdow
 | Science: calibration, comparison, blind spots, products | G7 |
 | AuthN/Z, consent, withdrawal, spatial privacy, raster/tiles | G9 (+ A09, A10, A18, A19, A06) |
 | AI features | G8 |
-| UI work | G10 (+ PRODUCT_COMPONENTS, traceability CSVs) |
+| UI work / any user-facing slice | G10, **G17** (+ PRODUCT_COMPONENTS, traceability CSVs, original mockups) |
 | Architecture change / new dependency or infra | G5, G13 |
 | Capability inventory / status wording | G4 |
 | Test and verification commands | G16 |

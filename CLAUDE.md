@@ -104,3 +104,32 @@ Rules:
 
 - **UI/UX Skills**: For all frontend and map UI work, apply `impeccable` for visual polish and layout density, `emil-design-eng` for micro-interactions, drawers, and transitions, and `shadcn` for accessible UI primitives—keeping chrome neutral so it never competes with MapLibre/TiTiler map layers.
 
+## Mandatory vertical-slice product delivery
+
+BSO is a user-facing research observatory, not a backend-only engineering project.
+
+For every user-facing feature, implement the relevant database changes, domain logic, API contracts, frontend components, interactions, authorization and integration tests within the same coherent delivery slice.
+
+Do not defer frontend implementation until all backend modules are complete.
+
+Before implementing a user-facing slice, inspect the corresponding original mockup, interactive prototype, product requirements and component traceability entries.
+
+A user-facing feature is not complete merely because its API exists, its backend tests pass or an isolated component has been created.
+
+Completion requires:
+
+- The intended screen or workspace is reachable.
+- The original product functionality is preserved.
+- The relevant UI components are implemented and mounted.
+- User interactions work.
+- The UI consumes the actual API.
+- Loading, empty, error, unavailable and permission states are handled.
+- Applicable accessibility requirements are met.
+- The integrated user journey is verified through browser tests.
+
+Backend-only infrastructure slices are permitted where no user-facing functionality is involved.
+
+Do not substitute a simplified dashboard, API-only implementation or disconnected demonstration for an approved product screen.
+
+Follow the vertical-slice delivery workflow in MASTER_IMPLEMENTATION_GUIDE.md.
+

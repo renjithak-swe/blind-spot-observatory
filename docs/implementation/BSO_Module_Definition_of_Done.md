@@ -2,6 +2,24 @@
 
 Proposed acceptance criteria; not completion claims. Use with the architecture dossier and dependency roadmap. All modules require recorded test execution, documented scope, failure states and review of applicable release conditions.
 
+## All modules with user-facing functionality (added D-VS-1, 2026-12-09)
+
+These conditions add to each module's own criteria below. They apply to M03–M14 and to any user-facing part of M15–M17. A backend-complete module with missing required screens remains **product-incomplete**.
+
+- All applicable original product components are accounted for in `COMPONENT_TRACEABILITY.csv`.
+- The intended screens or workspaces are implemented and reachable; navigation works.
+- Components are mounted and use the actual API.
+- Relevant user actions work.
+- Scientific and provenance information is displayed.
+- Permission boundaries are enforced in the UI and the API.
+- Loading, error, empty and unavailable states are handled.
+- Responsive and accessible interaction is verified (keyboard, non-drag and touch alternatives for spatial input).
+- The browser journey is tested against the real application.
+- Design fidelity to the original mockup is reviewed with screenshots.
+- Traceability is updated.
+
+Track separately: engineering infrastructure · backend · frontend · integrated product · release readiness (MASTER_IMPLEMENTATION_GUIDE G17).
+
 ## M00 — Baseline & co-design
 
 **Priority:** M00 P0  

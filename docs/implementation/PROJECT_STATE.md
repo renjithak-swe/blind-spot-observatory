@@ -40,6 +40,18 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M16 P1 | M09 + enabled modules | Missing | See inventory |
 | M17 P2 | evidence of need + relevant gates | Missing | See inventory |
 
+## Product integration summary (D-VS-1; per-component detail in `docs/product/COMPONENT_TRACEABILITY.csv` impl_* columns)
+
+Five dimensions per module (G17): infra · backend · frontend · integrated product · release.
+
+| Module | Infra | Backend | Frontend | Integrated product | Release |
+|---|---|---|---|---|---|
+| M03 (Screens 01–02) | done | done | partial: no coordinate/radius editor, no time window, touch drag missing, dead Layers button, fake source dots | partial (audit 2026-12-09) | blocked: participants |
+| M04 (Screen 03) | done | done | partial: Screen 03 shows truncated/failed discovery as fact, passport not reachable for candidates, no not-configured sources | partial | blocked: participants |
+| M05 (Screen 03a) | done | done | pieces inside the investigation Map tab only; no standalone Comparison Studio | partial | blocked: scientific reviewer |
+| M06 (Screen 04) | done | S1, S2 done | Missing Map + Temporal sections in Blind Spots tab; not yet the 04 screen structure | partial | blocked: expert thresholds |
+| M07 (Screen 05) | — | partial | partial | not audited | — |
+
 ## Test execution ledger
 
 | Date / commit | Command | Exit code | Result / evidence | Blocker |

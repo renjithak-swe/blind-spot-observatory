@@ -171,3 +171,33 @@ A capability may carry one status class plus the last two as flags. M00 inventor
 | Lint / types | `uv run --frozen ruff check …`; `PYTHONPATH=apps/api/src:worker/src uv run --frozen mypy …` (pre-existing debt, H3) | repo root |
 
 Tests write and delete rows: never point `BSO_TEST_DATABASE_URL` at data you want to keep.
+
+## G17. Mandatory vertical-slice product delivery (owner decision D-VS-1, 2026-12-09; all remaining modules)
+Applies to every slice that introduces or changes a user-facing feature, in M03–M17. Backend-only slices remain allowed for infrastructure, migrations, security internals and worker mechanisms that add no user-facing feature. G10–G12 still apply; this adds to them.
+
+**Workflow, per user-facing feature:**
+1. Inspect the original approved screen: `docs/product/original-mockups/`, `BSO_Fellowship_Interactive.html`, `PRODUCT_COMPONENTS.md`, both traceability CSVs, screen API contracts.
+2. List its components and expected interactions.
+3–5. Identify the database entities, domain services and API contracts it needs.
+6. Reuse existing code where it fits.
+7. Implement the missing backend.
+8. Implement the UI.
+9. Connect it to the real APIs. No mock data in the app.
+10. Handle loading, empty, error, unavailable and unauthorized states.
+11. Verify the scientific and security requirements.
+12. Test the integrated journey in a real browser (Playwright): desktop and mobile, keyboard, a11y, real API responses, failure states.
+13. Compare the rendered screen with the approved mockup (screenshots inspected).
+14. Update `COMPONENT_TRACEABILITY.csv` (implementation columns).
+15. Commit the verified slice.
+16. Continue with the next dependency-ready slice.
+
+**Rules:**
+- Do not build several user-facing backend modules and postpone their UI.
+- An API, passing backend tests or an unmounted component is not a feature.
+- Do not reinterpret the product as a generic dashboard. Keep the Living Atlas identity and every intended feature. Show what is unavailable as unavailable.
+- Do not delete a test because new behaviour contradicts it. Decide whether the behaviour legitimately changed, then update it and keep regression coverage.
+- Deterministic fixtures for regression tests; real-data journeys verified separately.
+
+**Implementation status vocabulary** (traceability `impl_status`): Fully integrated and verified · Integrated but unverified · UI implemented, API missing · API implemented, UI missing · Component exists but is not mounted · Partially implemented · Not implemented · Blocked by a documented external dependency.
+
+**Completion is tracked in five separate dimensions** per module: engineering infrastructure · backend · frontend · integrated product · release readiness (plus G12's validation and governance dimensions).

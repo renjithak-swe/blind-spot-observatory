@@ -605,3 +605,15 @@ Then proceed through M03, M04, M05, M06 and M07 without requesting further routi
 Persist this batch approval so that context compaction or a new session does not interrupt the authorized implementation sequence.
 
 The goal is a functioning, scientifically defensible and integrated observation experience—not a collection of disconnected APIs, screens or mocked demonstrations.
+
+## 17. Amendment, 2026-12-09: vertical-slice product delivery (D-VS-1)
+
+The owner amended this batch. Backend and UI are delivered together in every user-facing slice (MASTER_IMPLEMENTATION_GUIDE G17; DoD "All modules with user-facing functionality"). Scope added to this batch:
+- Audit Screens 01, 02, 03 and 03a against the original designs, in `COMPONENT_TRACEABILITY.csv`.
+- Complete Screen 02 (Map and Area Selection). Keep the draggable box. Add touch and keyboard/non-drag alternatives, resizing if the design needs it, coordinate entry, explicit confirmation, and the transition to the Place Observatory.
+- Make Screen 03 (Place Observatory) the integrated product experience, directly reachable.
+- Implement Screen 03a (Comparison Studio / Many Eyes Lens), entered from the Place Observatory, reusing the M05 processing and compatibility APIs.
+- Deliver M06 (Blind Spot Explorer) and M07 (Many Ways of Knowing, Question Lab) as backend plus UI.
+- Update the final observation report.
+
+Still excluded: push, deployment, real participant data, M08+. No routine approval requests.
