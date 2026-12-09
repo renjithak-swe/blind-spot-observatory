@@ -18,6 +18,7 @@ const EPI: Record<string, string> = { EMPIRICAL: "Empirical", INFERRED: "Inferre
 // Review state and status are shown as the two separate facts they are.
 const STATUS: Record<string, string> = { SUBMITTED: "Submitted", UNDER_REVIEW: "Under review", ACCEPTED: "Accepted", NEEDS_REVISION: "Clarification requested", REJECTED: "Declined", RESTRICTED: "Restricted", WITHDRAWAL_REQUESTED: "Withdrawal requested", WITHDRAWN: "Withdrawn", PARTIALLY_WITHDRAWN: "Partly withdrawn" };
 const REVIEW: Record<string, string> = { NOT_REVIEWED: "Not reviewed", UNDER_REVIEW: "Under review", REVIEWED: "Reviewed", DISPUTED: "Disputed", WITHDRAWN: "Withdrawn" };
+const OUTCOME: Record<string, string> = { ACCEPTED: "Reviewer: accepted", NEEDS_REVISION: "Reviewer asks for clarification", REJECTED: "Reviewer: declined", DISPUTED: "Reviewer: disputed", RESTRICTED: "Reviewer: restricted" };
 const STAGES = [["SUBMITTED", "Contribution submitted"], ["UNDER_REVIEW", "Context-appropriate review"], ["DONE", "Publish with context · Request clarification · Restrict or decline"], ["ONGOING", "Ongoing stewardship: dialogue, revisions, withdrawal"]] as const;
 const chip = (t: string, warn = false) => <span style={{ fontSize: 11, padding: "2px 9px", borderRadius: 999, background: warn ? "#F6E4C4" : C.sel, color: C.ink, border: `1px solid ${C.line}` }}>{t}</span>;
 const when = (iso: string) => iso.slice(0, 10);
@@ -40,7 +41,7 @@ function Frame({ children }: { children: React.ReactNode }) {
 function Row({ c }: { c: MyContribution }) {
   return <li style={{ ...card, listStyle: "none" }}>
     <Link to={`/review/contributions/${c.id}`} style={{ fontFamily: serif, fontSize: 18, color: C.ink }}>{TYPE[c.contribution_type] ?? c.contribution_type} · {when(c.created_at)}</Link>
-    <div style={{ margin: "4px 0", display: "flex", gap: 6, flexWrap: "wrap" }}>{chip(STATUS[c.status] ?? c.status, c.status === "NEEDS_REVISION")}{chip(REVIEW[c.review_state] ?? c.review_state)}{chip(EPI[c.epistemic_class] ?? c.epistemic_class)}{c.messages > 0 && chip(`Dialogue (${c.messages})`)}</div>
+    <div style={{ margin: "4px 0", display: "flex", gap: 6, flexWrap: "wrap" }}>{chip(STATUS[c.status] ?? c.status, c.status === "NEEDS_REVISION")}{chip(REVIEW[c.review_state] ?? c.review_state)}{chip(EPI[c.epistemic_class] ?? c.epistemic_class)}{c.latest_outcome && chip(OUTCOME[c.latest_outcome] ?? c.latest_outcome, c.latest_outcome === "NEEDS_REVISION")}{c.messages > 0 && chip(`Dialogue (${c.messages})`)}</div>
     <p style={{ margin: 0, fontSize: 13, color: C.body }}>{c.snippet || "(no text)"}</p>
     <div style={{ fontSize: 11, color: C.muted }}>in {c.investigation_title}</div></li>;
 }

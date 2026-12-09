@@ -15,6 +15,7 @@ test("my contributions, record with separate status and review state, dialogue, 
   await page.goto("/review");
   await expect(page.getByRole("heading", { name: "How do we care for shared knowledge?" })).toBeVisible();
   await expect(page.getByText("Clarification requested")).toBeVisible();
+  await expect(page.getByText("Reviewer asks for clarification")).toBeVisible();
   await expect(page.getByText("Not reviewed")).toBeVisible();          // review state is its own fact
   await page.getByRole("link", { name: /Observation · 2025-04-10/ }).click();
   await expect(page.getByRole("heading", { name: "Original contribution" })).toBeVisible();
