@@ -50,3 +50,4 @@ apps/web/playwright-report/
 apps/web/.unverified-assets/
 # Production secrets for compose (M02-S2B); only prod.env.example is tracked
 prod.env
+.mcp.json

@@ -306,7 +306,11 @@ async def update_investigation_status(
     _valid = {"DRAFT", "ACTIVE", "UNDER_REVIEW", "ARCHIVED"}
     if status not in _valid:
         raise HTTPException(status_code=422, detail=f"status must be one of {sorted(_valid)}")
-    await policy.require_investigation(db, actor, investigation_id, "write")
+    await policy.require_investigation(db, actor, investigation_id, "write", lock=True)
+    current = (await db.execute(text("SELECT status FROM bso.investigation WHERE id = CAST(:id AS uuid)"),
+                                {"id": str(investigation_id)})).scalar_one()
+    if "ARCHIVED" in (status, current):  # archiving and restoring are owner-only, like DELETE
+        await policy.require_investigation(db, actor, investigation_id, "own")
     await db.execute(
         text("UPDATE bso.investigation SET status = :status, updated_at = now() WHERE id = CAST(:id AS uuid)"),
         {"id": str(investigation_id), "status": status},

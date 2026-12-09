@@ -186,3 +186,8 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - **Coordinate editor** still edits a rectangle; applying it replaces a drawn polygon (the panel says so).
 - **Place search provider:** unchanged. Free OpenStreetMap Nominatim stays (only OSM-based services are free). Apartments and shops are found only if mapped in OSM. A commercial geocoder needs a key and is not built.
 
+### D-SEC-1 (2026-12-09): security audit run-1 (quick profile, source-only) and fixes
+- Four reviewers (authz, uploads/TiTiler/SSRF, web client, infra/CI); report kept outside the repo. Partial coverage; findings were re-read by the parent, not re-verified by fresh agents.
+- **Fixed:** CSP on the SPA server (`apps/web/nginx.conf`; not exercised by the e2e suite, which serves via vite preview, so check on first nginx build); `logout_url` accepted only as https or same-origin; archiving/restoring an investigation via PATCH is owner-only (an EDITOR could bypass owner-only DELETE; test added); temporal-availability needs write; image decode runs in a thread, 2 at a time, upload rate-limited; experiment create/replay rate-limited; MinIO console off in prod; `.mcp.json` ignored.
+- **Open, owner to schedule:** consent audience/precision enforced on read; legacy contribution create and post-submit consent/evidence edits; withdrawal state machine; reviewer revoke lock; investigation field limits and creation rate limit; annotation/limitation geometry validation; evidence version_number leak; place-search broker fairness (fallbacks cost upstream calls); STAC redirect/byte cap; least-privilege DB roles; dev-default compose; cap_drop for db/minio; separate CSRF HMAC key.
+

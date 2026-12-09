@@ -144,6 +144,7 @@ class JobDetail(BaseModel):
     "/api/v1/processing-experiments",
     response_model=CreateExperimentResponse,
     status_code=201,
+    dependencies=[admission.rate_limit("experiments", lambda: admission.Limit(30, 10))],
 )
 async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
     await policy.require_investigation(db, actor, body.investigation_id, "write")
@@ -674,7 +675,7 @@ _REPLAYABLE = {("sentinel2_ndvi", "2.0.0"), ("ndvi_difference", "1.0.0"), ("miss
 
 
 @router.post("/api/v1/processing-experiments/{experiment_id}/replay", response_model=CreateExperimentResponse,
-             status_code=201)
+             status_code=201, dependencies=[admission.rate_limit("experiments", lambda: admission.Limit(30, 10))])
 async def create_replay(experiment_id: UUID, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
     """A replay experiment (T34): same inputs and area, parent = the replayed experiment. Queue it
     like any experiment; the worker pins inputs to the recorded versions and compares results."""

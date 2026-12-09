@@ -31,7 +31,10 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Latest (D-UX-1, D-UX-2; uncommitted on this branch)
+## Latest: security fixes D-SEC-1 (audit run-1 partial; open items in DECISION_LOG D-SEC-1)
+Committed on this branch; pushing is the owner's job (the guard blocks it for the agent). Not ported to `main`.
+
+## Earlier (D-UX-1, D-UX-2; committed)
 UI batch from the owner: README prod section removed; place-search fallback (`matched_query`); 25 km no longer a default (about 4.4 km square); 5-day default period; area-visibility prompt; NDVI/Radar "not live" dialog; compare 2–8; landing hero; polygon draw + handles (`shared/map/areaGeometry.ts`). Verified: API 496, worker 96, unit 18, e2e 87, typecheck/build 0. **Gotcha:** serving the web on 4173 needs the API started with `PUBLIC_BASE_URL=http://localhost:4173`, else handoff returns `Origin check failed`. Kill any stale `vite preview` on 4173 by PID before Playwright. **Next:** owner decides commit; whether to port to `main` (scrubbed reviewer branch); no push.
 
 ## Resume here: M08–M12 built; live verification pending (approval `M08_M12_BATCH_APPROVAL.md`, G17–G19)

@@ -72,6 +72,8 @@ export async function signOut(): Promise<void> {
   csrf = null;
   const body = res.ok ? await res.json().catch(() => ({})) as { logout_url?: string | null } : {};
   // The provider's own session ends too, if it offers RP-initiated logout (URL built by the API).
-  if (body.logout_url) window.location.assign(body.logout_url);
+  // Only an https (or same-origin) URL is followed: never a javascript: or data: URL from a response.
+  const dest = body.logout_url ? new URL(body.logout_url, window.location.origin) : null;
+  if (dest && (dest.protocol === "https:" || dest.origin === window.location.origin)) window.location.assign(dest.href);
   else changed();
 }
