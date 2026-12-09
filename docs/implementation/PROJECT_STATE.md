@@ -299,3 +299,5 @@ Report: [M01_M02_FOUNDATION_REPORT.md](M01_M02_FOUNDATION_REPORT.md). **M01 and 
 
 ## Standing approval: M03–M07 batch (2026-12-08, D-B-0)
 **Active.** [`M03_M07_BATCH_APPROVAL.md`](M03_M07_BATCH_APPROVAL.md): continuous execution through M07 without per-slice approval. The foundation closure finishes first. Not M08+, not M15; no push or deployment.
+
+| 2026-12-09 / D-B-2 Phase A part 1 `1e1dba6` | `uv run --frozen pytest tests/test_m07_capabilities.py tests/test_m01_access.py` (test DB recreated); `npm run typecheck`; `npx playwright test --workers=2` (fixture, mocked API); `node .claude/skills/run-bso/journey.mjs` (real stack: API rebuilt, dev identity) | 0; 0; 0; 0 | API 23 passed; e2e 60 passed (default parallelism flaked, passes at 2 workers); journey wrote 16 screenshots, real question save succeeded | **Supersedes** earlier "built" status of Screens 04/05/11 (D-B-1). Not done: 03a analytics, 03 registry sources, 01 How BSO works, hero imagery, independent review, `make ci-local` |
