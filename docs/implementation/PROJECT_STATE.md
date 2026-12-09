@@ -27,7 +27,7 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | M03 P0 | M01,M02 | Engineering verified locally (S1a–S3, D-M03-1..4); T24 partial (no contrast/screen-reader automation); release condition open (participants) | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) §M03 |
 | M04 P0 | M03,M02 | Engineering verified locally (S1–S4b, D-M04-1..6): T02, T03, raster study adopted, passport, source previews, T22 live | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M04; [RASTER_ACCESS_STUDY.md](RASTER_ACCESS_STUDY.md); open items for M05 in D-M04-6 |
 | M05 P0 | M04,M02 | Engineering verified locally (S1–S5, D-M05-1..6); T33 edge weighting partial (to M06); reviewer release condition open | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M05 |
-| M06 P0 | M05 | In progress: S1 spatial missingness + Missing Map verified (D-M06-1); temporal availability next | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M06 |
+| M06 P0 | M05 | In progress: S1 spatial missingness + Missing Map (D-M06-1) and S2 temporal availability (D-M06-2) verified locally; M06 report section next | [M03_M07_OBSERVATION_REPORT.md](M03_M07_OBSERVATION_REPORT.md) M06 |
 | M07 P0 | M06 | Partial | See inventory |
 | M08 P0 | M01,M07 | Partial | See inventory |
 | M09 P0 | M08,M01 | Unsafe (C1, C2) | See inventory |
@@ -158,6 +158,8 @@ All statuses below mean **not assessed in this ledger**, not that the existing i
 | 2026-12-09 / M06-S1 commit | `make test` ; ratchet ; typecheck ; build ; unit ; e2e | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 96 worker (5 missingness golden); 8 unit; 38 e2e (Missing Map table). First e2e run: 4 `@lifecycle` dev-server tests timed out cold under parallel load; alone 5/5 passed, full rerun 38 passed | — |
 | 2026-12-09 / M06-S1 commit | `make storage-check` | 0 | 0 failed in 363 s: missingness on the real scene closes (1.6e-7), no evidence created, categorical tile 200, replay reproduced | — |
 | 2026-12-09 / M06-S1 commit | real UI (dev stack): Blind Spots → Assess a scene → map + table | 0 | 30 s; 601.00 ha usable on 29 Oct 2026; `evidence/m06-missing-map.png` | — |
+| 2026-12-09 / M06-S2 | `make test` ; ratchet ; typecheck ; build ; e2e | 0 ; 0 ; 0 ; 0 ; 0 | 446 API (7 new in `test_m06_temporal.py`) + 96 worker; ratchet ruff 41 / mypy 55 unchanged; 40 e2e (2 new `temporal.spec.ts`) | — |
+| 2026-12-09 / M06-S2 | live endpoint (dev stack, Earth Search) + real UI (Blind Spots → Assess availability) | 0 | 12 acquisitions / 46 d and 89 / 1 y, both complete, no false gaps after the tolerance fix; UI rendered, no page errors | — |
 | 2026-12-09 / M05-S5 review fixes | `make test` ; ratchet ; typecheck ; unit ; e2e ; `make storage-check` | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 91 worker; 8 unit; 37 e2e (masked pixel "not 0"); storage-check 0 failed in 212 s incl. real point inspection (valid 0.8805 = raster; masked null; other account 404) | — |
 | 2026-12-09 / M05-S5 review fixes | real UI (dev stack): layer About (method, provenance, limitations); Compare tab Split shows real layers | 0 | `evidence/m05-layer-about.png`, `evidence/m05-compare-tab-split.png` | — |
 | 2026-12-09 / M05-S5 commit | `make test` ; ratchet ; typecheck ; build ; unit ; e2e | 0 ; 0 ; 0 ; 0 ; 0 ; 0 | 439 API + 91 worker; 8 unit (tile retry); 36 e2e (compare form allowed / refused) | — |

@@ -62,6 +62,8 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/investigations/{investigation_id}/evidence"): "write",
     ("GET", "/api/v1/investigations/{investigation_id}/limitations"): "visible",
     ("GET", "/api/v1/investigations/{investigation_id}/processing-jobs"): "visible",
+    # M06-S2: a read of the investigation, but signed in only: it calls an upstream provider.
+    ("POST", "/api/v1/investigations/{investigation_id}/temporal-availability"): "visible",
     ("GET", "/api/v1/investigations/{investigation_id}/proposals"): "visible",
     ("GET", "/api/v1/investigations/{investigation_id}/questions"): "visible",
     ("GET", "/api/v1/claims/{claim_id}"): "visible",

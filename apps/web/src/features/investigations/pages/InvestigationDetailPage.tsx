@@ -18,6 +18,7 @@ import { ComparisonMapView } from "../../processing/components/ComparisonMapView
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
 import { LimitationsPanel } from "../../limitations/components/LimitationsPanel";
 import { MissingMap } from "../../missingness/MissingMap";
+import { TemporalAvailability } from "../../missingness/TemporalAvailability";
 import { AnnotationPanel } from "../../annotations/components/AnnotationPanel";
 import { ComparisonStudio } from "../components/ComparisonStudio";
 
@@ -314,6 +315,7 @@ export function InvestigationDetailPage() {
               </p>
             </div>
             <MissingMap investigationId={inv.id} aoiGeojson={inv.aoi?.geometry_geojson} />
+            <TemporalAvailability investigationId={inv.id} hasAoi={!!inv.aoi} />
             <div className="page-header">
               <h2 style={{ fontSize: 16 }}>Contributed limitations</h2>
               <p>Limitations people have recorded, kept apart from the computed missing map above.</p>
