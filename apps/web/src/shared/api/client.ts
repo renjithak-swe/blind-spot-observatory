@@ -21,10 +21,10 @@ async function send(path: string, init: RequestInit | undefined, refresh: boolea
 }
 
 /** A binary response (an image) from a POST, with the same session and CSRF handling. */
-export async function apiBlob(path: string, init?: RequestInit): Promise<Blob> {
+export async function apiBlob(path: string, init?: RequestInit): Promise<{ blob: Blob; headers: Headers }> {
   const res = await send(path, init, false);
   if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`);
-  return res.blob();
+  return { blob: await res.blob(), headers: res.headers };
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {

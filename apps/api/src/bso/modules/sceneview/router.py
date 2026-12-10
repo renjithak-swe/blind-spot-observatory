@@ -89,4 +89,5 @@ async def scene_view(body: SceneViewRequest) -> Response:
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         log.warning("scene view failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="The picture service is unavailable right now.") from exc
-    return Response(r.content, media_type="image/png")
+    # Names the record the picture was made from (Sentinel-2 ids differ between the two services).
+    return Response(r.content, media_type="image/png", headers={"X-Source-Item": dict(params)["item"]})

@@ -27,7 +27,8 @@ async def _call(sensor: str, item_id: str):  # noqa: ANN202
 async def test_sentinel_picks_the_same_tile_and_removes_the_baseline_offset(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[httpx.Request] = []
     _service(monkeypatch, seen)
-    assert (await _call("sentinel2", "S2A_44QKK_20261208_0_L2A")).body == b"png"
+    out = await _call("sentinel2", "S2A_44QKK_20261208_0_L2A")
+    assert out.body == b"png" and "_T44QKK_" in out.headers["x-source-item"]
     q = seen[-1].url.params
     assert "_T44QKK_" in q["item"] and q["rescale"] == "1000,4000"
     assert seen[-1].url.host == "planetarycomputer.microsoft.com"

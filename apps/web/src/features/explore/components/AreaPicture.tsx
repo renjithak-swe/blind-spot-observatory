@@ -17,10 +17,12 @@ export function AreaPicture({ collection, itemId, aoi, side, fallback }: { colle
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!q.data) return;
-    const next = URL.createObjectURL(q.data);
+    const next = URL.createObjectURL(q.data.blob);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [q.data]);
+  const source = q.data?.headers.get("X-Source-Item");
+  const year = /_(20\d{2})\d{4}/.exec(source ?? itemId)?.[1] ?? "";
   const note: React.CSSProperties = { margin: 0, padding: "6px 14px", fontSize: 11, lineHeight: 1.5 };
   if (q.isError) return <><p role="status" style={note}>No picture of your area for this scene right now. This says nothing about the place.</p>{fallback}</>;
   if (!url) return <p role="status" style={note}>Loading the picture of your area…</p>;
@@ -29,7 +31,8 @@ export function AreaPicture({ collection, itemId, aoi, side, fallback }: { colle
       <img src={url} alt={`Observation ${side}: the selected area in true colour`} style={{ width: "100%", display: "block", background: "#1A3A2C" }} />
       <figcaption style={note}>
         Rectangle around your area, {sensor === "landsat" ? "30" : "10"} m grid, same brightness settings for both sensors. Blank parts are outside the scene.
-        Rendered by Microsoft Planetary Computer from {sensor === "landsat" ? "USGS Landsat" : "Copernicus Sentinel-2"} data. Display only, not evidence.
+        Rendered by Microsoft Planetary Computer. {sensor === "landsat" ? "Landsat data courtesy of the U.S. Geological Survey." : `Contains modified Copernicus Sentinel data ${year}.`} Display only, not evidence.
+        {source && <span style={{ display: "block", overflowWrap: "anywhere" }}>Picture made from record {source}.</span>}
       </figcaption>
     </figure>
   );
