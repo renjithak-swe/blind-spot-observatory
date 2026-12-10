@@ -19,6 +19,7 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | `04-blindspot.jpg` | Blind Spot Explorer | investigation → Blind Spots tab | **built (slice E)**: Coverage / Uncertainty / Observation gaps views, why / might-be-missing / observe-better panels; no confidence rings by design (D-M06-3) **D-AN-1:** "What next?" panel; also works for a guest. | D-AN-1 |
 | `05-redesign-storyboard.jpg`, `11-explorer.jpg` | Many Ways of Knowing + Question Lab (storyboard 05, Question Lab 11) | investigation → Perspectives tab, top panel | **built (slice F)**: question + optional requirements saved as a new version, six deterministic groups, registry version shown, no AI (D-M07-1) **D-AN-1:** what the scenes cannot tell, in "What remains unanswered?". | D-AN-1 |
 | `06-gateway.jpg`, `07`–`10`, `12`–`16` | Perspectives, roles, proposals, collective, governance, living investigation, atlas | various / none | outside M03–M07 | — |
+| `16-atlas.jpg` | Unanswered Atlas | `/atlas` | shell only, no data (D-NAV-1) | D-NAV-1 |
 
 ## Vertical-slice plan (D-VS-1); update the status as each slice lands
 | Slice | Scope | Status |
@@ -31,7 +32,10 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Latest: observation analysis slice A built (D-AN-1)
+## Latest: rail destinations, Stewardship link, atlas shell (D-NAV-1)
+`/atlas` (mockup 16) is a layout with no data; `/review/governance` (mockup 14) reached from the new Stewardship item. Not on `main`, not pushed. Next stays slice B (HLS).
+
+## Earlier: observation analysis slice A built (D-AN-1)
 Commits 9d23fe1, 968d087, 4e3de1a and the one after. Review fixes pass tests but were not re-reviewed.
 Next: slice B (HLS) in `OBSERVATION_ANALYSIS_PLAN.md`. Not on `main`, not pushed.
 Open: `places.spec.ts` unknown-landmark test is flaky; not checked whether it predates this slice.

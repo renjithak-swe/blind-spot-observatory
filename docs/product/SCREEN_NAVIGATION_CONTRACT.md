@@ -9,6 +9,9 @@ Source of truth for routes, entries, exits and context. Mockups: `docs/product/o
 - **Back/forward:** all screens are client routes; browser back returns to the previous screen. **Refresh:** saved-investigation routes restore from the server; guest routes lose the in-memory selection and show an explicit "choose a place" state with a link to `/map`. **Deep link:** an unknown or unauthorised investigation id shows the API error (404/403), not data.
 - **Unavailable pathways** (screens not built yet) are shown as disabled with the reason, never as dead links.
 
+## Left rail (D-NAV-1)
+Explore → 02 `/map` · Investigate → 04 `/explore/blind-spots` · Contribute → 06 `/perspectives` · Stewardship → 14 `/review/governance` · Learn → 16 `/atlas`. One list (`shared/components/rail.tsx`). Investigate screens also link to `/investigations` ("Saved investigations").
+
 ## Main experiences
 | ID | Mockup / prototype | Route | Parent | Entry points | Exit points | Guest | Signed-in | Empty / unavailable | Built |
 |---|---|---|---|---|---|---|---|---|---|
@@ -28,7 +31,7 @@ Source of truth for routes, entries, exits and context. Mockups: `docs/product/o
 | 13 Collective Perspectives | `13-collective.jpg` | `/investigations/:id/perspectives` (M12) | investigation | 05, 14 | source screens | — | — | — | yes (M12) |
 | 14 Review, Dialogue & Governance (+14M, 14R, 14W) | `14-governance.jpg` | `/review/...` (M09) | — | contribution status, steward queue | 13 | — | — | — | yes (M09) |
 | 15 Living Investigation | `15-investigation.jpg` | `/investigations/:id` | 03 / 04 | list, save | all above | — | owner/members | — | yes (tabs; not the mock composition) |
-| 16 Unanswered Atlas | `16-atlas.jpg` | `/atlas` (M14, out of scope) | 01 | 01 | — | — | — | — | no |
+| 16 Unanswered Atlas | `16-atlas.jpg` | `/atlas` | 01 | rail Learn | 02 (search a place), How BSO works | layout and world map | same | nothing published: no pins, counts or example inquiries (publication is M13/M14) | shell only (D-NAV-1) |
 
 ## Actionable components (Screens 04, 05, 11)
 | Screen | Component | Destination or action |

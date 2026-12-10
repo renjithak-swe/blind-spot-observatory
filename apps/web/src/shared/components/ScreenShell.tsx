@@ -21,6 +21,7 @@ export function ScreenShell({ back, title, subtitle, kicker, place, children, ra
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
           <div>
             <Link to={back.to} style={{ fontSize: 12, color: C.muted, textDecoration: "none" }}>← {back.label}</Link>
+            {railPath === "/investigations" && <Link to="/investigations" style={{ fontSize: 12, color: C.warn, textDecoration: "none", marginLeft: 16 }}>Saved investigations →</Link>}
             {kicker && <div style={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: C.body, marginTop: 8 }}>{kicker}</div>}
             <h1 style={{ margin: "4px 0 2px", fontFamily: serif, fontSize: narrow ? 28 : 40, color: C.ink, fontWeight: 600 }}>{title}</h1>
             <p style={{ margin: "0 0 14px", fontFamily: serif, fontStyle: "italic", fontSize: narrow ? 15 : 19, color: C.body }}>{subtitle}</p>

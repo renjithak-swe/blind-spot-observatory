@@ -263,3 +263,8 @@ Read in a headless browser: planetarycomputer.microsoft.com/terms ("Supplemental
 - **sentinel-1-rtc:** the dataset page says "A Planetary Computer account is required to retrieve SAS tokens". An anonymous token request returned 200 on this date; we use it with no account. Working is not permission.
 - Not reviewed in full: the Microsoft Services Agreement the supplemental terms link to; licences of the source data (the dataset pages say "Proprietary" for sentinel-2-l2a, landsat-c2-l2, hls2-s30, CC-BY-4.0 for sentinel-1-rtc).
 - Open (owner): accept for a non-commercial research demo, or replace. Radar: get an account or remove before any deployment.
+
+### D-NAV-1 (2026-12-10): rail destinations, Stewardship item, atlas shell (owner request)
+- Investigate, Contribute and Learn no longer go to `/investigations` or `/`; see the contract's Left rail section. Stewardship added.
+- Screen 16 approved by the owner as a screen only. It holds no data: no public projection exists, so no pins, counts or example cards (ROADMAP M14: no invented pins). M14 itself stays not approved.
+- Deviations: mockup 16 highlights Explore, the app highlights Learn; mockup 14's rail has no Stewardship item; the atlas uses the satellite basemap, not the illustrated map; focus cards and topic chips are not selectable; no search box, notifications or avatar. Governance tab now shows lifecycle, transparency and principles; the review record panel stays on the record page.
