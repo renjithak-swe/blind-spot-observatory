@@ -64,7 +64,7 @@ class TemporalRequest(BaseModel):
                  settings.discovery_per_minute, settings.discovery_per_minute))])
 async def temporal_availability(investigation_id: UUID, body: TemporalRequest, db: DbDep,
                                 actor: ActorDep, providers: ProvidersConfigDep) -> dict[str, Any]:
-    await policy.require_investigation(db, actor, investigation_id)
+    await policy.require_investigation(db, actor, investigation_id, "write")  # it records an assessment
     try:
         provider_cfg = providers.get(body.provider)
         collection = provider_cfg.collection(body.collection)

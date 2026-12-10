@@ -11,6 +11,7 @@ attribution only.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from typing import Annotated, Any
@@ -20,7 +21,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from bso import policy
+from bso import admission, policy
 from bso.auth import ActorDep
 from bso.db.session import DbDep
 from bso.modules.contributions import media, pathways
@@ -220,7 +221,12 @@ async def submit(contribution_id: UUID, db: DbDep, actor: ActorDep) -> dict[str,
 
 # ---- sanitised image assets -----------------------------------------------------------
 
-@router.post("/api/v1/contributions/{contribution_id}/assets", status_code=201)
+# The decode runs in a resource-limited child process; at most two run at once so one account cannot starve the API.
+_DECODE_SLOTS = asyncio.Semaphore(2)
+
+
+@router.post("/api/v1/contributions/{contribution_id}/assets", status_code=201,
+             dependencies=[admission.rate_limit("upload", lambda: admission.Limit(20, 12))])
 async def upload_asset(contribution_id: UUID, db: DbDep, actor: ActorDep, file: Annotated[UploadFile, File()], alt_text: Annotated[str, Form(min_length=1, max_length=500)]) -> dict[str, Any]:
     await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
     st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
@@ -233,7 +239,8 @@ async def upload_asset(contribution_id: UUID, db: DbDep, actor: ActorDep, file: 
         raise HTTPException(status_code=422, detail="Describe the image in a few words (alternative text)")
     raw = await file.read(media.MAX_UPLOAD_BYTES + 1)  # bounded read; the client's filename and Content-Type are ignored
     try:
-        clean = media.sanitize(raw)
+        async with _DECODE_SLOTS:
+            clean = await asyncio.to_thread(media.sanitize, raw)  # blocking subprocess: never on the event loop
     except media.MediaRejected as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     row = (await db.execute(text("""INSERT INTO bso.contribution_asset (contribution_id, media_type, width, height, byte_size, sha256, alt_text, data)

@@ -459,3 +459,18 @@ async def test_shared_evidence_versions_are_scoped_per_investigation(monkeypatch
         r = await b.post("/api/v1/provenance/derived-from", {"derived_evidence_version_id": bv, "source_evidence_version_id": av,
                                                              "derivation_method": "x"})
         assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_editor_cannot_archive_or_restore_an_investigation(scene: Any) -> None:
+    """Archiving is owner-only (as DELETE is): an EDITOR could otherwise hide or revive the owner's investigation."""
+    inv = scene["ids"]["inv"]
+    async with db() as s:
+        await s.execute(text("UPDATE bso.investigation_membership SET role = 'EDITOR' WHERE investigation_id = CAST(:i AS uuid)"), {"i": inv})
+    editor, owner = scene["viewer"], scene["a"]
+    url = f"/api/v1/investigations/{inv}/status"
+    assert (await editor.c.patch(url, params={"status": "UNDER_REVIEW"}, headers=editor.h)).status_code == 200  # ordinary edits stay allowed
+    assert (await editor.c.patch(url, params={"status": "ARCHIVED"}, headers=editor.h)).status_code == 403
+    assert (await owner.c.patch(url, params={"status": "ARCHIVED"}, headers=owner.h)).status_code == 200
+    assert (await editor.c.patch(url, params={"status": "ACTIVE"}, headers=editor.h)).status_code in (403, 404)  # cannot revive it
+    assert (await owner.c.patch(url, params={"status": "ACTIVE"}, headers=owner.h)).status_code == 200
