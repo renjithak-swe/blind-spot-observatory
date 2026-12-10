@@ -268,3 +268,11 @@ Read in a headless browser: planetarycomputer.microsoft.com/terms ("Supplemental
 - Investigate, Contribute and Learn no longer go to `/investigations` or `/`; see the contract's Left rail section. Stewardship added.
 - Screen 16 approved by the owner as a screen only. It holds no data: no public projection exists, so no pins, counts or example cards (ROADMAP M14: no invented pins). M14 itself stays not approved.
 - Deviations: mockup 16 highlights Explore, the app highlights Learn; mockup 14's rail has no Stewardship item; the atlas uses the satellite basemap, not the illustrated map; focus cards and topic chips are not selectable; no search box, notifications or avatar. Governance tab now shows lifecycle, transparency and principles; the review record panel stays on the record page.
+
+### D-SEC-3 (2026-12-10): security re-check of code added after D-SEC-2 (52bc427..c360d18)
+Source review by the author of the code (not independent), plus dependency audit. No critical or high finding. No code changed.
+- **Medium, open:** the area's bounding box of a saved (private) investigation goes to Microsoft Planetary Computer from `/coverage` and `/scene-views` (and read windows to AWS from `/terrain/summary`), named on screen but with no consent step.
+- **Medium, open:** public `/scene-views` has no concurrency cap; `/coverage` (up to 16 upstream calls each) and `/terrain` queue without a time limit; with `--no-proxy-headers` everyone behind a reverse proxy shares one rate-limit bucket.
+- **Low, open:** `coverage._read` lets GDAL pick the driver for downloaded bytes (pin GTiff); `sceneview`/`coverage` check response size after the whole download.
+- **Checked, no finding:** item ids matched in full before any URL; fixed upstream hosts, redirects off; no investigation id on the new public routes; new processing check runs after the membership check; signed query kept out of URLs, errors and logs (API log had no outbound bbox URL); no HTML sinks; no secret in new commits; `npm audit` 0; `pip-audit` none known.
+- **Not covered:** container image scan, live attack testing, the D-SEC-2 open items.
