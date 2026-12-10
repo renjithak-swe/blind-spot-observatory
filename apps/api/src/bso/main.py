@@ -29,6 +29,7 @@ from bso.modules.handoff.router import router as handoff_router
 from bso.modules.investigations.router import router as investigations_router
 from bso.modules.limitations.router import router as limitations_router
 from bso.modules.places.router import router as places_router
+from bso.modules.sceneview.router import router as scene_view_router
 from bso.modules.terrain.router import router as terrain_router
 from bso.modules.processing.router import router as processing_router
 from bso.modules.proposals.collab import router as proposal_collab_router
@@ -98,6 +99,7 @@ async def _validation_error(_request: Request, exc: RequestValidationError) -> J
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 app.include_router(auth_router)
 app.include_router(terrain_router)
+app.include_router(scene_view_router)
 app.include_router(catalogue_router)
 app.include_router(evidence_router)
 app.include_router(processing_router)

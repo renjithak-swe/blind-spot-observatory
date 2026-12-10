@@ -217,3 +217,9 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 ### D-UX-4 (2026-12-10): Landsat and Sentinel-2 can be compared together (details only)
 - Landsat rows have the compare tick; the Comparison Studio shows both side by side (date, platform, instrument, scene cloud, Sensor Passport) and states that they are different instruments (10 m vs 30 m nominal).
 - No quicklook, NDVI or difference map for Landsat: its pixels are not read (requester-pays source). Reverses the "no compare tick for another sensor" rule of D-SRC-1.
+
+### D-SRC-3 (2026-12-10): Area pictures from Microsoft Planetary Computer in the Comparison Studio
+- `POST /api/v1/scene-views` (public, rate-limited): true-colour PNG of one Sentinel-2 or Landsat scene cut to the area's bounding rectangle, both with surface reflectance 0 to 0.3 so they can be looked at side by side. Partly reverses D-UX-4 (Landsat now has a picture; still no NDVI or difference).
+- Through our API, so the browser never sends the area to Microsoft; the server does (the bounding rectangle only). Anonymous access; fixed host; item ids must match the provider formats.
+- Display only: not evidence, not registered, not reproducible (the service may change its rendering).
+- **Not verified:** Planetary Computer terms of use (page is script-rendered; not retrieved). Its data-catalogue repository was archived 2026-11-10. **Check the terms before any deployment.** A failure shows "no picture right now" and blocks nothing else.

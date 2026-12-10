@@ -20,6 +20,13 @@ async function send(path: string, init: RequestInit | undefined, refresh: boolea
   return fetch(path, { ...init, headers, credentials: "same-origin" });
 }
 
+/** A binary response (an image) from a POST, with the same session and CSRF handling. */
+export async function apiBlob(path: string, init?: RequestInit): Promise<Blob> {
+  const res = await send(path, init, false);
+  if (!res.ok) throw new ApiError(res.status, `${res.status} ${res.statusText}`);
+  return res.blob();
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let res = await send(path, init, false);
   // A sign-in in another tab rotates the session, so this tab's CSRF token is stale: refresh once.

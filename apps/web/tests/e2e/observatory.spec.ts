@@ -247,8 +247,12 @@ test("a Landsat scene can be selected from the list or the timeline, and the tim
   // A Landsat scene and a Sentinel-2 scene can be compared together, with the limits stated.
   await page.getByRole("checkbox", { name: "Compare Landsat 9, 05 Dec 2026" }).check();
   await page.getByRole("checkbox", { name: "Compare Sentinel-2A, 23 Nov 2026" }).check();
+  // Landsat has no picture (service failure), Sentinel-2 does: one failure does not hide the other.
+  await page.route("**/api/v1/scene-views", (r) => r.request().postDataJSON().sensor === "landsat" ? r.fulfill({ status: 502, json: { detail: "unavailable" } }) : r.fallback());
   await page.getByRole("button", { name: "Compare observations →" }).click();
   await expect(page.getByRole("region", { name: "Observation A" })).toContainText("Landsat 9");
   await expect(page.getByRole("region", { name: "Observation B" })).toContainText("Sentinel-2A");
   await expect(page.getByRole("note")).toContainText("different instruments");
+  await expect(page.getByRole("region", { name: "Observation A" })).toContainText("No picture of your area");
+  await expect(page.getByRole("img", { name: "Observation B: the selected area in true colour" })).toBeVisible();
 });

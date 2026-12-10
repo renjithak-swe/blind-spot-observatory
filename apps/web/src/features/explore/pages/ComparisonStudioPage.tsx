@@ -19,14 +19,23 @@ import { usePlaceSelection, type CompareCandidate } from "../../../shared/map/pl
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { CandidatePassport } from "../../evidence/components/SensorPassport";
 import { useSession } from "../../../shared/api/useSession";
-import { areaLabel, type Area } from "../../../shared/map/areaGeometry";
+import { AreaPicture } from "../components/AreaPicture";
+import { areaLabel, areaPolygon, type Area } from "../../../shared/map/areaGeometry";
 import { SaveArea, C, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
 
-function Card({ side, cand }: { side: string; cand: CompareCandidate }) {
+function Card({ side, cand, area }: { side: string; cand: CompareCandidate; area?: Area }) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const thumb = itemThumbnailUrl(cand.item);
   const instrument = cand.item.instrument.value == null ? "unknown" : String(cand.item.instrument.value);
+  const quicklook = <>
+      <div style={{ background: C.ink, minHeight: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {thumb && !failed
+          ? <img src={thumb} alt={`Provider quicklook of observation ${side}: whole scene`} referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", maxHeight: 280, objectFit: "cover" }} />
+          : <span role="img" aria-label="Quicklook unavailable" style={{ color: C.muted, fontSize: 12 }}>Quicklook unavailable</span>}
+      </div>
+      {thumb && !failed && <p style={{ ...note, padding: "6px 14px 0", color: C.muted }}>Provider quicklook: whole scene, display only, not evidence.</p>}
+  </>;
   return (
     <section aria-label={`Observation ${side}`} style={{ flex: 1, minWidth: 260, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 12, overflow: "hidden" }}>
       <header style={{ padding: "12px 14px", borderBottom: `1px solid ${C.line}` }}>
@@ -35,12 +44,9 @@ function Card({ side, cand }: { side: string; cand: CompareCandidate }) {
         <div style={{ fontSize: 11, color: C.body }}>{formatDate(cand.acquiredAt)} · instrument {instrument}</div>
         <div style={{ fontSize: 11, color: C.body }}>Scene cloud: {sceneCloud(cand.item)} (scene-wide, not this area)</div>
       </header>
-      <div style={{ background: C.ink, minHeight: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {thumb && !failed
-          ? <img src={thumb} alt={`Provider quicklook of observation ${side}: whole scene`} referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", maxHeight: 280, objectFit: "cover" }} />
-          : <span role="img" aria-label="Quicklook unavailable" style={{ color: C.muted, fontSize: 12 }}>Quicklook unavailable</span>}
-      </div>
-      {thumb && !failed && <p style={{ ...note, padding: "6px 14px 0", color: C.muted }}>Provider quicklook: whole scene, display only, not evidence.</p>}
+      {area
+        ? <AreaPicture collection={cand.collection} itemId={cand.itemId} aoi={areaPolygon(area)} side={side} fallback={thumb ? quicklook : undefined} />
+        : quicklook}
       <div style={{ padding: "0 14px 12px" }}>
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           style={{ background: "none", border: "none", padding: 0, color: C.warn, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
@@ -129,11 +135,11 @@ export function ComparisonStudioPage() {
           {hasLandsat && (
             <p role="note" style={{ ...note, marginBottom: 14 }}>
               {mixed ? "Sentinel-2 (10 m nominal grid) and Landsat (30 m nominal grid) are different instruments. Compare their dates, cloud and sensor passports; a visible difference may come from the sensor, not the ground. " : ""}
-              Landsat pixels are not read here: no quicklook, NDVI or difference map for Landsat scenes.
+              The pictures are for looking only: no NDVI or difference map is computed for Landsat scenes.
             </p>
           )}
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} />)}
+            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} area={selection ? selArea : undefined} />)}
           </div>
           <section aria-label="Observation timeline" style={{ ...shellCard, marginBottom: 14 }}>
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Observation timeline</h2>

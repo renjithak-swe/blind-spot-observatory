@@ -1,0 +1,36 @@
+/**
+ * True-colour picture of one scene, cut to the selected area, so two sensors can be looked at side by side.
+ * Display only: rendered by Microsoft Planetary Computer through our API, never evidence.
+ */
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiBlob } from "../../../shared/api/client";
+
+export function AreaPicture({ collection, itemId, aoi, side, fallback }: { collection: string; itemId: string; aoi: { type: string; coordinates: unknown }; side: string; fallback?: React.ReactNode }) {
+  const sensor = collection.startsWith("landsat") ? "landsat" : "sentinel2";
+  const q = useQuery({
+    queryKey: ["scene-view", sensor, itemId, aoi],
+    queryFn: () => apiBlob("/api/v1/scene-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sensor, item_id: itemId, aoi }) }),
+    retry: false,
+    staleTime: Infinity,
+  });
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!q.data) return;
+    const next = URL.createObjectURL(q.data);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [q.data]);
+  const note: React.CSSProperties = { margin: 0, padding: "6px 14px", fontSize: 11, lineHeight: 1.5 };
+  if (q.isError) return <><p role="status" style={note}>No picture of your area for this scene right now. This says nothing about the place.</p>{fallback}</>;
+  if (!url) return <p role="status" style={note}>Loading the picture of your area…</p>;
+  return (
+    <figure style={{ margin: 0 }}>
+      <img src={url} alt={`Observation ${side}: the selected area in true colour`} style={{ width: "100%", display: "block", background: "#1A3A2C" }} />
+      <figcaption style={note}>
+        Rectangle around your area, {sensor === "landsat" ? "30" : "10"} m grid, same brightness settings for both sensors. Blank parts are outside the scene.
+        Rendered by Microsoft Planetary Computer from {sensor === "landsat" ? "USGS Landsat" : "Copernicus Sentinel-2"} data. Display only, not evidence.
+      </figcaption>
+    </figure>
+  );
+}

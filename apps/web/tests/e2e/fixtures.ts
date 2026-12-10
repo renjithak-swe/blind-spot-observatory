@@ -72,6 +72,7 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
       if (key === "POST /api/v1/discovery/search" && key in api && route.request().postDataJSON()?.collection === "landsat_c2_l2") {
         return route.fulfill({ json: api.LANDSAT ?? { ...(api[key] as object), collection: "landsat_c2_l2", items: [], total_returned: 0, total_matched: 0, distinct_acquisitions: 0, unknown_identity: 0, truncated: false, outcome: "empty" } });
       }
+      if (key === "POST /api/v1/scene-views") return route.fulfill({ contentType: "image/png", body: PNG_1PX });
       if (key in api) return route.fulfill({ json: api[key] });
       rec.unmocked.push(key);
       return route.fulfill({ status: 404, json: { detail: "not mocked" } });
