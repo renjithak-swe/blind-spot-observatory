@@ -159,7 +159,7 @@ def findings(out: dict[str, Any], passes: list[dict[str, Any]], pair_list: list[
             {"pairs": len(pair_list), "usable_pairs": len(usable)})
 
     if not best or best["clear_share"] < CLEAR_ENOUGH:
-        add("next", "Find a clearer date", "Check older optical scenes for a day that saw this area.",
+        add("next", "Find a clearer date", "Check the other optical scenes of the past year for a day that saw this area.",
             f"No optical date among these saw {pct(CLEAR_ENOUGH)} of the area.", {}, action="find_clearer")
     if not radar and (not best or best["clear_share"] < CLEAR_ENOUGH):
         add("next", "Add a radar scene", "Radar is not stopped by cloud. Tick one on the place page.",
