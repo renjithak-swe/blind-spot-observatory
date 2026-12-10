@@ -127,9 +127,9 @@ export function PictureOverlay({ scenes, aoi }: { scenes: CompareCandidate[]; ao
 }
 
 const ENOUGH = 0.8, BATCH = 8, BATCHES = 3, LOOKBACK_DAYS = 365;
-interface Clearer { best: { share: number; scene: CompareCandidate } | null; checked: number; back: string | null }
+interface Clearer { best: { share: number; scene: CompareCandidate } | null; checked: number; unread: number; back: string | null }
 
-/** Walks back through older optical scenes, three coverage reads at most, until one saw the area. */
+/** Walks back through the other optical scenes of the past year, three coverage reads at most, until one saw the area. */
 export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; onUse?: (c: CompareCandidate) => void }) {
   const search = useMutation({
     mutationFn: async (): Promise<Clearer> => {
@@ -140,13 +140,14 @@ export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; on
         datetime: { start: `${day(start)}T00:00:00Z`, end: `${day(end)}T23:59:59Z` }, maxItems: 100,
       })))).flatMap((r) => r.items).filter((i) => !have.includes(i.provider_item_id))
         .sort((x, y) => y.acquired_at.localeCompare(x.acquired_at)).slice(0, BATCH * BATCHES);
-      let checked = 0;
+      let checked = 0, unread = 0;
       let best = null as Clearer["best"];
       for (let i = 0; i < found.length; i += BATCH) {
         const batch = found.slice(i, i + BATCH);
         const cov = await apiFetch<Coverage>("/api/v1/coverage", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ aoi, scenes: batch.map((s) => ({ sensor: sensorOf(s.collection_id), item_id: s.provider_item_id })) }) });
-        checked += batch.length;
+        checked += batch.length - cov.not_read.length;
+        unread += cov.not_read.length;
         for (const p of cov.passes) {
           const item = batch.find((s) => p.item_ids.includes(s.provider_item_id));
           if (item && (!best || p.clear_share > best.share))
@@ -154,20 +155,20 @@ export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; on
         }
         if (best && best.share >= ENOUGH) break;
       }
-      return { best, checked, back: checked ? found[checked - 1].acquired_at : null };
+      return { best, checked, unread, back: found.length ? found[checked + unread - 1].acquired_at : null };
     },
   });
   const r = search.data;
   return (
     <div style={{ display: "grid", gap: 6 }}>
       <button type="button" disabled={search.isPending} onClick={() => search.mutate()} style={{ justifySelf: "start", padding: "6px 12px", borderRadius: 8, border: `1px solid ${C.line}`, background: "transparent", color: C.ink, cursor: "pointer", fontFamily: "inherit", fontSize: 12 }}>
-        {search.isPending ? "Checking older scenes…" : "Find a clearer date"}
+        {search.isPending ? "Checking other scenes…" : "Find a clearer date"}
       </button>
-      {search.error && <p role="alert" style={note}>Older scenes could not be checked right now. This says nothing about the place.</p>}
+      {search.error && <p role="alert" style={note}>Other scenes could not be checked right now. This says nothing about the place.</p>}
       {r && (r.best && r.best.share > 0
-        ? <p role="status" style={note}>Best found: {platformName(r.best.scene.item)} on {formatDate(r.best.scene.acquiredAt)} saw {pct(r.best.share)} of your area clearly. Checked {r.checked} older scene records back to {formatDate(r.back!)}.
+        ? <p role="status" style={note}>Best found: {platformName(r.best.scene.item)} on {formatDate(r.best.scene.acquiredAt)} saw {pct(r.best.share)} of your area clearly. Checked {r.checked} other scene records back to {formatDate(r.back!)}.{r.unread > 0 && ` ${r.unread} more could not be read.`}
           {onUse && <> <button type="button" onClick={() => onUse(r.best!.scene)} style={{ all: "unset", cursor: "pointer", color: C.warn }}>Add it to the comparison →</button></>}</p>
-        : <p role="status" style={note}>{r.checked ? `None of ${r.checked} older scene records, back to ${formatDate(r.back!)}, saw your area. Earlier ones were not checked.` : "No older scenes are listed for the past year."}</p>)}
+        : <p role="status" style={note}>{r.checked ? `None of ${r.checked} other scene records read, back to ${formatDate(r.back!)}, saw your area. Earlier ones were not checked.` : r.unread ? "" : "No other scenes are listed for the past year."}{r.unread > 0 && ` ${r.unread} could not be read, so what they saw is unknown.`}</p>)}
     </div>
   );
 }

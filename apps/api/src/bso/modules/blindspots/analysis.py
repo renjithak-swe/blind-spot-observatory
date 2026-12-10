@@ -14,6 +14,7 @@ import numpy as np
 
 from bso.modules.capabilities.registry import load_registry
 from bso.modules.processing.compatibility import ProductFacts, evaluate
+from bso.modules.sceneview.router import S2_IDS
 
 COLLECTIONS = {"sentinel2": "sentinel2_l2a_collection1", "landsat": "landsat_c2_l2", "sentinel1": "sentinel_1_grd"}
 NAMES = {"sentinel2": "Sentinel-2", "landsat": "Landsat", "sentinel1": "Sentinel-1 radar"}
@@ -32,28 +33,36 @@ def tile(sensor: str, item_id: str) -> str:
     """The grid a scene record sits on: Sentinel-2 MGRS tile or Landsat path and row."""
     if sensor == "landsat":
         return item_id.split("_")[2]
-    return next((p.lstrip("T") for p in item_id.split("_")[1:] if len(p) == 6 and p.startswith("T") and p[1:3].isdigit()), "")
+    m = next((m for p in S2_IDS if (m := p.fullmatch(item_id))), None)
+    return m["tile"] if m else item_id  # unknown form: a grid of its own, never assumed shared
 
 
 def _label(p: dict[str, Any]) -> str:
     return f"{NAMES[p['sensor']]} {date.fromisoformat(p['date']).strftime('%d %b %Y')}"
 
 
-def pairs(passes: list[dict[str, Any]], clear: list[np.ndarray], inside: np.ndarray) -> list[dict[str, Any]]:
-    """For every two passes: could their NDVI be subtracted, and over how much of the area did both see clearly."""
+def pairs(passes: list[dict[str, Any]], clear: list[dict[str, np.ndarray]], inside: np.ndarray) -> list[dict[str, Any]]:
+    """For every two passes: could their NDVI be subtracted, and over how much of the area did both see clearly.
+    `clear` holds each pass's clear mask per scene record: a product covers one record, never a union of tiles."""
     out = []
     total = int(inside.sum())
     for (i, a), (j, b) in combinations(enumerate(passes), 2):
         radar = "sentinel1" in (a["sensor"], b["sensor"])
-        common = None if radar else float((clear[i] & clear[j] & inside).sum()) / total
+        common = None
         if radar:
-            reasons = ["radar echo strength and optical reflectance are different quantities; no radar measurement is computed"]
+            reasons = ["no radar measurement is computed here" if a["sensor"] == b["sensor"]
+                       else "radar echo strength and optical reflectance are different quantities; no radar measurement is computed"]
         else:
-            shared = {tile(a["sensor"], r) for r in a["item_ids"]} & {tile(b["sensor"], r) for r in b["item_ids"]}
+            mine = {tile(a["sensor"], r): m for r, m in clear[i].items()}
+            theirs = {tile(b["sensor"], r): m for r, m in clear[j].items()}
+            shared = sorted(set(mine) & set(theirs), key=lambda t: -int((mine[t] & theirs[t] & inside).sum()))
+            # The best single grid both have; with none shared, the best any two records share (not subtractable).
+            both = [(mine[t], theirs[t]) for t in shared[:1]] or [(x, y) for x in mine.values() for y in theirs.values()]
+            common = max(float((x & y & inside).sum()) for x, y in both) / total
             facts = []
             for n, p in enumerate((a, b)):
                 op, profile = _PRODUCTS[p["sensor"]]
-                grid = (sorted(shared)[0],) if shared else (p["sensor"], str(n))
+                grid = (shared[0],) if shared else (p["sensor"], str(n))
                 facts.append(ProductFacts(version_id=f"{_label(p)} ({n + 1})", evidence_kind="DERIVED_PRODUCT", operation=op,
                                           profile=profile, crs="grid", transform=grid, shape=(0, 0), aoi_version_id="area",  # type: ignore[arg-type]
                                           acquired_at=p["date"]))
@@ -73,17 +82,24 @@ def unanswered(sensors: set[str]) -> list[dict[str, Any]]:
             for key, label in reg.properties.items() if key not in covered]
 
 
-def findings(out: dict[str, Any], passes: list[dict[str, Any]], pair_list: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def findings(out: dict[str, Any], passes: list[dict[str, Any]], pair_list: list[dict[str, Any]],
+             unread: int = 0) -> list[dict[str, Any]]:
     share, found = out["class_share"], []
 
     def add(kind: str, title: str, text: str, rule: str, numbers: dict[str, Any], records: list[str] | None = None,
             action: str | None = None) -> None:
+        if unread and kind != "next" and title != "Not read":  # what an unread scene saw is unknown, not nothing
+            text = f"{text} This counts only the scenes that could be read."
         found.append({"kind": kind, "title": title, "text": text, "rule": rule, "numbers": numbers,
                       "records": records or [], "action": action,
                       "epistemic_class": None if kind == "next" else "INFERRED"})
 
     optical = [p for p in passes if p["sensor"] != "sentinel1"]
-    radar = [p for p in passes if p["sensor"] == "sentinel1"]
+    radar = [p for p in passes if p["sensor"] == "sentinel1" and p["clear_share"] > 0]
+    if unread:
+        add("blind_spot", "Not read", f"{unread} scene{'s' if unread > 1 else ''} could not be read, so what "
+            f"{'they' if unread > 1 else 'it'} saw is unknown.", "A scene whose quality mask could not be fetched.",
+            {"scenes": unread})
     every = [r for p in passes for r in p["item_ids"]]
     best = max(optical, key=lambda p: p["clear_share"], default=None)
     if best and best["clear_share"] == 0:
@@ -99,7 +115,7 @@ def findings(out: dict[str, Any], passes: list[dict[str, Any]], pair_list: list[
             "The optical pass with the largest clear share.", {"clear_share": best["clear_share"]}, best["item_ids"])
     if radar:
         add("insight", "Radar looked through cloud",
-            f"Radar covered your area on {len(radar)} date{'s' if len(radar) > 1 else ''}"
+            f"Radar saw up to {pct(max(p['clear_share'] for p in radar))} of your area on {len(radar)} date{'s' if len(radar) > 1 else ''}"
             + (f" and is the only view of {pct(share['radar_only'])} of it." if share["radar_only"] > 0 else "."),
             "Radar footprint over the area; radar records surface structure, not colour.",
             {"radar_only_share": share["radar_only"]}, [r for p in radar for r in p["item_ids"]])
@@ -147,7 +163,7 @@ def findings(out: dict[str, Any], passes: list[dict[str, Any]], pair_list: list[
             f"No optical date among these saw {pct(CLEAR_ENOUGH)} of the area.", {}, action="find_clearer")
     if not radar and (not best or best["clear_share"] < CLEAR_ENOUGH):
         add("next", "Add a radar scene", "Radar is not stopped by cloud. Tick one on the place page.",
-            "Cloud limits the optical view and there is no radar scene here.", {})
+            "Cloud limits the optical view and no radar scene here covers your area.", {})
     if len(optical) >= 1 and not usable:
         add("next", "Choose a comparable pair",
             "Tick two dates from the same satellite family and the same tile that are both mostly clear.",

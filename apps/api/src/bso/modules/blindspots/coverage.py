@@ -106,10 +106,11 @@ def combine(inside: np.ndarray, scenes: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         p = passes.setdefault(s["pass"], {"sensor": s["sensor"], "item_ids": [], "observed": np.zeros(inside.shape, bool),
                                           "clear": np.zeros(inside.shape, bool),
-                                          "doubtful": np.zeros(inside.shape, bool)})
+                                          "doubtful": np.zeros(inside.shape, bool), "by_record": {}})
         p["item_ids"].append(s["item_id"])
         p["observed"] |= s["observed"]
         p["clear"] |= s["clear"]
+        p["by_record"][s["item_id"]] = s["clear"]
         p["doubtful"] |= s.get("doubtful", False)
     optical = [p for p in passes.values() if p["sensor"] != "sentinel1"]
     radar = [p for p in passes.values() if p["sensor"] == "sentinel1"]
@@ -130,7 +131,7 @@ def combine(inside: np.ndarray, scenes: list[dict[str, Any]]) -> dict[str, Any]:
 
     ordered = sorted(passes.items(), key=lambda kv: kv[0].rsplit("|", 1)[1])
     return {
-        "codes": codes, "clear_count": clear_count, "pass_clear": [p["clear"] for _, p in ordered],
+        "codes": codes, "clear_count": clear_count, "pass_clear": [p["by_record"] for _, p in ordered],
         "class_share": {name: share(codes == i) for i, (name, _) in enumerate(CLASSES)},
         "clear_looks_share": {"0": share(clear_count == 0), "1": share(clear_count == 1), "2+": share(clear_count >= 2)},
         "passes": [{"sensor": p["sensor"], "date": f"{(d := key.rsplit('|', 1)[1])[:4]}-{d[4:6]}-{d[6:]}",
@@ -212,6 +213,7 @@ async def coverage(body: CoverageRequest) -> dict[str, Any]:
             unsure = doubtful(ref.sensor, r[0], clear)
         scenes.append({"sensor": ref.sensor, "pass": key, "item_id": ref.item_id, "observed": observed, "clear": clear, "doubtful": unsure})
     out = combine(inside, scenes)
+    not_read = [ref.item_id for ref, s in zip(body.scenes, scenes, strict=True) if s["observed"] is None]
     pair_list = analysis.pairs(out["passes"], out["pass_clear"], inside)
     h, w = shp
     corners = [affine * p for p in ((0, 0), (w, 0), (w, h), (0, h))]  # top-left, clockwise
@@ -219,10 +221,10 @@ async def coverage(body: CoverageRequest) -> dict[str, Any]:
     return {
         "policy": POLICY, "area_m2": float(inside.sum()) * abs(affine.a * affine.e), "cell_m": round(abs(affine.a), 1),
         "class_share": out["class_share"], "clear_looks_share": out["clear_looks_share"], "passes": out["passes"],
-        "pairs": pair_list, "findings": analysis.findings(out, out["passes"], pair_list),
-        "unanswered": analysis.unanswered({p["sensor"] for p in out["passes"]}),
+        "pairs": pair_list, "findings": analysis.findings(out, out["passes"], pair_list, len(not_read)),
+        "unanswered": analysis.unanswered({s.sensor for s in body.scenes}),  # asked for, read or not
         "records": [r[3] for r in results if r is not None],
-        "not_read": [s.item_id for s, r in zip(body.scenes, scenes, strict=True) if r["observed"] is None],
+        "not_read": not_read,
         "image_corners": [[lo, la] for lo, la in zip(lons, lats, strict=True)],
         "images": {"coverage": _png(out["codes"], inside, [c for _, c in CLASSES]),
                    "clear_looks": _png(np.minimum(out["clear_count"], 2), inside, LOOKS)},

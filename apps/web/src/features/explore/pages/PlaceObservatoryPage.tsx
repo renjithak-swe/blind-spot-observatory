@@ -693,6 +693,7 @@ export function PlaceObservatoryPage() {
               <li>{truncated ? "At least " : ""}{distinct} distinct Sentinel-2 acquisition{distinct === 1 ? "" : "s"} between {period}.</li>
               {latest && <li>Latest acquisition: {formatDate(latest)}.</li>}
               {items.length > rows.length && <li>{items.length} scene records were grouped into acquisitions (one acquisition can span several tiles).</li>}
+              {analysis.data && <li><strong>From the {newestMix.length} newest scenes only:</strong></li>}
               {analysis.data && insights(analysis.data).map((f) => <li key={f.title}>{f.text}</li>)}
               {analysis.isLoading && <li>Reading what the newest scenes saw of your area…</li>}
               {unknownIdentity > 0 && <li>{unknownIdentity} scene record{unknownIdentity === 1 ? "" : "s"} could not be matched to an acquisition and {unknownIdentity === 1 ? "is" : "are"} listed separately.</li>}
@@ -716,7 +717,7 @@ export function PlaceObservatoryPage() {
         <ul style={{ ...note, paddingLeft: 16 }}>
           <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A and Landsat 8/9 on Earth Search only."}</li>
           <li>Weather models and ground sensors are not connected. Their absence here says nothing about the place. Radar pixels are not processed here.</li>
-          {analysis.data ? blindSpots(analysis.data).map((f) => <li key={f.title}>{f.text}</li>)
+          {analysis.data ? blindSpots(analysis.data).map((f) => <li key={f.title}>In the {newestMix.length} newest scenes: {f.text}</li>)
             : <li>{analysis.error ? "What the scenes saw of your area could not be read." : "Scene cloud cover describes the whole scene, not this area."}</li>}
           <li>Sentinel-2's 10 m grid spacing is nominal; effective resolution is coarser and varies.</li>
         </ul>

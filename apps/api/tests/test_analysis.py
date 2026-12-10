@@ -50,6 +50,36 @@ def test_a_cloudy_set_names_its_blind_spots_and_suggests_what_to_try() -> None:
     assert all(f["rule"] for f in found) and all(f["epistemic_class"] == "INFERRED" for f in found if f["kind"] != "next")
 
 
+def test_earth_search_ids_without_a_t_still_tell_tiles_apart() -> None:
+    _, pairs, _ = run(scene("sentinel2", "S2B_43PFN_20261201_0_L2A", "20261201", [1, 1, 1, 1]),
+                      scene("sentinel2", "S2B_43PEP_20261206_0_L2A", "20261206", [1, 1, 1, 1]))
+    assert not pairs[0]["can_subtract"]
+
+
+def test_common_clear_area_is_per_tile_never_a_union_of_tiles() -> None:
+    two = [scene("sentinel2", "S2A_T43PFN_20261201T052846_L2A", "20261201", [1, 1, 0, 0]),
+           scene("sentinel2", "S2A_T43PEP_20261201T052846_L2A", "20261201", [0, 0, 1, 1]),
+           scene("sentinel2", "S2A_T43PFN_20261206T052846_L2A", "20261206", [1, 1, 0, 0]),
+           scene("sentinel2", "S2A_T43PEP_20261206T052846_L2A", "20261206", [0, 0, 1, 1])]
+    _, pairs, _ = run(*two)
+    assert pairs[0]["common_clear_share"] == 0.5
+
+
+def test_an_unread_scene_is_named_and_qualifies_every_finding() -> None:
+    unread = {"sensor": "sentinel2", "pass": "x", "item_id": "x", "observed": None, "clear": None}
+    out = cov.combine(inside, [scene("sentinel2", S2A, "20261201", [0, 0, 0, 0]), unread])
+    found = analysis.findings(out, out["passes"], [], 1)
+    assert any(f["title"] == "Not read" for f in found)
+    assert all(f["text"].endswith("only the scenes that could be read.") for f in found if f["kind"] != "next" and f["title"] != "Not read")
+
+
+def test_radar_that_saw_nothing_is_not_reported_as_coverage_and_radar_pairs_say_why() -> None:
+    _, _, found = run(scene("sentinel2", S2A, "20261201", [0, 0, 0, 0]), scene("sentinel1", S1, "20261208", [0, 0, 0, 0], [0, 0, 0, 0]))
+    assert not any(f["title"] == "Radar looked through cloud" for f in found) and any(f["title"] == "Add a radar scene" for f in found)
+    _, pairs, _ = run(scene("sentinel1", S1, "20261208", [1, 1, 1, 1]), scene("sentinel1", S1.replace("S1D", "S1C"), "20261201", [1, 1, 1, 1]))
+    assert pairs[0]["reasons"] == ["no radar measurement is computed here"]
+
+
 def test_unanswered_properties_come_from_the_registry() -> None:
     keys = {u["property"] for u in analysis.unanswered({"sentinel2", "sentinel1"})}
     assert {"water_quality", "biodiversity", "rainfall", "lived_experience"} <= keys and "vegetation_condition" not in keys
