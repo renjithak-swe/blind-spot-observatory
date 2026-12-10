@@ -36,6 +36,24 @@ POLICIES: dict[str, dict[str, Any]] = {
             "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
         ],
     },
+    "landsat-c2-l2": {
+        "id": "landsat-c2-l2-temporal/1",
+        "status": "NOT_VALIDATED",
+        "nominal_revisit_days": 8.0,
+        "revisit_source": ("USGS Landsat 8 and 9: each satellite revisits in 16 days and the two orbits are offset by "
+                           "8 days, so a place is nominally observed about every 8 days. Overlap between neighbouring "
+                           "paths (more at high latitude) can give more, and a scene may be skipped or unusable."),
+        "gap_tolerance_days": 1.0,
+        "unusable_valid_share_below": 0.01,
+        "limits": [
+            "A gap means no acquisition was returned for longer than the nominal revisit. It is expected "
+            "under the nominal cadence, not a confirmed missed acquisition.",
+            "Landsat pixels are 30 m: a gap or an acquisition says nothing about features smaller than that.",
+            "Usability comes only from a missingness assessment of a registered scene. Scene cloud cover "
+            "is not usable coverage of the area and is never used here.",
+            "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
+        ],
+    },
 }
 
 

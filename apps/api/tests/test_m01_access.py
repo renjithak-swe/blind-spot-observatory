@@ -516,3 +516,23 @@ async def test_input_bounds_on_investigations_annotations_and_registration(scene
     assert r.status_code == 422, r.text  # a self-crossing outline
     r = await a.post(f"/api/v1/investigations/{inv}/evidence", {"provider": "p", "collection": "c", "provider_item_id": "i" * 301})
     assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
+async def test_ndvi_refuses_a_landsat_scene_with_the_reason(scene: Any) -> None:
+    """Landsat is searchable and registrable, but its pixels (requester-pays) are not processed: refuse, never run with Sentinel-2 bands."""
+    a, inv = scene["a"], scene["ids"]["inv"]
+    async with db() as s:
+        src = (await s.execute(text("""INSERT INTO bso.external_source (provider_name, catalogue_name, catalogue_endpoint, collection_id, access_mode)
+            VALUES ('earth_search', 'earth_search', :u, 'landsat-c2-l2', 'PUBLIC') RETURNING id"""), {"u": f"https://{uuid4().hex}.example/v1"})).scalar_one()
+        ev = (await s.execute(text("""INSERT INTO bso.evidence (title, evidence_kind, epistemic_class, source_external_source_id)
+            VALUES ('landsat', 'SOURCE_OBSERVATION', 'EMPIRICAL', :s) RETURNING id"""), {"s": src})).scalar_one()
+        ver = (await s.execute(text("INSERT INTO bso.evidence_version (evidence_id, version_number) VALUES (:e, 1) RETURNING id"), {"e": ev})).scalar_one()
+        await s.execute(text("INSERT INTO bso.investigation_evidence (investigation_id, evidence_id) VALUES (CAST(:i AS uuid), :e)"), {"i": inv, "e": ev})
+        await s.execute(text("INSERT INTO bso.investigation_evidence_version (investigation_id, evidence_version_id) VALUES (CAST(:i AS uuid), :v)"), {"i": inv, "v": ver})
+    aoi = await a.post(f"/api/v1/investigations/{inv}/aoi", {"name": "analysis2", "geojson": SMALL_AOI})
+    r = await a.post("/api/v1/processing-experiments", {
+        "investigation_id": inv, "name": "ndvi", "operation_name": "sentinel2_ndvi", "operation_version": "2.0.0",
+        "aoi_version_id": aoi.json()["aoi_id"], "inputs": [{"evidence_version_id": str(ver), "input_role": "source"}]})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["code"] == "sensor_not_supported"

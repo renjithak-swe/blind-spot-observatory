@@ -31,7 +31,10 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Latest: security fixes D-SEC-1 (audit run-1 partial; open items in DECISION_LOG D-SEC-1)
+## Latest: Landsat search (D-SRC-1)
+Done on this branch, not on `main`. Next sources: Copernicus DEM, then Sentinel-1 (check asset access first: free to search is not free to read). 
+
+## Earlier: security fixes D-SEC-1 (audit run-1 partial; open items in DECISION_LOG D-SEC-1)
 Committed on this branch; pushing is the owner's job (the guard blocks it for the agent). Not ported to `main`.
 
 ## Earlier (D-UX-1, D-UX-2; committed)

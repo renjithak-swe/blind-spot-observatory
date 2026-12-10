@@ -888,7 +888,7 @@ export function MapExplorePage() {
                 <span style={{ fontSize: 11, color: "#4A6B55" }}>
                   <strong style={{ color: "#1A3A2C" }}>Sentinel-2 L2A</strong> (Earth Search):{" "}
                   {!windowOk ? "set a valid period" : totalReturned > 0 && acqCount > 0 ? sceneLabel : discovery.isFetching ? "Searching…" : discovery.isError ? "discovery unavailable (not the same as no scenes)" : discovery.data ? "no scenes returned for this period" : "—"}
-                  <br /><span style={{ color: "#7A9E82" }}>Radar, Landsat, weather and ground sources are not connected.</span>
+                  <br /><span style={{ color: "#7A9E82" }}>Landsat is searched on the next screen. Radar, weather and ground sources are not connected.</span>
                 </span>
               </div>
               {aoiCheck.data && ndviCheck && (

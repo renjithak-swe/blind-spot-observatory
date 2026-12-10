@@ -196,3 +196,10 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - **Still open:** spatial-precision policy (NONE / AREA_ONLY) is not applied to contribution content on read (content shape is free-form; needs a product decision); evidence `version_number` is global, not per investigation; no byte cap on provider JSON; API and worker use the Postgres superuser in production (needs a role and migration design); base compose keeps dev credentials and dev login by design; the API sits on the tiles network; a rejected withdrawal returns a contribution to SUBMITTED rather than its earlier state (no stored prior status).
 - `make ratchet` already failed before these changes (stale baseline: mypy in drafts.py and dialogue.py, I001 in older tests); no new error was added by this work.
 
+### D-SRC-1 (2026-12-10): Landsat 8/9 Collection 2 Level-2 from Earth Search (search and metadata)
+- **Owner request:** add more free sources: Landsat first, then Copernicus DEM, then Sentinel-1.
+- **Added:** `earth_search` collection `landsat_c2_l2`; Place Observatory lists Landsat scenes with live passport, apart from the Sentinel-2 ribbon; investigation discovery and registration; temporal-availability policy `landsat-c2-l2-temporal/1` (8-day nominal, NOT_VALIDATED); capability registry entry `landsat_optical` is now connected.
+- **Limit (measured):** the band assets are `s3://usgs-landsat/` in a requester-pays bucket, so pixels are not read. NDVI refuses Landsat inputs with `sensor_not_supported`. Enabling processing needs AWS credentials (billed to the requester) or another free pixel source (for example Planetary Computer with SAS signing); owner decision.
+- Landsat items carry no datatake id, so their acquisition identity stays unknown (never merged).
+- **Next:** Copernicus DEM, then Sentinel-1.
+

@@ -30,6 +30,8 @@ import { ESRI_IMAGERY_ATTRIBUTION } from "../../../shared/map/basemap";
 // The one connected source (M04). Everything else on the mockup's source list is "not connected".
 const PROVIDER = "earth_search";
 const COLLECTION = "sentinel2_l2a_collection1";
+// Searched too, but kept apart: another sensor (30 m) never joins the Sentinel-2 ribbon, comparison or NDVI.
+const LANDSAT = "landsat_c2_l2";
 /** Most acquisitions that can be ticked for the Comparison Studio. Differences are still computed in pairs. */
 const MAX_COMPARE = 8;
 const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
@@ -270,7 +272,7 @@ function ObservationRibbon({ rows, selectedKey, onSelect }: { rows: Observation[
     <div style={{ background: C.paper, borderTop: `1px solid ${C.line}`, flexShrink: 0, padding: "10px 16px", maxHeight: asTable ? 260 : undefined, overflowY: "auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
         <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: C.ink, fontFamily: "'Playfair Display', Georgia, serif" }}>Observation Ribbon</h2>
-        <span style={{ fontSize: 10, color: C.muted }}>Only Sentinel-2 L2A is connected; radar, Landsat, weather and ground sources were not searched.</span>
+        <span style={{ fontSize: 10, color: C.muted }}>This ribbon is Sentinel-2 L2A. Landsat is listed separately; radar, weather and ground sources were not searched.</span>
         <button type="button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)} style={{ fontSize: 11, padding: "3px 10px", borderRadius: 20, border: `1px solid ${C.line}`, background: asTable ? C.ink : "transparent", color: asTable ? C.paper : C.body, cursor: "pointer", fontFamily: "inherit" }}>
           Show as table
         </button>
@@ -405,6 +407,20 @@ export function PlaceObservatoryPage() {
     retry: false,
   });
 
+  const landsat = useQuery({
+    queryKey: ["observatory-landsat", area, win.start, win.end],
+    queryFn: ({ signal }) => discoveryApi.search({
+      provider: PROVIDER, collection: LANDSAT, aoi: areaPolygon(area),
+      datetime: { start: `${win.start}T00:00:00Z`, end: `${win.end}T23:59:59Z` }, maxItems: MAX_ITEMS,
+    }, signal),
+    enabled: selection !== null,
+    retry: false,
+  });
+  const [landsatOpen, setLandsatOpen] = useState<string | null>(null);
+  const landsatItems = [...(landsat.data?.items ?? [])].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at));
+  const landsatCount = landsat.isLoading ? "searching…" : landsat.error ? "unavailable"
+    : `${landsat.data?.truncated ? "at least " : ""}${landsatItems.length} scene${landsatItems.length === 1 ? "" : "s"}`;
+
   if (selection === null) {
     return (
       <main style={{ display: "flex", height: "100vh", alignItems: "center", justifyContent: "center", background: C.paper }}>
@@ -495,9 +511,29 @@ export function PlaceObservatoryPage() {
                 </li>
               );
             })}
+            <li data-testid="landsat-source" style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: `1px solid ${C.sel}` }}>
+              <span style={{ color: C.ink, fontWeight: 600 }}>Landsat 8/9 (30 m)</span><span style={{ color: C.body }}>{landsatCount}</span>
+            </li>
             {registry.isError && <li style={{ color: C.muted, padding: "5px 0" }}>The source list could not be read; other systems are not shown, which says nothing about them.</li>}
           </ul>
           {discoveryState}
+          {landsatItems.length > 0 && (
+            <section aria-label="Landsat scenes" style={{ margin: "0 20px 8px" }}>
+              <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 0 2px" }}>Landsat scenes</h2>
+              <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>Search and metadata only: pixels are not read here, so these cannot be compared or turned into NDVI. 30 m pixels.</p>
+              <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 11 }}>
+                {landsatItems.map((it) => (
+                  <li key={it.provider_item_id} style={{ borderBottom: `1px solid ${C.sel}`, padding: "4px 0" }}>
+                    <button type="button" aria-expanded={landsatOpen === it.provider_item_id} onClick={() => setLandsatOpen((o) => (o === it.provider_item_id ? null : it.provider_item_id))}
+                      style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 11, color: C.ink, textAlign: "left", width: "100%" }}>
+                      {formatDate(it.acquired_at)} · {platformName(it).replace(/^landsat-(\d)$/i, "Landsat $1")} · scene cloud {it.scene_cloud_cover.value == null ? "unknown" : `${Math.round(Number(it.scene_cloud_cover.value))}%`}
+                    </button>
+                    {landsatOpen === it.provider_item_id && <CandidatePassport provider={it.provider_id} collection={it.collection_id} itemId={it.provider_item_id} />}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {rows.length > 0 && (
             <>
               <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 20px 2px" }}>Acquisitions</h2>
@@ -553,8 +589,8 @@ export function PlaceObservatoryPage() {
 
       <Section title="⚠ Areas of Uncertainty" tone="warn">
         <ul style={{ ...note, paddingLeft: 16 }}>
-          <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A on Earth Search only."}</li>
-          <li>Radar, Landsat, weather models and ground sensors are not connected. Their absence here says nothing about the place.</li>
+          <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A and Landsat 8/9 on Earth Search only."}</li>
+          <li>Radar, weather models and ground sensors are not connected. Their absence here says nothing about the place. Landsat is searched but its pixels are not read.</li>
           <li>Scene cloud cover describes the whole scene, not this area. Usable coverage of the area is computed in a saved investigation.</li>
           <li>Sentinel-2's 10 m grid spacing is nominal; effective resolution is coarser and varies.</li>
         </ul>

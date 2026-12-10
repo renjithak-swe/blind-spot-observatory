@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-09.2",
+  "version": "2026-12-10.1",
   "validation_status": "NOT_VALIDATED",
   "validation_note": "Not reviewed by a domain expert. Entries describe what a method can potentially inform, never that data exists for this place.",
   "properties": {
@@ -89,7 +89,8 @@
       "id": "landsat_optical",
       "kind": "measurement",
       "label": "Landsat optical imagery",
-      "provider": "usgs_landsat",
+      "provider": "earth_search",
+      "collection": "landsat_c2_l2",
       "observable_properties": [
         "water_extent",
         "vegetation_condition",
@@ -99,10 +100,11 @@
       "spatial_support": "30 m nominal",
       "temporal_support": "Revisit about every 8 to 16 days; long archive",
       "preconditions": [
-        "A configured Landsat catalogue source"
+        "A cloud-free view; scenes can be searched and registered, pixels are not yet read here"
       ],
       "limitations": [
         "Coarser than Sentinel-2",
+        "Search and metadata only in this observatory: the band files are not read or processed",
         "Cannot see through cloud"
       ],
       "supported_inference": [

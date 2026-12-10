@@ -30,6 +30,7 @@ from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.config import settings
 from bso.db.session import DbDep, async_session_factory
+from bso.modules.catalogue.router import ProvidersConfigDep
 from bso.modules.processing import compatibility
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
@@ -146,7 +147,8 @@ class JobDetail(BaseModel):
     status_code=201,
     dependencies=[admission.rate_limit("experiments", lambda: admission.Limit(30, 10))],
 )
-async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
+async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep,
+                            providers: ProvidersConfigDep) -> CreateExperimentResponse:
     await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     # Inputs must be evidence registered in this investigation (no cross-investigation inputs).
@@ -163,6 +165,20 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
                 detail=f"Evidence version {inp.evidence_version_id} not found",
             )
 
+
+    # NDVI 2.0.0 reads Sentinel-2 bands. Another sensor is refused with its reason, never run with the wrong bands
+    # (Landsat's assets are in a requester-pays bucket BSO holds no credentials for).
+    if body.operation_name == "sentinel2_ndvi":
+        s2_ids = {c.id for p in providers.providers.values() for c in p.collections.values() if c.product_family == "sentinel-2-l2a"}
+        for inp in body.inputs:
+            coll = (await db.execute(text("""
+                SELECT src.collection_id FROM bso.evidence_version ev JOIN bso.evidence e ON e.id = ev.evidence_id
+                JOIN bso.external_source src ON src.id = e.source_external_source_id WHERE ev.id = CAST(:v AS uuid)"""),
+                {"v": str(inp.evidence_version_id)})).scalar_one_or_none()
+            if coll is not None and coll not in s2_ids:
+                raise HTTPException(status_code=422, detail={"code": "sensor_not_supported", "message": (
+                    f"sentinel2_ndvi needs Sentinel-2 scenes; this one is from {coll}. Other sensors can be searched and "
+                    "registered, but their pixels are not processed here yet.")})
 
     # Parent experiment and AOI must belong to the same investigation (422, identical for
     # missing, hidden and foreign ids; a missing id used to surface as a 500 FK error).

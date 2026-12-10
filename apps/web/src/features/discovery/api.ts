@@ -59,7 +59,7 @@ export const PROVIDERS: Record<string, { label: string; collections: Record<stri
   },
   earth_search: {
     label: "Element84 Earth Search",
-    collections: { sentinel2_l2a_collection1: "Sentinel-2 C1 L2A (AWS)" },
+    collections: { sentinel2_l2a_collection1: "Sentinel-2 C1 L2A (AWS)", landsat_c2_l2: "Landsat 8/9 C2 L2 (search and metadata)" },
   },
 };
 

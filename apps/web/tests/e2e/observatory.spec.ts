@@ -186,3 +186,16 @@ test("NDVI and Radar on the Place Observatory open a 'not live' popup instead of
   await page.getByRole("button", { name: "Radar", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Radar is not live" })).toContainText("No radar source is connected");
 });
+
+test("Landsat scenes are listed apart from the Sentinel-2 ribbon, with no comparison or NDVI claim", async ({ page }) => {
+  const scene = { ...item("LC09_L2SP_144051_20261205_02_T1", "2026-12-05T05:11:04Z", null, null), collection_id: "landsat_c2_l2",
+    platform: { name: "platform", value: "landsat-9", status: "REPORTED", source: "provider" } };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(),
+    LANDSAT: discovery({ collection: "landsat_c2_l2", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
+  await openStudio(page);
+  await expect(page.getByTestId("landsat-source")).toContainText("1 scene");
+  const section = page.getByRole("region", { name: "Landsat scenes" });
+  await expect(section).toContainText("Landsat 9");
+  await expect(section).toContainText("cannot be compared or turned into NDVI");
+  await expect(section.getByRole("checkbox")).toHaveCount(0);  // no compare tick for another sensor
+});

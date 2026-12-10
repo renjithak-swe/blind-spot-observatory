@@ -65,6 +65,10 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
     if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && APP_PORTS.has(url.port)) {
       if (!url.pathname.startsWith("/api/")) return route.fallback();
       const key = `${route.request().method()} ${url.pathname}`;
+      // The Landsat search is a second discovery call: empty unless a test supplies "LANDSAT".
+      if (key === "POST /api/v1/discovery/search" && key in api && route.request().postDataJSON()?.collection === "landsat_c2_l2") {
+        return route.fulfill({ json: api.LANDSAT ?? { ...(api[key] as object), collection: "landsat_c2_l2", items: [], total_returned: 0, total_matched: 0, distinct_acquisitions: 0, unknown_identity: 0, truncated: false, outcome: "empty" } });
+      }
       if (key in api) return route.fulfill({ json: api[key] });
       rec.unmocked.push(key);
       return route.fulfill({ status: 404, json: { detail: "not mocked" } });
