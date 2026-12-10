@@ -6,6 +6,10 @@
  * Nothing is registered or saved unless the person asks for it.
  */
 
+import { C } from "../../../shared/theme";
+import { RAIL, onRail } from "../../../shared/components/rail";
+import { useCoverage } from "../../missingness/SceneCoverage";
+import { blindSpots, insights } from "../../missingness/Analysis";
 import { questionsApi } from "../../questions/api";
 import { screenPath } from "../../../shared/navigation";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -38,7 +42,7 @@ const RADAR = "sentinel_1_grd";
 const MAX_COMPARE = 8;
 const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
 
-export const C = { ink: "#1A3A2C", body: "#4A6B55", muted: "#7A9E82", line: "#D4E4D0", paper: "#F5F0E8", sel: "#EDE7DA", warn: "#B8762A" };
+export { C };
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 interface Observation {
@@ -93,12 +97,6 @@ class PartialSave extends Error {
 }
 
 // ─── Narrow sidebar (matches MapExplorePage) ──────────────────────────────────
-const CSP_NAV_ITEMS = [
-  { to: "/map", label: "Explore", path: "/map", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><circle cx={11} cy={11} r={9} /><ellipse cx={11} cy={11} rx={4} ry={9} /><line x1={2} y1={11} x2={20} y2={11} /></svg> },
-  { to: "/investigations", label: "Investigate", path: "/investigations", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><circle cx={9.5} cy={9.5} r={6} /><line x1={14} y1={14} x2={19} y2={19} /></svg> },
-  { to: "/investigations", label: "Contribute", path: "contribute", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><line x1={11} y1={4} x2={11} y2={18} /><line x1={4} y1={11} x2={18} y2={11} /></svg> },
-  { to: "/", label: "Learn", path: "learn", icon: <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h5a2 2 0 0 1 2 2v12a1 1 0 0 0-1-1H4z" /><path d="M18 4h-5a2 2 0 0 0-2 2v12a1 1 0 0 1 1-1h5z" /></svg> },
-];
 
 export function NarrowSidebar({ activePath }: { activePath: string }) {
   return (
@@ -120,10 +118,10 @@ export function NarrowSidebar({ activePath }: { activePath: string }) {
         </div>
       </Link>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "stretch", flex: 1, width: "100%", padding: "0 10px", gap: 4 }}>
-        {CSP_NAV_ITEMS.map(item => {
-          const active = activePath === item.path || activePath.startsWith(item.path + "/");
+        {RAIL.map(item => {
+          const active = onRail(activePath, item.match);
           return (
-            <Link key={item.label} to={item.to} style={{
+            <Link key={item.label} to={item.to} aria-current={active ? "page" : undefined} style={{
               display: "flex", flexDirection: "column", alignItems: "center", gap: 5,
               padding: "10px 8px", borderRadius: 10, textDecoration: "none",
               background: active ? "rgba(122,158,130,0.18)" : "transparent",
@@ -533,6 +531,11 @@ export function PlaceObservatoryPage() {
   const radarCount = radar.isLoading ? "searching…" : radar.error ? "unavailable"
     : `${radar.data?.truncated ? "at least " : ""}${radarItems.length} scene${radarItems.length === 1 ? "" : "s"}`;
 
+  // What the newest listed scenes saw of this area: a fixed mix, so ticking boxes does not re-read masks.
+  const newestMix = selection === null ? [] : [...groupObservations(discovery.data?.items ?? []).slice(0, 4), ...radarRows.slice(0, 2), ...landsatRows.slice(0, 2)]
+    .map((r) => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first }));
+  const analysis = useCoverage(selection ? areaPolygon(area) : null, discovery.isLoading || radar.isLoading || landsat.isLoading ? undefined : newestMix);
+
   if (selection === null) {
     return (
       <main style={{ display: "flex", height: "100vh", alignItems: "center", justifyContent: "center", background: C.paper }}>
@@ -685,6 +688,9 @@ export function PlaceObservatoryPage() {
               <li>{truncated ? "At least " : ""}{distinct} distinct Sentinel-2 acquisition{distinct === 1 ? "" : "s"} between {period}.</li>
               {latest && <li>Latest acquisition: {formatDate(latest)}.</li>}
               {items.length > rows.length && <li>{items.length} scene records were grouped into acquisitions (one acquisition can span several tiles).</li>}
+              {analysis.data && <li><strong>From the {newestMix.length} newest scenes only:</strong></li>}
+              {analysis.data && insights(analysis.data).map((f) => <li key={f.title}>{f.text}</li>)}
+              {analysis.isLoading && <li>Reading what the newest scenes saw of your area…</li>}
               {unknownIdentity > 0 && <li>{unknownIdentity} scene record{unknownIdentity === 1 ? "" : "s"} could not be matched to an acquisition and {unknownIdentity === 1 ? "is" : "are"} listed separately.</li>}
             </ul>}
       </Section>
@@ -706,7 +712,8 @@ export function PlaceObservatoryPage() {
         <ul style={{ ...note, paddingLeft: 16 }}>
           <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A and Landsat 8/9 on Earth Search only."}</li>
           <li>Weather models and ground sensors are not connected. Their absence here says nothing about the place. Radar pixels are not processed here.</li>
-          <li>Scene cloud cover describes the whole scene, not this area. Usable coverage of the area is computed in a saved investigation.</li>
+          {analysis.data ? blindSpots(analysis.data).map((f) => <li key={f.title}>In the {newestMix.length} newest scenes: {f.text}</li>)
+            : <li>{analysis.error ? "What the scenes saw of your area could not be read." : "Scene cloud cover describes the whole scene, not this area."}</li>}
           <li>Sentinel-2's 10 m grid spacing is nominal; effective resolution is coarser and varies.</li>
         </ul>
       </Section>

@@ -19,6 +19,7 @@ import { useSession } from "../../shared/api/useSession";
 import { scenesForArea, usePlaceSelection, type PlaceSelection } from "../../shared/map/placeSelection";
 import { areaPolygon } from "../../shared/map/areaGeometry";
 import { CoverageMap, PassTable, pct as share100, reasons, useCoverage, useNewestScenes } from "./SceneCoverage";
+import { FindClearer, Findings, blindSpots, nextSteps } from "./Analysis";
 import { Spinner } from "../../shared/components/Spinner";
 import { ErrorMessage } from "../../shared/components/ErrorMessage";
 
@@ -155,6 +156,7 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
           )}
         </section>
 
+        <div style={{ display: "grid", gap: 14 }}>
         <Panel title="Why are there blind spots here?" id="bse-why">
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 12 }}>
             {computed && cov.data && reasons(cov.data).map((w) => (
@@ -170,6 +172,13 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
             ))}
           </ul>
         </Panel>
+        {computed && cov.data && (
+          <Panel title="What next?" id="bse-next">
+            <Findings items={[...blindSpots(cov.data).filter((f) => f.title === "Seen, but quality doubtful"), ...nextSteps(cov.data)]} empty="Nothing further is suggested by these rules." />
+            {nextSteps(cov.data).some((f) => f.action === "find_clearer") && <div style={{ marginTop: 8 }}><FindClearer aoi={aoi!} have={scenes.map((s) => s.itemId)} /></div>}
+          </Panel>
+        )}
+        </div>
       </div>
 
       <div style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>

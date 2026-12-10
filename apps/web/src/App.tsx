@@ -7,6 +7,7 @@ import { ComparisonStudioPage } from "./features/explore/pages/ComparisonStudioP
 import { InvestigationListPage } from "./features/investigations/pages/InvestigationListPage";
 import { InvestigationDetailPage } from "./features/investigations/pages/InvestigationDetailPage";
 import { BlindSpotExplorerPage } from "./features/missingness/BlindSpotExplorerPage";
+import { AtlasPage } from "./features/atlas/AtlasPage";
 import { WaysOfKnowingPage } from "./features/questions/WaysOfKnowingPage";
 import { QuestionLabPage } from "./features/questions/QuestionLabPage";
 import { HowItWorksPage } from "./features/welcome/pages/HowItWorksPage";
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/review/queue" element={<ReviewQueuePage />} />
         <Route path="/review/governance" element={<GovernancePage />} />
         <Route path="/review/contributions/:cid" element={<ReviewRecordPage />} />
+        <Route path="/atlas" element={<AtlasPage />} />
         <Route path="/credits" element={<ImageCreditsPage />} />
         <Route path="/map" element={<MapExplorePage />} />
         {/* Comparison studio — area exploration before investigation */}

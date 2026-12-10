@@ -16,15 +16,18 @@ import { ScreenShell, card as shellCard, darkCard, serif } from "../../../shared
 import { useScreenContext } from "../../../shared/hooks/useScreenContext";
 import { ErrorMessage } from "../../../shared/components/ErrorMessage";
 import { screenPath } from "../../../shared/navigation";
-import { usePlaceSelection, type CompareCandidate, scenesForArea } from "../../../shared/map/placeSelection";
+import { usePlaceSelection, type CompareCandidate, scenesForArea, setPlaceSelection } from "../../../shared/map/placeSelection";
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { CandidatePassport } from "../../evidence/components/SensorPassport";
 import { useSession } from "../../../shared/api/useSession";
 import { AreaPicture } from "../components/AreaPicture";
+import { AreaRings, FindClearer, Findings, PairTable, PictureOverlay, blindSpots, insights, nextSteps } from "../../missingness/Analysis";
+import { pct, useCoverage, type Pass } from "../../missingness/SceneCoverage";
+import { Spinner } from "../../../shared/components/Spinner";
 import { areaLabel, areaPolygon, type Area } from "../../../shared/map/areaGeometry";
 import { SaveArea, C, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
 
-function Card({ side, cand, area }: { side: string; cand: CompareCandidate; area?: Area }) {
+function Card({ side, cand, area, seen }: { side: string; cand: CompareCandidate; area?: Area; seen?: Pass }) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const thumb = itemThumbnailUrl(cand.item);
@@ -44,6 +47,10 @@ function Card({ side, cand, area }: { side: string; cand: CompareCandidate; area
         <h2 style={{ margin: "2px 0", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 20, color: C.ink }}>{platformName(cand.item)}</h2>
         <div style={{ fontSize: 11, color: C.body }}>{formatDate(cand.acquiredAt)} · instrument {instrument}</div>
         <div style={{ fontSize: 11, color: C.body }}>Scene cloud: {sceneCloud(cand.item)}{typeof cand.item.scene_cloud_cover.value === "number" && " (scene-wide, not this area)"}</div>
+        {seen && <div style={{ fontSize: 11, color: C.ink, fontWeight: 600 }}>
+          {seen.sensor === "sentinel1" ? `Radar covers ${pct(seen.clear_share)} of your area` : `Over your area: ${pct(seen.clear_share)} clear, ${pct(seen.obscured_share)} cloud or shadow, ${pct(seen.outside_share)} not covered`}
+          {seen.item_ids.length > 1 && ` (${seen.item_ids.length} tiles of one pass together)`}
+        </div>}
       </header>
       {area
         ? <AreaPicture collection={cand.collection} itemId={cand.itemId} aoi={areaPolygon(area)} side={side} fallback={thumb ? quicklook : undefined} />
@@ -132,6 +139,8 @@ function NdviResults({ investigationId, started }: { investigationId: string; st
   );
 }
 
+const h2: React.CSSProperties = { margin: "0 0 8px", fontSize: 15, fontFamily: serif, color: C.ink };
+
 // Comparison Studio. Guest: read-only metadata + quicklooks (nothing computed). Saved investigation
 // (/investigations/:id/compare): the analytical experience in the same screen: viewers, opacity,
 // legends, verdict, difference, coverage, pixel inspection, method, provenance, replay, job states.
@@ -142,6 +151,9 @@ export function ComparisonStudioPage() {
   const session = useSession();
   const invId = ctx.investigationId;
   const cmp = invId ? scenesForArea(selection, ctx.aoiGeojson) : selection?.compare;
+  const aoi = invId ? (ctx.aoiGeojson ? JSON.parse(ctx.aoiGeojson) as { type: string; coordinates: unknown } : null)
+    : selection ? areaPolygon({ bbox: selection.bbox, ring: selection.ring }) : null;
+  const cov = useCoverage(aoi, cmp);
   const selArea: Area = { bbox: selection?.bbox ?? { w: 0, s: 0, e: 0, n: 0 }, ring: selection?.ring };
   const signedIn = session?.authenticated === true;
   const back = invId ? { to: `/investigations/${invId}`, label: "Back to the investigation" } : { to: "/explore/place", label: "Back to the place" };
@@ -167,10 +179,29 @@ export function ComparisonStudioPage() {
   const byTime = set ? set.map((c, i) => ({ c, l: letter(i) })).sort((x, y) => x.c.acquiredAt.localeCompare(y.c.acquiredAt)) : [];
   const spanDays = byTime.length ? Math.round((Date.parse(byTime[byTime.length - 1].c.acquiredAt) - Date.parse(byTime[0].c.acquiredAt)) / 86_400_000) : 0;
 
+  const addScene = (scenes: CompareCandidate[]) => selection && setPlaceSelection({ ...selection, compare: [...(cmp ?? []), ...scenes].slice(-8) });
+  const aside = set && aoi && (
+    <aside aria-label="Analysis" style={{ flex: "1 1 260px", maxWidth: 340, display: "grid", gap: 14, alignContent: "start" }}>
+      {cov.isLoading && <Spinner label="Reading what each scene saw of your area…" />}
+      {cov.error && <p role="alert" style={note}>The scenes' quality masks could not be read, so there is no analysis. This says nothing about the place.</p>}
+      {cov.data && <>
+        <section aria-label="Key insights" style={shellCard}><h2 style={h2}>Key insights</h2><Findings items={insights(cov.data)} empty="Nothing could be concluded from these scenes." /></section>
+        <section aria-label="Possible blind spots" style={shellCard}><h2 style={h2}>Possible blind spots</h2><Findings items={blindSpots(cov.data)} empty="None found by these rules. That is not proof there are none." />
+          <Link to={screenPath("blind-spots", invId)} style={{ color: C.warn, fontSize: 12 }}>See them on the map →</Link></section>
+        <section aria-label="What next" style={shellCard}><h2 style={h2}>What next?</h2>
+          <Findings items={nextSteps(cov.data)} empty="Register and compute the comparable pair." />
+          {nextSteps(cov.data).some((f) => f.action === "find_clearer") && <div style={{ marginTop: 8 }}><FindClearer aoi={aoi} have={cmp!.map((s) => s.itemId)} onUse={selection ? addScene : undefined} /></div>}
+          <p style={{ ...note, marginTop: 8 }}><Link to={screenPath("ways-of-knowing", invId)} style={{ color: C.warn }}>What else could answer your question →</Link></p></section>
+      </>}
+    </aside>
+  );
+
   return (
     <ScreenShell back={back} title="Comparison Studio" subtitle="Do these observations tell the same story?" place={place} railPath="/investigations">
       {selection && !invId && <p style={{ ...note, marginBottom: 14 }}>{selection.label} · {areaLabel(selArea)} · {selection.origin === "user" ? "user-defined area" : "default area around the centre of the searched place, not its boundary"}</p>}
 
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "flex-start" }}>
+      <div style={{ flex: "999 1 640px", minWidth: 0 }}>
       {set && (
         <>
           <p style={{ margin: "0 0 14px" }}><Link to={screenPath("blind-spots", invId)} style={{ color: C.warn, fontSize: 13 }}>What did these {set.length} scenes miss? Open the Blind Spot Explorer →</Link></p>
@@ -182,7 +213,7 @@ export function ComparisonStudioPage() {
             </p>
           )}
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} area={selection ? selArea : undefined} />)}
+            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} area={selection ? selArea : undefined} seen={cov.data?.passes.find((p) => p.item_ids.includes(c.itemId))} />)}
           </div>
           <section aria-label="Observation timeline" style={{ ...shellCard, marginBottom: 14 }}>
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Observation timeline</h2>
@@ -192,11 +223,25 @@ export function ComparisonStudioPage() {
         </>
       )}
 
+      {cov.data && (
+        <section aria-label="Area comparison" style={{ ...shellCard, marginBottom: 14 }}>
+          <h2 style={h2}>Area comparison: how do the observations differ?</h2>
+          <AreaRings data={cov.data} />
+          <div style={{ marginTop: 12 }}><PairTable data={cov.data} /></div>
+        </section>
+      )}
+      {set && aoi && (
+        <section aria-label="Overlay two pictures" style={{ ...shellCard, marginBottom: 14 }}>
+          <h2 style={h2}>Overlay two pictures</h2>
+          <PictureOverlay scenes={set} aoi={aoi} />
+        </section>
+      )}
+
       {invId ? (
         <div style={{ display: "grid", gap: 14 }}>
           {set && signedIn && <RegisterSet investigationId={invId} aoiId={ctx.inv?.aoi?.id} set={set} />}
           <section aria-label="Overlay and compare" style={shellCard}>
-            <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Overlay &amp; compare</h2>
+            <h2 style={h2}>Computed layers</h2>
             <p style={note}>Side-by-side viewers with independent legends, opacity and pixel inspection, from finished results of this investigation. Opacity is display only and does not change analytical values.</p>
             <ComparisonMapView investigationId={invId} />
           </section>
@@ -204,10 +249,6 @@ export function ComparisonStudioPage() {
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Area comparison &amp; difference map</h2>
             <p style={note}>Processing jobs, the scientific compatibility verdict (with the reason for any refusal), the supported difference, common valid coverage, method, provenance and replay.</p>
             <ProcessingPanel investigationId={invId} />
-          </section>
-          <section aria-label="Key insights" style={shellCard}>
-            <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Key insights</h2>
-            <p style={note}>Insights are the verdicts and areas computed above, not written for you. An optical index and radar backscatter are different quantities and are not subtracted. Cloud in optical imagery can hide change; see the <Link to={screenPath("blind-spots", invId)} style={{ color: C.warn }}>Blind Spot Explorer</Link>.</p>
           </section>
         </div>
       ) : (
@@ -221,6 +262,10 @@ export function ComparisonStudioPage() {
           {selection && <SaveArea area={selArea} label={selection.label} region={selection.region} isLoggedIn={signedIn} onSaved={(id) => navigate(screenPath("compare", id))} />}
         </section>
       )}
+
+      </div>
+      {aside}
+      </div>
 
       <section style={{ ...darkCard, borderRadius: 14, marginTop: 14 }} aria-label="Something different">
         <h2 style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18 }}>Something different?</h2>

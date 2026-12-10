@@ -29,6 +29,7 @@ from rasterio.warp import transform, transform_geom
 from shapely.geometry import shape
 
 from bso import admission
+from bso.modules.blindspots import analysis
 from bso.modules.sceneview import router as sceneview
 
 log = logging.getLogger(__name__)
@@ -89,6 +90,11 @@ def looks(sensor: str, band: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, 
     return observed, observed & ~np.isin(band, unusable)
 
 
+def doubtful(sensor: str, band: np.ndarray, clear: np.ndarray) -> np.ndarray:
+    """Pixels counted clear that the Sentinel-2 mask marks as terrain shadow or unclassified."""
+    return clear & np.isin(band, quality.S2_SCL_DOUBTFUL) if sensor == "sentinel2" else np.zeros(clear.shape, bool)
+
+
 def combine(inside: np.ndarray, scenes: list[dict[str, Any]]) -> dict[str, Any]:
     """Merge looks by pass, classify every pixel of the area, and count clear optical looks.
     Each scene: {sensor, pass, item_id, observed, clear} or, if unreadable, {sensor, pass, item_id, observed: None}."""
@@ -99,10 +105,13 @@ def combine(inside: np.ndarray, scenes: list[dict[str, Any]]) -> dict[str, Any]:
             failed = True
             continue
         p = passes.setdefault(s["pass"], {"sensor": s["sensor"], "item_ids": [], "observed": np.zeros(inside.shape, bool),
-                                          "clear": np.zeros(inside.shape, bool)})
+                                          "clear": np.zeros(inside.shape, bool),
+                                          "doubtful": np.zeros(inside.shape, bool), "by_record": {}})
         p["item_ids"].append(s["item_id"])
         p["observed"] |= s["observed"]
         p["clear"] |= s["clear"]
+        p["by_record"][s["item_id"]] = s["clear"]
+        p["doubtful"] |= s.get("doubtful", False)
     optical = [p for p in passes.values() if p["sensor"] != "sentinel1"]
     radar = [p for p in passes.values() if p["sensor"] == "sentinel1"]
     none = np.zeros(inside.shape, bool)
@@ -120,15 +129,16 @@ def combine(inside: np.ndarray, scenes: list[dict[str, Any]]) -> dict[str, Any]:
     def share(m: np.ndarray) -> float:
         return float((m & inside).sum()) / total
 
+    ordered = sorted(passes.items(), key=lambda kv: kv[0].rsplit("|", 1)[1])
     return {
-        "codes": codes, "clear_count": clear_count,
+        "codes": codes, "clear_count": clear_count, "pass_clear": [p["by_record"] for _, p in ordered],
         "class_share": {name: share(codes == i) for i, (name, _) in enumerate(CLASSES)},
         "clear_looks_share": {"0": share(clear_count == 0), "1": share(clear_count == 1), "2+": share(clear_count >= 2)},
         "passes": [{"sensor": p["sensor"], "date": f"{(d := key.rsplit('|', 1)[1])[:4]}-{d[4:6]}-{d[6:]}",
                     "satellite": key.split("|")[1], "item_ids": p["item_ids"],
                     "clear_share": share(p["clear"]), "obscured_share": share(p["observed"] & ~p["clear"]),
-                    "outside_share": share(~p["observed"])}
-                   for key, p in sorted(passes.items(), key=lambda kv: kv[0].rsplit("|", 1)[1])],
+                    "outside_share": share(~p["observed"]), "doubtful_share": share(p["doubtful"])}
+                   for key, p in ordered],
     }
 
 
@@ -197,19 +207,24 @@ async def coverage(body: CoverageRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="The area is smaller than one grid cell")
     scenes = []
     for ref, key, r in zip(body.scenes, keys, results, strict=True):
-        observed, clear = (None, None)
+        observed, clear, unsure = None, None, False
         if r is not None and r[2] == grids[0]:
             observed, clear = looks(ref.sensor, r[0], r[1])
-        scenes.append({"sensor": ref.sensor, "pass": key, "item_id": ref.item_id, "observed": observed, "clear": clear})
+            unsure = doubtful(ref.sensor, r[0], clear)
+        scenes.append({"sensor": ref.sensor, "pass": key, "item_id": ref.item_id, "observed": observed, "clear": clear, "doubtful": unsure})
     out = combine(inside, scenes)
+    not_read = [ref.item_id for ref, s in zip(body.scenes, scenes, strict=True) if s["observed"] is None]
+    pair_list = analysis.pairs(out["passes"], out["pass_clear"], inside)
     h, w = shp
     corners = [affine * p for p in ((0, 0), (w, 0), (w, h), (0, h))]  # top-left, clockwise
     lons, lats = transform(grid_crs, "EPSG:4326", [c[0] for c in corners], [c[1] for c in corners])
     return {
         "policy": POLICY, "area_m2": float(inside.sum()) * abs(affine.a * affine.e), "cell_m": round(abs(affine.a), 1),
         "class_share": out["class_share"], "clear_looks_share": out["clear_looks_share"], "passes": out["passes"],
+        "pairs": pair_list, "findings": analysis.findings(out, out["passes"], pair_list, len(not_read)),
+        "unanswered": analysis.unanswered({s.sensor for s in body.scenes}),  # asked for, read or not
         "records": [r[3] for r in results if r is not None],
-        "not_read": [s.item_id for s, r in zip(body.scenes, scenes, strict=True) if r["observed"] is None],
+        "not_read": not_read,
         "image_corners": [[lo, la] for lo, la in zip(lons, lats, strict=True)],
         "images": {"coverage": _png(out["codes"], inside, [c for _, c in CLASSES]),
                    "clear_looks": _png(np.minimum(out["clear_count"], 2), inside, LOOKS)},

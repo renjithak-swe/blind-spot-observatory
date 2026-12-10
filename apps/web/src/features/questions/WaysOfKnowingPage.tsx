@@ -4,7 +4,10 @@
 // availability badge and its registry methods, and "What remains unanswered?". Deterministic, no AI.
 // Inputs actually used are listed from the API (observable property, registered evidence count,
 // connected-source configuration); temporal gaps and missingness shares are NOT inputs, and it says so.
-import { useState } from "react";
+import { Unanswered } from "../missingness/Unanswered";
+import { areaPolygon } from "../../shared/map/areaGeometry";
+import { scenesForArea, usePlaceSelection } from "../../shared/map/placeSelection";
+import { useState, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { questionsApi, type MethodEntry, type Pathway } from "./api";
@@ -67,6 +70,10 @@ export function WaysOfKnowingPage() {
     queryFn: () => (ctx.investigationId ? questionsApi.waysOfKnowing(ctx.investigationId, property) : questionsApi.publicWaysOfKnowing(property)),
   });
   const [open, setOpen] = useState<Pathway | null>(null);
+  const ticked = usePlaceSelection();
+  const aoi = useMemo(() => ctx.investigationId ? (ctx.aoiGeojson ? JSON.parse(ctx.aoiGeojson) as { type: string; coordinates: unknown } : null)
+    : ctx.selection ? areaPolygon({ bbox: ctx.selection.bbox, ring: ctx.selection.ring }) : null, [ctx.investigationId, ctx.aoiGeojson, ctx.selection]);
+  const chosen = ctx.investigationId ? scenesForArea(ticked, ctx.aoiGeojson) : ctx.selection?.compare;
   const lab = screenPath("question-lab", ctx.investigationId);
   const missing = ctx.latestQuestion?.requirements?.missing_evidence ?? draft.missing;
 
@@ -162,6 +169,7 @@ export function WaysOfKnowingPage() {
               {missing.map((m) => <li key={m}>Missing evidence you named: {m}</li>)}
               {data.unresolved.length === 0 && missing.length === 0 && <li>Nothing flagged. That does not mean the question is answerable.</li>}
             </ul>
+            <Unanswered aoi={aoi} chosen={chosen} />
             <p style={{ fontSize: 11, color: C.muted }}>
               {ctx.investigationId ? `${data.inputs.evidence_count} registered evidence item(s); ${data.inputs.spatial_missingness_assessments ?? 0} missing-map assessment(s). ` : "No saved area: existing evidence is not consulted. "}
               Recommendations use: {data.inputs.used.join(", ").replaceAll("_", " ")}. Not used: {data.inputs.not_used.join(", ").replaceAll("_", " ")}.

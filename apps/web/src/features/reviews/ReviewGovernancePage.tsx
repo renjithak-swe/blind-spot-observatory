@@ -79,11 +79,29 @@ const GOV: Array<[string, string, string]> = [
   ["Policy changes", "Not yet established", "No policy has been published, so there is no changelog yet. Changes will be versioned and listed here."],
 ];
 
+const LIFECYCLE = ["Contribution submitted", "Consent and provenance recorded", "Context-appropriate review", "Publish with context · Request clarification · Restrict or decline", "Ongoing stewardship: dialogue, revisions, withdrawal"];
+// What the review rules do today; no aspiration is listed here.
+const PRINCIPLES: Array<[string, string]> = [
+  ["Context over scores", "A contribution is reviewed for its stated purpose. There is no credibility score."],
+  ["Multiple ways of knowing", "Scientific, ecological, artistic and situated contributions keep their own type and epistemic class."],
+  ["Visible decisions", "Review state, reviewer feedback and replies stay on the record, within the contributor's consent."],
+];
+
 export function GovernancePage() {
   return <Frame><Tabs reviewer={false} />
-    <section style={card} aria-labelledby="gv"><h2 id="gv" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 22, color: C.ink }}>Governance transparency</h2>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "flex-start" }}>
+    <section style={{ ...card, flex: "1 1 260px" }} aria-labelledby="lc"><h2 id="lc" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 22, color: C.ink }}>Contribution lifecycle</h2>
+      <p style={{ margin: "0 0 10px", fontSize: 12, color: C.muted }}>From submission to long-term stewardship.</p>
+      <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8, textAlign: "center", fontSize: 13, color: C.ink }}>
+        {LIFECYCLE.map((step, i) => <li key={step}>{i > 0 && <div aria-hidden style={{ color: C.muted, marginBottom: 6 }}>↓</div>}<div style={{ background: C.sel, borderRadius: 10, padding: "10px 12px", fontWeight: 600 }}>{step}</div></li>)}
+      </ol></section>
+    <section style={{ ...card, flex: "2 1 420px" }} aria-labelledby="gv"><h2 id="gv" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 22, color: C.ink }}>Governance transparency</h2>
       <p style={{ margin: "0 0 10px", fontSize: 12, color: C.muted }}>This page says what exists today. It does not describe policies the observatory has not adopted.</p>
-      <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 10 }}>{GOV.map(([h, s, t]) => <li key={h}><strong style={{ color: C.ink }}>{h}</strong> {chip(s, s !== "Partly in place")}<div style={{ fontSize: 13, color: C.body }}>{t}</div></li>)}</ul></section></Frame>;
+      <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 10 }}>{GOV.map(([h, s, t]) => <li key={h}><strong style={{ color: C.ink }}>{h}</strong> {chip(s, s !== "Partly in place")}<div style={{ fontSize: 13, color: C.body }}>{t}</div></li>)}</ul></section>
+    </div>
+    <ul aria-label="Principles" style={{ ...card, listStyle: "none", margin: "14px 0 0", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+      {PRINCIPLES.map(([h, t]) => <li key={h}><strong style={{ fontFamily: serif, fontSize: 16, color: C.ink }}>{h}</strong><div style={{ fontSize: 12, color: C.body }}>{t}</div></li>)}
+    </ul></Frame>;
 }
 
 export function ReviewRecordPage() {

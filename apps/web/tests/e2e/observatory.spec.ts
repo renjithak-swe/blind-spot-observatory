@@ -280,6 +280,13 @@ const COVERAGE = {
   policy: { id: "scene-set-coverage/1", validation: "NOT_VALIDATED" }, area_m2: 1_000_000, cell_m: 10,
   class_share: { clear: 0.7, radar_only: 0, obscured: 0.3, not_assessed: 0, not_observed: 0 },
   clear_looks_share: { "0": 0.3, "1": 0.5, "2+": 0.2 }, records: ["r1", "r2"], not_read: [],
+  findings: [
+    { kind: "insight", title: "What optical scenes saw", text: "At least one optical scene saw 70% of your area clearly.", rule: "Share with a clear look.", numbers: { clear_share: 0.7 }, records: ["x"], action: null, epistemic_class: "INFERRED" },
+    { kind: "blind_spot", title: "Hidden from every optical scene", text: "30% of your area has no clear optical view on any chosen date.", rule: "No clear look.", numbers: { share: 0.3 }, records: ["x"], action: null, epistemic_class: "INFERRED" },
+    { kind: "next", title: "Find a clearer date", text: "Check older optical scenes.", rule: "Below 80%.", numbers: {}, records: [], action: "find_clearer", epistemic_class: null },
+  ],
+  pairs: [{ a: 0, b: 1, a_label: "Sentinel-2 13 Nov 2026", b_label: "Sentinel-2 23 Nov 2026", can_subtract: true, reasons: [], common_clear_share: 0.5 }],
+  unanswered: [{ property: "water_quality", label: "Chemical state of water", could: ["Field water sampling"] }],
   passes: [{ sensor: "sentinel2", date: "2026-11-13", satellite: "S2A", item_ids: ["x"], clear_share: 0.6, obscured_share: 0.4, outside_share: 0 },
     { sensor: "sentinel2", date: "2026-11-23", satellite: "S2A", item_ids: ["y"], clear_share: 0.7, obscured_share: 0.3, outside_share: 0 }],
   image_corners: [[77, 13], [77.1, 13], [77.1, 12.9], [77, 12.9]],
@@ -340,4 +347,28 @@ test("Blind Spot Explorer on a saved area with nothing ticked finds the newest s
   expect((await asked).postDataJSON().scenes.length).toBeGreaterThan(0);
   await expect(page.getByText("No scenes ticked, so this uses the newest")).toBeVisible();
   await expect(page.getByRole("region", { name: "Coverage at a glance" })).toContainText("not a confidence score");
+});
+
+test("the analysis reaches the Studio and Many Ways of Knowing, with how it was worked out and a search for a clearer date", async ({ page }) => {
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/coverage": COVERAGE,
+    "GET /api/v1/ways-of-knowing": { properties: { water_quality: "Chemical state of water" }, all_methods: [], recommendations: [], signals: [], grounding: "general",
+      signal_policy: { id: "p", status: "NOT_VALIDATED", note: "" }, suggested_properties: [], unresolved: [], existing_evidence: [], potentially_relevant_datasets: [], complementary_methods_not_connected: [],
+      needs_fieldwork: [], collaboration_opportunities: [], registry: { version: "t", validation_status: "NOT_VALIDATED", validation_note: "" }, inputs: { evidence_count: 0, spatial_missingness_assessments: 0, used: [], not_used: [] } } });
+  await openStudio(page);
+  await expect(page.getByText("30% of your area has no clear optical view")).toBeVisible();  // place page
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  const side = page.getByRole("complementary", { name: "Analysis" });
+  await expect(side.getByRole("region", { name: "Key insights" })).toContainText("saw 70% of your area");
+  await expect(side.getByRole("region", { name: "Possible blind spots" })).toContainText("30% of your area");
+  await side.getByText("How this was worked out").first().click();
+  await expect(side).toContainText("Class: inferred from the quality masks. Records: x.");
+  await expect(page.getByRole("table", { name: "Which pairs can be compared" })).toContainText("Allowed: same method and grid");
+  await expect(page.getByRole("group", { name: "Compare mode" })).toBeVisible();
+  await side.getByRole("button", { name: "Find a clearer date" }).click();
+  await expect(side.getByRole("status")).toContainText(/Best found|None of|No older scenes/);
+  await side.getByRole("link", { name: "What else could answer your question →" }).click();
+  await expect(page.getByRole("region", { name: "What remains unanswered?" })).toContainText("Field water sampling");
 });

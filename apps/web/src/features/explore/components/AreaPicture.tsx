@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiBlob } from "../../../shared/api/client";
 
-export function AreaPicture({ collection, itemId, aoi, side, fallback }: { collection: string; itemId: string; aoi: { type: string; coordinates: unknown }; side: string; fallback?: React.ReactNode }) {
+export function useSceneView(collection: string, itemId: string, aoi: { type: string; coordinates: unknown }) {
   const sensor = collection.startsWith("landsat") ? "landsat" : collection.startsWith("sentinel_1") ? "sentinel1" : "sentinel2";
   const q = useQuery({
     queryKey: ["scene-view", sensor, itemId, aoi],
@@ -21,10 +21,14 @@ export function AreaPicture({ collection, itemId, aoi, side, fallback }: { colle
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [q.data]);
-  const source = q.data?.headers.get("X-Source-Item");
+  return { url, sensor, isError: q.isError, source: q.data?.headers.get("X-Source-Item") };
+}
+
+export function AreaPicture({ collection, itemId, aoi, side, fallback }: { collection: string; itemId: string; aoi: { type: string; coordinates: unknown }; side: string; fallback?: React.ReactNode }) {
+  const { url, sensor, isError, source } = useSceneView(collection, itemId, aoi);
   const year = /_(20\d{2})\d{4}/.exec(source ?? itemId)?.[1] ?? "";
   const note: React.CSSProperties = { margin: 0, padding: "6px 14px", fontSize: 11, lineHeight: 1.5 };
-  if (q.isError) return <><p role="status" style={note}>No picture of your area for this scene right now. This says nothing about the place.</p>{fallback}</>;
+  if (isError) return <><p role="status" style={note}>No picture of your area for this scene right now. This says nothing about the place.</p>{fallback}</>;
   if (!url) return <p role="status" style={note}>Loading the picture of your area…</p>;
   return (
     <figure style={{ margin: 0 }}>
