@@ -255,3 +255,11 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Deviations: no radar water-presence or any vegetation/water ring (no established product); 03a cards stay one per scene record; computed difference map stays in the saved studio; pair verdicts before computing are predictions from the same rule and are checked again on computed products.
 - Not built: HLS (slice B), viewing angles, NDVI percentiles in the studio table.
 - Review of 9d23fe1 (fresh Opus reviewer): 3 blockers fixed (tile of Earth Search ids without `T`; unread scenes now named and findings say they count only read scenes; radar with 0% coverage no longer reported as covering) and 4 smaller (radar pair reason, common clear area per tile, clearer-date search counts unread, place page says how many newest scenes it used).
+
+### D-PC-1 (2026-12-10): Planetary Computer terms read (replaces "unverified" in D-SRC-3/4/5, D-UX-5)
+Read in a headless browser: planetarycomputer.microsoft.com/terms ("Supplemental Terms of Use for Microsoft Planetary Computer Previews", last updated January 2023), /docs/concepts/sas/, the sentinel-1-rtc dataset page.
+- Previews are "solely for evaluation and testing", not to be used for anything mission critical, "not meant for production use (though such use is not prohibited)"; no SLA or warranty; liability capped at USD 10; user holds Microsoft harmless for production use; may be changed or discontinued without notice.
+- Tokens: no sharing with third parties, no monetising, use only as the terms or documentation permit. Data "free for anyone to use". SAS tokens moving to a 24-hour lifetime.
+- **sentinel-1-rtc:** the dataset page says "A Planetary Computer account is required to retrieve SAS tokens". An anonymous token request returned 200 on this date; we use it with no account. Working is not permission.
+- Not reviewed in full: the Microsoft Services Agreement the supplemental terms link to; licences of the source data (the dataset pages say "Proprietary" for sentinel-2-l2a, landsat-c2-l2, hls2-s30, CC-BY-4.0 for sentinel-1-rtc).
+- Open (owner): accept for a non-commercial research demo, or replace. Radar: get an account or remove before any deployment.
