@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     # method limit, separate from max_aoi_km2 (discovery) and max_job_pixels (infrastructure):
     # an operation listed here needs an investigation AOI no larger than this. 25 km² is 250 000
     # cells at the nominal 10 m grid.
-    analysis_max_km2: dict[str, float] = {"sentinel2_ndvi": 25.0, "source_preview": 25.0, "ndvi_difference": 25.0,
+    analysis_max_km2: dict[str, float] = {"sentinel2_ndvi": 25.0, "landsat_ndvi": 25.0, "source_preview": 25.0, "ndvi_difference": 25.0,
                                           "missingness": 25.0}
 
     @property

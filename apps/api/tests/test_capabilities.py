@@ -54,8 +54,8 @@ class TestWaysOfKnowing:
     def test_groups_are_distinct_and_nothing_is_invented(self):
         d = self.client.get(f"/api/v1/investigations/{self.inv}/ways-of-knowing?observable_property=water_extent").json()
         assert d["registry"]["validation_status"] == "NOT_VALIDATED" and len(d["registry"]["digest"]) == 64
-        assert [e["id"] for e in d["potentially_relevant_datasets"]] == ["optical_multispectral"]  # the one connected source
-        assert {e["id"] for e in d["complementary_methods_not_connected"]} == {"sar_radar", "landsat_optical"}
+        assert [e["id"] for e in d["potentially_relevant_datasets"]] == ["optical_multispectral", "sar_radar", "landsat_optical"]  # the connected sources
+        assert d["complementary_methods_not_connected"] == []
         assert [e["id"] for e in d["needs_fieldwork"]] == ["drone_survey"]
         assert d["existing_evidence"] == [] and d["inputs"]["spatial_missingness_assessments"] == 0
 

@@ -63,9 +63,10 @@ test("a capped search says it is incomplete; unconnected sources say they were n
   await expect(page.getByText("at least 3 acquisitions")).toBeVisible();
   await expect(page.locator("li", { hasText: "Field water sampling" }).first()).toContainText("needs fieldwork: not a catalogue source");
   await expect(page.locator("li", { hasText: "Situated knowledge" })).toHaveCount(0);  // not an observation source
-  for (const s of ["Radar satellite imagery", "Landsat optical imagery"]) {
-    await expect(page.locator("li", { hasText: s }).first()).toContainText("not connected: not searched");
-  }
+  await expect(page.locator("li", { hasText: "Radar satellite imagery" })).toHaveCount(0);  // one radar row, with its own search result
+  await expect(page.getByTestId("radar-source")).toContainText("scenes");
+  await expect(page.locator("li", { hasText: "Landsat optical imagery" })).toHaveCount(0);  // one Landsat row, with its own search result
+  await expect(page.getByTestId("landsat-source")).toContainText("scenes");
 });
 
 test("acquisitions are grouped, the ribbon is keyboard-selectable, the table is the text equivalent", async ({ page }) => {
@@ -184,5 +185,159 @@ test("NDVI and Radar on the Place Observatory open a 'not live' popup instead of
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Radar", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Radar is not live" })).toContainText("No radar source is connected");
+  await expect(page.getByRole("dialog", { name: "Radar is not drawn on this map" })).toContainText("Sentinel-1 scenes are listed");
+});
+
+test("Landsat scenes are listed apart from the Sentinel-2 list, with NDVI only after registration", async ({ page }) => {
+  const scene = { ...item("LC09_L2SP_144051_20261205_02_T1", "2026-12-05T05:11:04Z", null, null), collection_id: "landsat_c2_l2",
+    platform: { name: "platform", value: "landsat-9", status: "REPORTED", source: "provider" } };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(),
+    LANDSAT: discovery({ collection: "landsat_c2_l2", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
+  await openStudio(page);
+  await expect(page.getByTestId("landsat-source")).toContainText("1 scene");
+  const section = page.getByRole("region", { name: "Landsat scenes" });
+  await expect(section).toContainText("Landsat 9");
+  await expect(section).toContainText("NDVI can be computed after the scene is registered");
+  await expect(section.getByRole("checkbox")).toHaveCount(1);  // details can be compared
+});
+
+test("terrain shows elevation as static context, and a failed read says nothing about the place", async ({ page }) => {
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery() });
+  await openStudio(page);
+  await expect(page.getByTestId("terrain")).toContainText("860 to 916 m");
+  await expect(page.getByTestId("terrain")).toContainText("surface model");
+
+  await page.route("**/api/v1/terrain/summary", (r) => r.fulfill({ status: 502, json: { detail: "unavailable" } }));
+  await page.reload();
+  await openStudio(page);
+  await expect(page.getByText("Elevation is unavailable right now. This says nothing about the place.")).toBeVisible();
+});
+
+test("a Landsat scene can be selected from the list or the timeline, and the timeline filters by source", async ({ page }) => {
+  const scene = { ...item("LC09_L2SP_144051_20261205_02_T1", "2026-12-05T05:11:04Z", null, null), collection_id: "landsat_c2_l2",
+    platform: { name: "platform", value: "landsat-9", status: "REPORTED", source: "provider" } };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT,
+    LANDSAT: discovery({ collection: "landsat_c2_l2", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
+  await openStudio(page);
+  await expect(page.getByText("Weather and ground sources were not searched.")).toBeVisible();
+
+  const inList = page.getByRole("region", { name: "Landsat scenes" }).getByRole("button");
+  await inList.click();
+  await expect(inList).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Selected observation" })).toContainText("Landsat 9");
+  await expect(page.getByText(/Read live from the provider for Landsat 9/)).toBeVisible();
+
+  const l9 = page.getByRole("listitem").getByRole("button", { name: "Landsat 9, 05 Dec 2026" });
+  await expect(l9).toHaveAttribute("aria-pressed", "true");  // the timeline shows the same selection
+
+  await page.getByRole("button", { name: "Satellites" }).click();
+  await page.getByText("Sentinel-2 L2A (", { exact: false }).click();  // the label text, not only the box
+  await expect(page.getByRole("checkbox", { name: /Sentinel-2 L2A/ })).not.toBeChecked();
+  await expect(page.getByRole("listitem").getByRole("button", { name: /^Sentinel-2/ })).toHaveCount(0);
+  await expect(l9).toBeVisible();
+  await page.getByRole("button", { name: "All sources" }).click();
+  await expect(page.getByRole("listitem").getByRole("button", { name: /^Sentinel-2/ }).first()).toBeVisible();
+
+  for (const [menu, source] of [["Ground", "Ground sensors"], ["Models", "Weather reanalysis"]]) {
+    await page.getByRole("button", { name: menu }).click();
+    await expect(page.getByRole("group", { name: `${menu} sources` })).toContainText(`${source}`);
+    await expect(page.getByRole("group", { name: `${menu} sources` }).getByRole("checkbox").first()).toBeDisabled();
+  }
+
+  // A Landsat scene and a Sentinel-2 scene can be compared together, with the limits stated.
+  await page.getByRole("checkbox", { name: "Compare Landsat 9, 05 Dec 2026" }).check();
+  await page.getByRole("checkbox", { name: "Compare Sentinel-2A, 23 Nov 2026" }).check();
+  // Landsat has no picture (service failure), Sentinel-2 does: one failure does not hide the other.
+  await page.route("**/api/v1/scene-views", (r) => r.request().postDataJSON().sensor === "landsat" ? r.fulfill({ status: 502, json: { detail: "unavailable" } }) : r.fallback());
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  await expect(page.getByRole("region", { name: "Observation A" })).toContainText("Landsat 9");
+  await expect(page.getByRole("region", { name: "Observation B" })).toContainText("Sentinel-2A");
+  await expect(page.getByRole("note")).toContainText("different instruments");
+  await expect(page.getByRole("region", { name: "Observation A" })).toContainText("No picture of your area");
+  await expect(page.getByRole("img", { name: "Observation B: the selected area in true colour" })).toBeVisible();
+});
+
+test("radar scenes are searched, selectable and comparable, with no cloud figure and radar wording", async ({ page }) => {
+  const scene = { ...item("S1D_IW_GRDH_1SDV_20261208T003701_20261208T003726_005806_00B2E5", "2026-12-08T00:37:13Z", null, null), collection_id: "sentinel_1_grd",
+    platform: { name: "platform", value: "sentinel-1d", status: "REPORTED", source: "provider" } };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT,
+    RADAR: discovery({ collection: "sentinel_1_grd", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
+  await openStudio(page);
+  await expect(page.getByTestId("radar-source")).toContainText("1 scene");
+  const list = page.getByRole("region", { name: "Radar scenes" });
+  await list.getByRole("button").click();
+  await expect(page.getByRole("region", { name: "Selected observation" })).toContainText("does not apply (radar sees through cloud)");
+  await expect(page.getByRole("listitem").getByRole("button", { name: "Sentinel-1D, 08 Dec 2026" })).toHaveAttribute("aria-pressed", "true");
+
+  await list.getByRole("checkbox").check();
+  await page.getByRole("checkbox", { name: "Compare Sentinel-2A, 23 Nov 2026" }).check();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  await expect(page.getByRole("img", { name: "Observation A: the selected area in radar" })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("not colour");
+});
+
+const COVERAGE = {
+  policy: { id: "scene-set-coverage/1", validation: "NOT_VALIDATED" }, area_m2: 1_000_000, cell_m: 10,
+  class_share: { clear: 0.7, radar_only: 0, obscured: 0.3, not_assessed: 0, not_observed: 0 },
+  clear_looks_share: { "0": 0.3, "1": 0.5, "2+": 0.2 }, records: ["r1", "r2"], not_read: [],
+  passes: [{ sensor: "sentinel2", date: "2026-11-13", satellite: "S2A", item_ids: ["x"], clear_share: 0.6, obscured_share: 0.4, outside_share: 0 },
+    { sensor: "sentinel2", date: "2026-11-23", satellite: "S2A", item_ids: ["y"], clear_share: 0.7, obscured_share: 0.3, outside_share: 0 }],
+  image_corners: [[77, 13], [77.1, 13], [77.1, 12.9], [77, 12.9]],
+  images: { coverage: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", clear_looks: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" },
+};
+
+test("Blind Spot Explorer computes what the ticked scenes missed, for a guest, without saving anything", async ({ page }) => {
+  const calls = apiCalls(page);
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/coverage": COVERAGE });
+  await openStudio(page);
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  const asked = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/coverage");
+  await page.getByRole("link", { name: "Explore blind spots →" }).click();
+  expect((await asked).postDataJSON().scenes).toHaveLength(2);
+  await expect(page.getByRole("region", { name: "Coverage at a glance" })).toContainText("not a confidence score");
+  await expect(page.getByRole("region", { name: "Why are there blind spots here?" })).toContainText("longest gap is 10 days");
+  await page.getByRole("button", { name: "Observation gaps", exact: true }).click();
+  await expect(page.getByRole("table")).toContainText("Cloud over whole scene");
+  expect(calls.filter((c) => c.startsWith("POST /api/v1/investigations"))).toEqual([]);
+});
+
+test("saving from the Comparison Studio opens the saved studio; one press registers and starts NDVI per scene", async ({ page }) => {
+  const calls = apiCalls(page);
+  const inv = { investigation_id: INV_ID };
+  await mockApp(page, {
+    "GET /api/v1/auth/session": SIGNED_IN, "POST /api/v1/discovery/search": discovery(),
+    "POST /api/v1/investigations": { ...inv, created_at: "2026-12-09T00:00:00Z" },
+    [`POST /api/v1/investigations/${INV_ID}/aoi`]: { aoi_id: "a1", version_number: 1 },
+  });
+  await openStudio(page);
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  const aoi = page.waitForRequest((r) => new URL(r.url()).pathname === `/api/v1/investigations/${INV_ID}/aoi`);
+  // The saved investigation answers with the very area that was posted.
+  await page.route(`**/api/v1/investigations/${INV_ID}`, async (r) => {
+    const geometry = (await aoi).postDataJSON().geojson;
+    await r.fulfill({ json: { id: INV_ID, title: "Saved", slug: "s", status: "ACTIVE", created_at: "2026-12-09T00:00:00Z", updated_at: "2026-12-09T00:00:00Z",
+      questions: [], aoi: { id: "a1", geometry_geojson: JSON.stringify({ type: "MultiPolygon", coordinates: [geometry.coordinates] }) } } });
+  });
+  await page.getByRole("button", { name: "Save this area as an investigation" }).click();
+  await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/compare$`));
+  await expect(page.getByRole("button", { name: "Register and compute NDVI" })).toBeEnabled();
+  expect(calls.filter((c) => c.includes("/processing"))).not.toContain("POST /api/v1/processing-experiments");  // nothing until pressed
+});
+
+test("Blind Spot Explorer on a saved area with nothing ticked finds the newest scenes itself", async ({ page }) => {
+  const square = { type: "MultiPolygon", coordinates: [[[[77, 12.9], [77.1, 12.9], [77.1, 13], [77, 13], [77, 12.9]]]] };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/coverage": COVERAGE,
+    [`GET /api/v1/investigations/${INV_ID}`]: { id: INV_ID, title: "Saved", slug: "s", status: "ACTIVE", created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z", questions: [], aoi: { id: "a1", geometry_geojson: JSON.stringify(square) } },
+    [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [] });
+  const asked = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/coverage");
+  await page.goto(`/investigations/${INV_ID}/blind-spots`);
+  expect((await asked).postDataJSON().scenes.length).toBeGreaterThan(0);
+  await expect(page.getByText("No scenes ticked, so this uses the newest")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Coverage at a glance" })).toContainText("not a confidence score");
 });

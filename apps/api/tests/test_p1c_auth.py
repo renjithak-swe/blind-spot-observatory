@@ -153,6 +153,9 @@ class TestAuthEndpoints:
                     "/api/v1/discovery/search", "/api/v1/discovery/passport",  # live read, nothing stored
                     "/api/v1/places/search",
                     "/api/v1/aoi/validate",
+                    "/api/v1/coverage",  # stateless, rate limited
+                    "/api/v1/scene-views",  # stateless public picture, rate limited
+                    "/api/v1/terrain/summary",  # stateless read of a fixed public DEM, rate limited
                     "/api/v1/handoff"}  # guest draft by cookie; same-origin checked  # read-only place lookup, rate limited
         failures: list[str] = []
         checked = 0

@@ -67,7 +67,7 @@ test("observation period: invalid order refused, confirmation carries the area t
   await expect(page.getByRole("button", { name: "Explore this area" }).last()).toBeDisabled();
   await page.getByRole("textbox", { name: "To", exact: true }).fill("2026-08-31");
   await expect.poll(() => bodies.at(-1)?.datetime).toEqual({ start: "2026-06-01T00:00:00Z", end: "2026-08-31T23:59:59Z" });
-  await expect(page.getByText("Radar, Landsat, weather and ground sources are not connected.")).toBeVisible();
+  await expect(page.getByText("Weather and ground sources are not connected.")).toBeVisible();
   await page.getByRole("button", { name: "Explore this area" }).last().click();
   await expect(page).toHaveURL(/\/explore\/place$/);
 });

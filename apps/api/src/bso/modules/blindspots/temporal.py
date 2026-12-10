@@ -36,6 +36,38 @@ POLICIES: dict[str, dict[str, Any]] = {
             "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
         ],
     },
+    "sentinel-1-grd": {
+        "id": "sentinel-1-grd-temporal/1",
+        "status": "NOT_VALIDATED",
+        "nominal_revisit_days": 12.0,
+        "revisit_source": ("Copernicus Sentinel-1: one satellite repeats its track every 12 days. Two satellites and "
+                           "overlapping tracks often give more, and the acquisition plan differs by region."),
+        "gap_tolerance_days": 1.0,
+        "unusable_valid_share_below": 0.01,
+        "limits": [
+            "A gap means no acquisition was returned for longer than the nominal revisit, not a confirmed missed acquisition.",
+            "Radar sees through cloud, but not through terrain shadow, and it measures surface structure, not colour.",
+            "Usability of the area is not assessed for radar here.",
+            "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
+        ],
+    },
+    "landsat-c2-l2": {
+        "id": "landsat-c2-l2-temporal/1",
+        "status": "NOT_VALIDATED",
+        "nominal_revisit_days": 8.0,
+        "revisit_source": ("USGS Landsat 8 and 9: each satellite revisits in 16 days and the two orbits are offset by "
+                           "8 days, so a place is nominally observed about every 8 days. Overlap between neighbouring "
+                           "paths (more at high latitude) can give more, and a scene may be skipped or unusable."),
+        "gap_tolerance_days": 1.0,
+        "unusable_valid_share_below": 0.01,
+        "limits": [
+            "A gap means no acquisition was returned for longer than the nominal revisit. It is expected "
+            "under the nominal cadence, not a confirmed missed acquisition.",
+            "Landsat pixels are 30 m: a gap or an acquisition says nothing about features smaller than that.",
+            "Usability of the area is not assessed for Landsat here. Scene cloud cover is not usable coverage and is never used here.",
+            "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
+        ],
+    },
 }
 
 

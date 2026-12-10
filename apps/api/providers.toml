@@ -34,3 +34,16 @@ asset_hosts = [
 [providers.earth_search.collections.sentinel2_l2a_collection1]
 id = "sentinel-2-c1-l2a"
 product_family = "sentinel-2-l2a"
+
+# Landsat 8/9 Collection 2 Level-2 (USGS). Search and metadata are free. The band assets are
+# s3://usgs-landsat/ objects in a requester-pays bucket: reading pixels needs AWS credentials and the
+# requester is billed. NDVI reads Microsoft Planetary Computer's copy of the same scene instead (worker).
+[providers.earth_search.collections.landsat_c2_l2]
+id = "landsat-c2-l2"
+product_family = "landsat-c2-l2"
+
+# Sentinel-1 GRD radar. Search and metadata only here: the band files are uncalibrated and not terrain
+# corrected, so BSO does not process them. Pictures come terrain corrected from the scene-view service.
+[providers.earth_search.collections.sentinel_1_grd]
+id = "sentinel-1-grd"
+product_family = "sentinel-1-grd"

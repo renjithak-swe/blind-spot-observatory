@@ -58,6 +58,7 @@ RENEW_ERRORS: tuple[type[BaseException], ...] = (*DB_ERRORS, TimeoutError)  # a 
 OPERATIONS: Mapping[tuple[str, str], str] = {("sentinel2_ndvi", "1.0.0"): "bso_worker.ops:sentinel2_ndvi",
                                               ("source_preview", "1.0.0"): "bso_worker.ops:source_preview",
                                               ("sentinel2_ndvi", "2.0.0"): "bso_worker.ops:sentinel2_ndvi_v2",
+                                              ("landsat_ndvi", "1.0.0"): "bso_worker.ops:landsat_ndvi",
                                               ("missingness", "1.0.0"): "bso_worker.ops:missingness",
                                               ("ndvi_difference", "1.0.0"): "bso_worker.ops:ndvi_difference",
                                               ("replay", "1.0.0"): "bso_worker.ops:replay"}
@@ -195,6 +196,7 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
     """Everything the operation needs, read from the database (the child has no DB access)."""
     rows = await conn.fetch("""
         SELECT i.evidence_version_id, i.input_role, i.input_order,
+               s.metadata->>'id' AS item_id,
                COALESCE(s.metadata->'properties'->>'s2:processing_baseline',
                         s.metadata->>'s2:processing_baseline') AS processing_baseline,
                COALESCE((SELECT jsonb_object_agg(a.asset_key, a.canonical_href)
@@ -234,7 +236,7 @@ async def _spec(conn: asyncpg.Connection, claim: ClaimResult, limits: Limits) ->
         "operation": {"name": claim.operation_name, "version": claim.operation_version},
         "parameters": claim.parameter_set,
         "inputs": [{"version_id": str(r["evidence_version_id"]), "role": r["input_role"], "order": r["input_order"],
-                    "processing_baseline": r["processing_baseline"],
+                    "processing_baseline": r["processing_baseline"], "item_id": r["item_id"],
                     "assets": json.loads(r["assets"]) if isinstance(r["assets"], str) else dict(r["assets"]),
                     "representation": json.loads(r["representation"]) if isinstance(r["representation"], str)
                     else dict(r["representation"]),

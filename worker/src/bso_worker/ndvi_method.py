@@ -79,7 +79,7 @@ def reflectance(dn: NDArray[Any], cal: Calibration) -> NDArray[np.float64]:
 
 def ndvi_with_masks(nir_dn: NDArray[Any], red_dn: NDArray[Any], nir_cal: Calibration, red_cal: Calibration,
                     inside: NDArray[np.bool_], scl: NDArray[Any], profile: dict[str, Any],
-                    ) -> tuple[NDArray[np.float32], dict[str, NDArray[np.bool_]]]:
+                    flagged: NDArray[np.bool_] | None = None) -> tuple[NDArray[np.float32], dict[str, NDArray[np.bool_]]]:
     """NDVI (NaN where invalid) and each exclusion reason as a mask over the AOI pixels. Reasons
     overlap; `valid` is the common validity mask: inside the AOI and no reason applies."""
     if not (nir_dn.shape == red_dn.shape == inside.shape == scl.shape):
@@ -88,7 +88,8 @@ def ndvi_with_masks(nir_dn: NDArray[Any], red_dn: NDArray[Any], nir_cal: Calibra
     denom = nir + red
     reasons = {
         "nodata": inside & ((nir_dn == nir_cal.nodata) | (red_dn == red_cal.nodata)),
-        "scl_invalid": inside & np.isin(scl, profile["scl_invalid"]),
+        # `flagged` is another sensor's quality mask (Landsat QA bits) in place of Sentinel-2 SCL classes.
+        **({"scl_invalid": inside & np.isin(scl, profile["scl_invalid"])} if flagged is None else {"qa_flagged": flagged}),
         "negative_reflectance": inside & ((nir < 0) | (red < 0)),
         "zero_denominator": inside & (denom == 0),
     }

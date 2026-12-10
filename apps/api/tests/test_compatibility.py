@@ -50,3 +50,9 @@ def test_products_of_one_acquisition_or_unknown_time_are_not_a_difference() -> N
     assert same["quantitative"]["reasons"] == ["both products come from the same acquisition"]
     unknown = c.evaluate(ndvi("a", acquired_at=None), ndvi("b", acquired_at="t2"))
     assert "cannot be told" in unknown["quantitative"]["reasons"][0]
+
+
+def test_sentinel_and_landsat_ndvi_are_never_subtracted() -> None:
+    v = c.evaluate(ndvi("a"), ndvi("l", operation=("landsat_ndvi", "1.0.0"), profile="landsat-c2-l2-ndvi-qa-strict/1"))
+    assert not v["quantitative"]["allowed"]
+    assert any("different observable properties" in r for r in v["quantitative"]["reasons"])

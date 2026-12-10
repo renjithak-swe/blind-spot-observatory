@@ -6,8 +6,9 @@
  * its reason. Nothing is registered or saved unless the person asks (SaveArea).
  */
 import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { processingApi } from "../../processing/api";
 import { evidenceApi } from "../../evidence/api";
 import { ProcessingPanel } from "../../processing/components/ProcessingPanel";
 import { ComparisonMapView } from "../../processing/components/ComparisonMapView";
@@ -15,32 +16,38 @@ import { ScreenShell, card as shellCard, darkCard, serif } from "../../../shared
 import { useScreenContext } from "../../../shared/hooks/useScreenContext";
 import { ErrorMessage } from "../../../shared/components/ErrorMessage";
 import { screenPath } from "../../../shared/navigation";
-import { usePlaceSelection, type CompareCandidate } from "../../../shared/map/placeSelection";
+import { usePlaceSelection, type CompareCandidate, scenesForArea } from "../../../shared/map/placeSelection";
 import { itemThumbnailUrl } from "../../discovery/thumbnailPolicy";
 import { CandidatePassport } from "../../evidence/components/SensorPassport";
 import { useSession } from "../../../shared/api/useSession";
-import { areaLabel, type Area } from "../../../shared/map/areaGeometry";
+import { AreaPicture } from "../components/AreaPicture";
+import { areaLabel, areaPolygon, type Area } from "../../../shared/map/areaGeometry";
 import { SaveArea, C, formatDate, platformName, sceneCloud, note } from "./PlaceObservatoryPage";
 
-function Card({ side, cand }: { side: string; cand: CompareCandidate }) {
+function Card({ side, cand, area }: { side: string; cand: CompareCandidate; area?: Area }) {
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const thumb = itemThumbnailUrl(cand.item);
   const instrument = cand.item.instrument.value == null ? "unknown" : String(cand.item.instrument.value);
+  const quicklook = <>
+      <div style={{ background: C.ink, minHeight: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {thumb && !failed
+          ? <img src={thumb} alt={`Provider quicklook of observation ${side}: whole scene`} referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", maxHeight: 280, objectFit: "cover" }} />
+          : <span role="img" aria-label="Quicklook unavailable" style={{ color: C.muted, fontSize: 12 }}>Quicklook unavailable</span>}
+      </div>
+      {thumb && !failed && <p style={{ ...note, padding: "6px 14px 0", color: C.muted }}>Provider quicklook: whole scene, display only, not evidence.</p>}
+  </>;
   return (
     <section aria-label={`Observation ${side}`} style={{ flex: 1, minWidth: 260, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 12, overflow: "hidden" }}>
       <header style={{ padding: "12px 14px", borderBottom: `1px solid ${C.line}` }}>
         <div style={{ fontSize: 10, color: C.muted, letterSpacing: "0.08em" }}>OBSERVATION {side}</div>
         <h2 style={{ margin: "2px 0", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 20, color: C.ink }}>{platformName(cand.item)}</h2>
         <div style={{ fontSize: 11, color: C.body }}>{formatDate(cand.acquiredAt)} · instrument {instrument}</div>
-        <div style={{ fontSize: 11, color: C.body }}>Scene cloud: {sceneCloud(cand.item)} (scene-wide, not this area)</div>
+        <div style={{ fontSize: 11, color: C.body }}>Scene cloud: {sceneCloud(cand.item)}{typeof cand.item.scene_cloud_cover.value === "number" && " (scene-wide, not this area)"}</div>
       </header>
-      <div style={{ background: C.ink, minHeight: 180, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {thumb && !failed
-          ? <img src={thumb} alt={`Provider quicklook of observation ${side}: whole scene`} referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", maxHeight: 280, objectFit: "cover" }} />
-          : <span role="img" aria-label="Quicklook unavailable" style={{ color: C.muted, fontSize: 12 }}>Quicklook unavailable</span>}
-      </div>
-      <p style={{ ...note, padding: "6px 14px 0", color: C.muted }}>Provider quicklook: whole scene, display only, not evidence.</p>
+      {area
+        ? <AreaPicture collection={cand.collection} itemId={cand.itemId} aoi={areaPolygon(area)} side={side} fallback={thumb ? quicklook : undefined} />
+        : quicklook}
       <div style={{ padding: "0 14px 12px" }}>
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           style={{ background: "none", border: "none", padding: 0, color: C.warn, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
@@ -52,37 +59,76 @@ function Card({ side, cand }: { side: string; cand: CompareCandidate }) {
   );
 }
 
-// Registers the compared observations as evidence of a saved investigation: an explicit action, never
-// automatic. Each scene is its own request and its own result: one failure never hides the others.
-function RegisterSet({ investigationId, set }: { investigationId: string; set: CompareCandidate[] }) {
+// Registers the compared observations as evidence of a saved investigation and computes NDVI for the
+// optical ones: one explicit press. Each scene has its own result: one failure never hides the others.
+function RegisterSet({ investigationId, aoiId, set }: { investigationId: string; aoiId?: string; set: CompareCandidate[] }) {
   const qc = useQueryClient();
-  const reg = useMutation({
+  const run = useMutation({
     mutationFn: async () => {
-      const out: { c: CompareCandidate; error?: unknown }[] = [];
+      const out: { c: CompareCandidate; experiment?: string; error?: unknown }[] = [];
       for (const c of set) {
-        try { await evidenceApi.register(investigationId, { provider: c.provider, collection: c.collection, provider_item_id: c.itemId }); out.push({ c }); }
-        catch (error) { out.push({ c, error }); }
+        try {
+          const ev = await evidenceApi.register(investigationId, { provider: c.provider, collection: c.collection, provider_item_id: c.itemId });
+          if (c.collection.startsWith("sentinel_1") || !aoiId) { out.push({ c }); continue; }
+          const landsat = c.collection.startsWith("landsat");
+          const exp = await processingApi.createExperiment({
+            investigation_id: investigationId, name: `NDVI ${platformName(c.item)} ${formatDate(c.acquiredAt)}`.slice(0, 200),
+            operation_name: landsat ? "landsat_ndvi" : "sentinel2_ndvi", operation_version: landsat ? "1.0.0" : "2.0.0",
+            parameters: { cloud_mask_policy: "strict" }, aoi_version_id: aoiId,
+            inputs: [{ evidence_version_id: ev.evidence_version_id, input_role: "SCENE", input_order: 0 }],
+          });
+          await processingApi.queueJob(exp.experiment_id);
+          out.push({ c, experiment: exp.experiment_id });
+        } catch (error) { out.push({ c, error }); }
       }
       return out;
     },
-    onSettled: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] });
+      void qc.invalidateQueries({ queryKey: ["processing-jobs", investigationId] });
+    },
   });
-  const failed = reg.data?.filter((r) => r.error) ?? [];
+  const failed = run.data?.filter((r) => r.error) ?? [];
+  const optical = set.filter((c) => !c.collection.startsWith("sentinel_1")).length;
   return (
     <section aria-labelledby="cs-reg" style={shellCard}>
       <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these {set.length} observations into the analysis</h2>
-      <p style={note}>Registering records each scene as evidence of this investigation (a new immutable evidence version with its sensor passport). Nothing is registered until you press the button.</p>
-      <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={reg.isPending || (reg.isSuccess && failed.length === 0)} onClick={() => reg.mutate()}>
-        {reg.isPending ? "Registering…" : reg.isSuccess ? (failed.length ? "Retry all" : "Registered") : `Register all ${set.length} observations as evidence`}
+      <p style={note}>One press records each scene as evidence of this investigation and computes NDVI (vegetation greenness) over your area for the {optical} optical scene{optical === 1 ? "" : "s"}. Radar has no NDVI. Nothing happens until you press.</p>
+      <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={!aoiId || run.isPending || (run.isSuccess && failed.length === 0)} onClick={() => run.mutate()}>
+        {run.isPending ? "Registering and starting…" : run.isSuccess ? (failed.length ? "Retry" : "Started") : `Register and compute NDVI`}
       </button>
-      {reg.isSuccess && failed.length === 0 && <p role="status" style={note}>Registered {set.length} of {set.length}. Run NDVI on each below, then compare two results at a time.</p>}
-      {reg.isSuccess && failed.length > 0 && (
+      {!aoiId && <p style={note}>This investigation has no area yet, so nothing can be computed.</p>}
+      {run.isSuccess && failed.length > 0 && (
         <div role="alert" style={{ ...note, color: "#9B4E2F" }}>
-          Registered {set.length - failed.length} of {set.length}. Not registered: {failed.map((r) => `${formatDate(r.c.acquiredAt)} (${r.error instanceof Error ? r.error.message : "failed"})`).join("; ")}.
+          Not done for {failed.length} of {set.length}: {failed.map((r) => `${formatDate(r.c.acquiredAt)} (${r.error instanceof Error ? r.error.message : "failed"})`).join("; ")}
         </div>
       )}
-      {reg.error && <ErrorMessage error={reg.error} />}
+      {run.data && <NdviResults investigationId={investigationId} started={run.data.filter((r) => r.experiment)} />}
+      {run.error && <ErrorMessage error={run.error} />}
     </section>
+  );
+}
+
+function NdviResults({ investigationId, started }: { investigationId: string; started: { c: CompareCandidate; experiment?: string }[] }) {
+  const jobs = useQuery({ queryKey: ["processing-jobs", investigationId], queryFn: () => processingApi.listJobs(investigationId), refetchInterval: 4000 });
+  const status = (id: string) => jobs.data?.find((j) => j.experiment_id === id)?.status ?? "QUEUED";
+  const results = useQueries({ queries: started.map((s) => ({
+    queryKey: ["manifest", s.experiment], queryFn: () => processingApi.getManifest(s.experiment!), enabled: status(s.experiment!) === "SUCCEEDED" })) });
+  if (!started.length) return null;
+  return (
+    <table aria-label="NDVI results" style={{ width: "100%", fontSize: 12, color: C.ink, borderCollapse: "collapse", marginTop: 10 }}>
+      <thead><tr>{["Scene", "State", "Mean NDVI", "Usable share of area"].map((h) => <th key={h} scope="col" style={{ textAlign: "left", padding: "4px 6px", borderBottom: `1px solid ${C.line}` }}>{h}</th>)}</tr></thead>
+      <tbody>{started.map((s, i) => {
+        const st = results[i].data?.manifest.method?.statistics;
+        return (
+          <tr key={s.experiment}>
+            <td style={{ padding: "4px 6px" }}>{platformName(s.c.item)} · {formatDate(s.c.acquiredAt)}</td>
+            <td style={{ padding: "4px 6px" }}>{status(s.experiment!).toLowerCase()}</td>
+            <td style={{ padding: "4px 6px" }}>{st?.ndvi ? st.ndvi.mean_area_weighted.toFixed(2) : st ? "no usable pixels" : "…"}</td>
+            <td style={{ padding: "4px 6px" }}>{st?.usable_coverage != null ? `${Math.round(st.usable_coverage * 100)}%` : "…"}</td>
+          </tr>);
+      })}</tbody>
+    </table>
   );
 }
 
@@ -91,10 +137,11 @@ function RegisterSet({ investigationId, set }: { investigationId: string; set: C
 // legends, verdict, difference, coverage, pixel inspection, method, provenance, replay, job states.
 export function ComparisonStudioPage() {
   const ctx = useScreenContext();
+  const navigate = useNavigate();
   const selection = usePlaceSelection();
   const session = useSession();
   const invId = ctx.investigationId;
-  const cmp = selection?.compare;
+  const cmp = invId ? scenesForArea(selection, ctx.aoiGeojson) : selection?.compare;
   const selArea: Area = { bbox: selection?.bbox ?? { w: 0, s: 0, e: 0, n: 0 }, ring: selection?.ring };
   const signedIn = session?.authenticated === true;
   const back = invId ? { to: `/investigations/${invId}`, label: "Back to the investigation" } : { to: "/explore/place", label: "Back to the place" };
@@ -114,6 +161,9 @@ export function ComparisonStudioPage() {
     : "Difference, area statistics and verdict need registered evidence in a saved investigation. Sign in and save the area to run them.";
   const set = cmp && cmp.length >= 2 ? cmp : undefined;
   const letter = (i: number) => String.fromCharCode(65 + i);
+  const hasLandsat = !!set?.some((c) => c.collection.startsWith("landsat"));
+  const mixed = hasLandsat && !!set?.some((c) => c.collection.startsWith("sentinel2"));
+  const hasRadar = !!set?.some((c) => c.collection.startsWith("sentinel_1"));
   const byTime = set ? set.map((c, i) => ({ c, l: letter(i) })).sort((x, y) => x.c.acquiredAt.localeCompare(y.c.acquiredAt)) : [];
   const spanDays = byTime.length ? Math.round((Date.parse(byTime[byTime.length - 1].c.acquiredAt) - Date.parse(byTime[0].c.acquiredAt)) / 86_400_000) : 0;
 
@@ -123,8 +173,16 @@ export function ComparisonStudioPage() {
 
       {set && (
         <>
+          <p style={{ margin: "0 0 14px" }}><Link to={screenPath("blind-spots", invId)} style={{ color: C.warn, fontSize: 13 }}>What did these {set.length} scenes miss? Open the Blind Spot Explorer →</Link></p>
+          {hasRadar && <p role="note" style={{ ...note, marginBottom: 14 }}>Radar and optical pictures show different things: radar echoes from surface structure, not colour. A difference between them is expected and is not a change on the ground. No radar measurement is computed.</p>}
+          {hasLandsat && (
+            <p role="note" style={{ ...note, marginBottom: 14 }}>
+              {mixed ? "Sentinel-2 (10 m nominal grid) and Landsat (30 m nominal grid) are different instruments. Compare their dates, cloud and sensor passports; a visible difference may come from the sensor, not the ground. " : ""}
+              The pictures are for looking only. NDVI needs a registered scene, and Sentinel-2 and Landsat NDVI are never subtracted from each other.
+            </p>
+          )}
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} />)}
+            {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} area={selection ? selArea : undefined} />)}
           </div>
           <section aria-label="Observation timeline" style={{ ...shellCard, marginBottom: 14 }}>
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Observation timeline</h2>
@@ -136,7 +194,7 @@ export function ComparisonStudioPage() {
 
       {invId ? (
         <div style={{ display: "grid", gap: 14 }}>
-          {set && signedIn && <RegisterSet investigationId={invId} set={set} />}
+          {set && signedIn && <RegisterSet investigationId={invId} aoiId={ctx.inv?.aoi?.id} set={set} />}
           <section aria-label="Overlay and compare" style={shellCard}>
             <h2 style={{ margin: "0 0 6px", fontSize: 15, fontFamily: serif, color: C.ink }}>Overlay &amp; compare</h2>
             <p style={note}>Side-by-side viewers with independent legends, opacity and pixel inspection, from finished results of this investigation. Opacity is display only and does not change analytical values.</p>
@@ -160,7 +218,7 @@ export function ComparisonStudioPage() {
           </button>
           <p id="quant-reason" style={{ ...note, marginTop: 8 }}>Not available yet: {quantReason}</p>
           <p style={note}>Even with many observations chosen, a difference is computed from two scenes at a time, and only when they measure the same thing.</p>
-          {selection && <SaveArea area={selArea} label={selection.label} region={selection.region} isLoggedIn={signedIn} />}
+          {selection && <SaveArea area={selArea} label={selection.label} region={selection.region} isLoggedIn={signedIn} onSaved={(id) => navigate(screenPath("compare", id))} />}
         </section>
       )}
 

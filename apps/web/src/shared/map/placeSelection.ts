@@ -37,3 +37,13 @@ function subscribe(listener: () => void): () => void {
 export function usePlaceSelection(): PlaceSelection | null {
   return useSyncExternalStore(subscribe, getPlaceSelection);
 }
+
+/** The ticked scenes, only if they were ticked for this saved area (same bounds): never another place's. */
+export function scenesForArea(selection: PlaceSelection | null, aoiGeojson: string | null | undefined): CompareCandidate[] | undefined {
+  if (!selection || !aoiGeojson) return undefined;
+  const ring = (JSON.parse(aoiGeojson) as { coordinates: unknown[] }).coordinates.flat(Infinity) as number[];
+  const xs = ring.filter((_, i) => i % 2 === 0), ys = ring.filter((_, i) => i % 2 === 1);
+  const { w, s, e, n } = selection.bbox;
+  const same = [[Math.min(...xs), w], [Math.min(...ys), s], [Math.max(...xs), e], [Math.max(...ys), n]].every(([a, b]) => Math.abs(a - b) < 1e-5);
+  return same ? selection.compare : undefined;
+}

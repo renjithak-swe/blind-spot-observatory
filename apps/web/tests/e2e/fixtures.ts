@@ -57,7 +57,10 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
     void d.dismiss();
   });
   // Guest session by default (cookie session); a test may pass its own answer.
-  api = { "GET /api/v1/auth/session": { authenticated: false, methods: { oidc: false, dev: true } }, ...api };
+  api = { "GET /api/v1/auth/session": { authenticated: false, methods: { oidc: false, dev: true } },
+    "POST /api/v1/terrain/summary": { status: "ok", min_m: 860, max_m: 916, mean_m: 879, relief_m: 56, sample_spacing_m: 31,
+      limits: ["A surface model: the heights include buildings and tree canopy, not only bare ground."], attribution: "fixture", source: "Copernicus DEM GLO-30" },
+    ...api };
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     // Only the app's own origin is local; other local ports (e.g. a dev TiTiler on :8080) are
@@ -65,6 +68,14 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
     if ((url.hostname === "127.0.0.1" || url.hostname === "localhost") && APP_PORTS.has(url.port)) {
       if (!url.pathname.startsWith("/api/")) return route.fallback();
       const key = `${route.request().method()} ${url.pathname}`;
+      // The Landsat search is a second discovery call: empty unless a test supplies "LANDSAT".
+      if (key === "POST /api/v1/discovery/search" && key in api && route.request().postDataJSON()?.collection === "landsat_c2_l2") {
+        return route.fulfill({ json: api.LANDSAT ?? { ...(api[key] as object), collection: "landsat_c2_l2", items: [], total_returned: 0, total_matched: 0, distinct_acquisitions: 0, unknown_identity: 0, truncated: false, outcome: "empty" } });
+      }
+      if (key === "POST /api/v1/discovery/search" && key in api && route.request().postDataJSON()?.collection === "sentinel_1_grd") {
+        return route.fulfill({ json: api.RADAR ?? { ...(api[key] as object), collection: "sentinel_1_grd", items: [], total_returned: 0, total_matched: 0, distinct_acquisitions: 0, unknown_identity: 0, truncated: false, outcome: "empty" } });
+      }
+      if (key === "POST /api/v1/scene-views") return route.fulfill({ contentType: "image/png", body: PNG_1PX });
       if (key in api) return route.fulfill({ json: api[key] });
       rec.unmocked.push(key);
       return route.fulfill({ status: 404, json: { detail: "not mocked" } });

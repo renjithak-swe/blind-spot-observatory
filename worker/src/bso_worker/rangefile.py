@@ -8,6 +8,7 @@ first response, so the object cannot change between reads (a changed object give
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import OrderedDict
 from typing import Any
@@ -20,6 +21,8 @@ from bso_worker.assets import DownloadError, DownloadRetryableError, _caused_by_
 BLOCK = 64 * 1024      # measured 2026-12-09 (study): 64 KiB beat 16 and 256 KiB on a real COG
 MAX_BLOCKS = 256       # block cache bound: 16 MiB
 _RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
+# httpx logs every request URL at INFO, which would write a signed query into the log.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class ObjectChanged(DownloadError):
@@ -32,7 +35,10 @@ class RangeReader:
 
     def __init__(self, url: str, allowed_hosts: list[str], *, max_bytes: int,
                  timeout: float = 60.0, client: httpx.Client | None = None,
-                 expected_etag: str | None = None) -> None:
+                 expected_etag: str | None = None, query: str | None = None) -> None:
+        # `query` is a short-lived access signature: sent with each request, never part of `url`,
+        # so it cannot reach a manifest, an error message or a pin.
+        self._query = query
         try:
             assert_safe_url(url, allowed_hosts)
         except SsrfError as exc:
@@ -57,6 +63,8 @@ class RangeReader:
                     raise DownloadError(str(exc)) from exc
                 if target is None:
                     break
+                if query:
+                    raise DownloadError("a signed read was redirected")
                 self.url = target
             else:
                 raise DownloadError(f"More than {MAX_REDIRECTS} redirects")
@@ -84,7 +92,8 @@ class RangeReader:
             headers["If-Match"] = etag
         want = end - start + 1
         try:
-            with self._client.stream("GET", url, headers=headers) as r:
+            signed = f"{url}?{self._query}" if self._query else url
+            with self._client.stream("GET", signed, headers=headers) as r:
                 self.requests += 1
                 if r.is_redirect:
                     return r, b""
@@ -100,21 +109,24 @@ class RangeReader:
                 return r, bytes(body)
         except httpx.ConnectError as exc:
             if _caused_by_ssrf(exc):
-                raise DownloadError(f"Blocked at connect: {exc}") from exc
-            raise DownloadRetryableError(f"Network error: {exc}") from exc
+                raise DownloadError(f"Blocked at connect: {self._redact(exc)}") from (None if self._query else exc)
+            raise DownloadRetryableError(f"Network error: {self._redact(exc)}") from (None if self._query else exc)
         except httpx.RemoteProtocolError as exc:
             # Servers drop idle kept-alive connections (S3 did); the client then reconnects.
             # A ranged GET pinned by If-Match is safe to repeat, once.
             if retried:
-                raise DownloadRetryableError(f"Network error: {exc}") from exc
+                raise DownloadRetryableError(f"Network error: {self._redact(exc)}") from (None if self._query else exc)
             return self._get(url, start, end, etag, retried=True)
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
-            raise DownloadRetryableError(f"Network error: {exc}") from exc
+            raise DownloadRetryableError(f"Network error: {self._redact(exc)}") from (None if self._query else exc)
+
+    def _redact(self, exc: BaseException) -> str:
+        return str(exc).replace(self._query, "[signature]") if self._query else str(exc)
 
     def _check(self, r: httpx.Response) -> None:
         if r.status_code == 412:
             raise ObjectChanged("object changed (ETag no longer matches)")
-        if r.status_code >= 500:
+        if r.status_code >= 500 or r.status_code == 429:
             raise DownloadRetryableError(f"Server error {r.status_code}: {self.url}")
         if r.status_code != 206:
             raise DownloadError(f"expected 206 Partial Content, got {r.status_code}: {self.url}")

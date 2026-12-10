@@ -30,6 +30,7 @@ from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.config import settings
 from bso.db.session import DbDep, async_session_factory
+from bso.modules.catalogue.router import ProvidersConfigDep
 from bso.modules.processing import compatibility
 from bso.modules.processing.fingerprint import config_hash, request_fingerprint
 
@@ -60,6 +61,8 @@ _OPERATIONS: dict[tuple[str, str], dict[str, frozenset[str]]] = {
     ("sentinel2_ndvi", "1.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
     # 2.0.0: declared calibration, AOI polygon, SCL mask, area statistics (worker ndvi_method).
     ("sentinel2_ndvi", "2.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
+    # Landsat NDVI: pixels from the Planetary Computer copy, QA_PIXEL mask (worker ops.landsat_ndvi).
+    ("landsat_ndvi", "1.0.0"): {"cloud_mask_policy": frozenset({"strict"})},
     # ndvi_difference 1.0.0: later minus earlier of two compatible NDVI 2.0.0 products.
     ("ndvi_difference", "1.0.0"): {},
     ("source_preview", "1.0.0"): {},
@@ -146,7 +149,8 @@ class JobDetail(BaseModel):
     status_code=201,
     dependencies=[admission.rate_limit("experiments", lambda: admission.Limit(30, 10))],
 )
-async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep) -> CreateExperimentResponse:
+async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: ActorDep,
+                            providers: ProvidersConfigDep) -> CreateExperimentResponse:
     await policy.require_investigation(db, actor, body.investigation_id, "write")
 
     # Inputs must be evidence registered in this investigation (no cross-investigation inputs).
@@ -163,6 +167,21 @@ async def create_experiment(body: CreateExperimentRequest, db: DbDep, actor: Act
                 detail=f"Evidence version {inp.evidence_version_id} not found",
             )
 
+
+    # Each pixel method reads one sensor's bands. Another sensor is refused with its reason, never run
+    # with the wrong bands.
+    needs = {"sentinel2_ndvi": "sentinel-2-l2a", "missingness": "sentinel-2-l2a",
+             "landsat_ndvi": "landsat-c2-l2"}.get(body.operation_name)
+    if needs is not None:
+        ids = {c.id for p in providers.providers.values() for c in p.collections.values() if c.product_family == needs}
+        for inp in body.inputs:
+            coll = (await db.execute(text("""
+                SELECT src.collection_id FROM bso.evidence_version ev JOIN bso.evidence e ON e.id = ev.evidence_id
+                JOIN bso.external_source src ON src.id = e.source_external_source_id WHERE ev.id = CAST(:v AS uuid)"""),
+                {"v": str(inp.evidence_version_id)})).scalar_one_or_none()
+            if coll is not None and coll not in ids:
+                raise HTTPException(status_code=422, detail={"code": "sensor_not_supported", "message": (
+                    f"{body.operation_name} needs {needs} scenes; this one is from {coll}.")})
 
     # Parent experiment and AOI must belong to the same investigation (422, identical for
     # missing, hidden and foreign ids; a missing id used to surface as a 500 FK error).
@@ -530,6 +549,7 @@ _OBJECT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,500}\.tif")
 # (owns styling). Source preview: the provider's 8-bit RGB as stored, no stretch of ours.
 _RENDER: dict[str, dict[str, str]] = {
     "sentinel2_ndvi": {"rescale": "-1,1", "colormap_name": "rdylgn"},
+    "landsat_ndvi": {"rescale": "-1,1", "colormap_name": "rdylgn"},
     "ndvi_difference": {"rescale": "-0.5,0.5", "colormap_name": "rdbu"},
     "source_preview": {},
     # Classes 1..6 (worker missingness.CLASSES), Okabe-Ito colours: outside footprint grey, nodata
@@ -671,7 +691,7 @@ async def check_compatibility(version_id: UUID, other_version_id: UUID, db: DbDe
 
 
 # Operations whose published results can be replayed (worker ops._REPLAYABLE).
-_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"), ("ndvi_difference", "1.0.0"), ("missingness", "1.0.0")}
+_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"), ("landsat_ndvi", "1.0.0"), ("ndvi_difference", "1.0.0"), ("missingness", "1.0.0")}
 
 
 @router.post("/api/v1/processing-experiments/{experiment_id}/replay", response_model=CreateExperimentResponse,
