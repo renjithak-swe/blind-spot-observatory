@@ -474,3 +474,45 @@ async def test_editor_cannot_archive_or_restore_an_investigation(scene: Any) -> 
     assert (await owner.c.patch(url, params={"status": "ARCHIVED"}, headers=owner.h)).status_code == 200
     assert (await editor.c.patch(url, params={"status": "ACTIVE"}, headers=editor.h)).status_code in (403, 404)  # cannot revive it
     assert (await owner.c.patch(url, params={"status": "ACTIVE"}, headers=owner.h)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_stewards_only_consent_hides_a_contribution_from_members(scene: Any) -> None:
+    """A contribution consented for STEWARDS only is not shown to ordinary investigation members."""
+    cid = scene["ids"]["visible_contrib"]
+    viewer, owner = scene["viewer"], scene["a"]
+    assert (await viewer.get(f"/api/v1/contributions/{cid}")).status_code == 200
+    r = await owner.post(f"/api/v1/contributions/{cid}/consent", {"permitted_purposes": ["REVIEW"], "permitted_audiences": ["STEWARDS"],
+                                                                  "attribution_policy": "ANONYMOUS", "spatial_precision_policy": "NONE", "consent_text_version": "v2"})
+    assert r.status_code in (200, 201), r.text
+    assert (await viewer.get(f"/api/v1/contributions/{cid}")).status_code == 404
+    assert (await owner.get(f"/api/v1/contributions/{cid}")).status_code == 200
+    assert (await scene["steward"].get(f"/api/v1/contributions/{cid}")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_consent_cannot_change_once_review_has_started(scene: Any) -> None:
+    """What a reviewer assessed does not change silently: no new consent version after review starts."""
+    cid, owner = scene["ids"]["contrib"], scene["a"]
+    async with db() as s:
+        await s.execute(text("UPDATE bso.contribution SET status = 'UNDER_REVIEW' WHERE id = CAST(:c AS uuid)"), {"c": cid})
+    r = await owner.post(f"/api/v1/contributions/{cid}/consent", {"permitted_purposes": ["research"], "permitted_audiences": ["PUBLIC"],
+                                                                  "consent_text_version": "v2", "valid_from": "not a date"})
+    assert r.status_code == 409, r.text
+
+
+@pytest.mark.asyncio
+async def test_input_bounds_on_investigations_annotations_and_registration(scene: Any) -> None:
+    """Oversized or malformed input is refused with a 422, never stored or turned into a 500."""
+    a, inv = scene["a"], scene["ids"]["inv"]
+    assert (await a.post("/api/v1/investigations", {"slug": "x" * 101, "title": "t", "questions": []})).status_code == 422
+    assert (await a.post("/api/v1/investigations", {"slug": "bad slug!", "title": "t", "questions": []})).status_code == 422
+    assert (await a.post("/api/v1/investigations", {"slug": "ok-slug", "title": "t" * 301, "questions": []})).status_code == 422
+    r = await a.post(f"/api/v1/investigations/{inv}/annotations", {"annotation_type": "TEMPORAL", "epistemic_class": "SITUATED",
+                                                                  "description": "d", "temporal_start": "not a date"})
+    assert r.status_code == 422, r.text
+    r = await a.post(f"/api/v1/investigations/{inv}/annotations", {"annotation_type": "SPATIAL", "epistemic_class": "SITUATED", "description": "d",
+                                                                  "geometry_geojson": {"type": "Polygon", "coordinates": [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]]}})
+    assert r.status_code == 422, r.text  # a self-crossing outline
+    r = await a.post(f"/api/v1/investigations/{inv}/evidence", {"provider": "p", "collection": "c", "provider_item_id": "i" * 301})
+    assert r.status_code == 422, r.text

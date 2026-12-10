@@ -147,8 +147,7 @@ async def logout(request: Request, response: Response) -> dict[str, str | None]:
 @router.post("/api/v1/auth/dev-session", dependencies=[_dev_limit])
 async def dev_sign_in(request: Request, response: Response, username: str = Form(..., max_length=64),
                       handoff_area: bool = Form(False)) -> dict[str, str]:
-    origin = request.headers.get("origin")
-    if origin is not None and origin != settings.public_base_url:
+    if not handoff.same_origin(request):  # Origin and Fetch metadata, so a missing Origin header is not a bypass
         raise HTTPException(status_code=403, detail="Origin check failed")  # dev login CSRF
     value = await dev_session(username, request.cookies.get(sessions.cookie_name()))
     async with async_session_factory() as s:  # noqa: SIM117 (session pattern)

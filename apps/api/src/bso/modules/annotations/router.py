@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso import policy
+from bso import admission, policy
 from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
@@ -42,6 +42,18 @@ class CreateAnnotationRequest(BaseModel):
     temporal_start: str | None = None      # ISO 8601
     temporal_end: str | None = None
     evidence_version_id: str | None = None
+
+    @field_validator("geometry_geojson")
+    @classmethod
+    def admissible_geometry(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return None if v is None else admission.validate_aoi(v)  # vertex, size and validity bounds, canonical form
+
+    @field_validator("temporal_start", "temporal_end")
+    @classmethod
+    def iso_instant(cls, v: str | None) -> str | None:
+        if v is not None:
+            admission.parse_instant(v)  # ValueError becomes a 422, not a 500
+        return v
 
     @field_validator("annotation_type")
     @classmethod

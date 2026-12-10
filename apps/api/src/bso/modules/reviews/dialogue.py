@@ -8,7 +8,7 @@ are independent, and conversation is not a verdict).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -83,6 +83,8 @@ async def assign_reviewer(investigation_id: UUID, body: AssignIn, db: DbDep, act
     owner = (await db.execute(text("SELECT owner_actor_id FROM bso.investigation WHERE id = CAST(:i AS uuid)"), {"i": str(investigation_id)})).scalar_one()
     if owner == body.actor_id:
         raise HTTPException(status_code=422, detail="An investigation's owner cannot be its reviewer")
+    if body.valid_until is not None and body.valid_until <= datetime.now(UTC):
+        raise HTTPException(status_code=422, detail="valid_until must be in the future")
     exists = (await db.execute(text("SELECT 1 FROM bso.actor WHERE id = CAST(:a AS uuid) AND status = 'ACTIVE'"), {"a": str(body.actor_id)})).first()
     if exists is None:
         raise HTTPException(status_code=422, detail="Unknown or inactive person")
@@ -99,6 +101,10 @@ async def assign_reviewer(investigation_id: UUID, body: AssignIn, db: DbDep, act
 @router.delete("/api/v1/reviewer-assignments/{assignment_id}", status_code=204)
 async def revoke_reviewer(assignment_id: UUID, db: DbDep, actor: ActorDep) -> None:
     await policy.require_steward(db, actor)
+    inv = (await db.execute(text("SELECT investigation_id FROM bso.reviewer_assignment WHERE id = CAST(:a AS uuid)"), {"a": str(assignment_id)})).scalar_one_or_none()
+    if inv is None:
+        raise policy.not_found()
+    await policy.require_investigation(db, actor, inv, lock=True)  # a review in flight cannot commit after the revoke
     n = (await db.execute(text("UPDATE bso.reviewer_assignment SET revoked_at = now() WHERE id = CAST(:a AS uuid) AND revoked_at IS NULL"), {"a": str(assignment_id)})).rowcount
     if not n:
         raise policy.not_found()

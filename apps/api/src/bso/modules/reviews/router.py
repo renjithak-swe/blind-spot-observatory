@@ -225,6 +225,9 @@ async def update_contribution_status(
 ) -> dict[str, str]:
     await policy.require_steward(db, actor)
     await policy.require_contribution(db, actor, contribution_id, lock=True)
+    st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
+    if st == "WITHDRAWN" and body.status != "WITHDRAWN":  # withdrawal is final: nothing resurrects withdrawn content
+        raise HTTPException(status_code=409, detail="A withdrawn contribution cannot change status")
 
     await db.execute(
         text("""
@@ -250,6 +253,9 @@ async def request_withdrawal(
 ) -> dict[str, Any]:
     # Only the contributor may ask to withdraw their contribution (H2).
     await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
+    st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
+    if st in ("DRAFT", "WITHDRAWN"):  # a draft is discarded, not withdrawn; a withdrawn contribution cannot come back through a request
+        raise HTTPException(status_code=409, detail=f"A {st.lower()} contribution cannot be withdrawn")
 
     # Prevent duplicate open requests
     existing = (await db.execute(

@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from bso import admission, policy
@@ -57,10 +57,10 @@ ProvidersDep = Annotated[ProvidersConfig, Depends(get_providers_config)]
 # ---------------------------------------------------------------------------
 
 class RegisterEvidenceRequest(BaseModel):
-    provider: str
-    collection: str
-    provider_item_id: str
-    notes: str | None = None
+    provider: str = Field(min_length=1, max_length=100)
+    collection: str = Field(min_length=1, max_length=200)
+    provider_item_id: str = Field(min_length=1, max_length=300)
+    notes: str | None = Field(default=None, max_length=2000)
 
     model_config = {"populate_by_name": True}
 
