@@ -27,8 +27,8 @@ router = APIRouter(tags=["investigations"])
 
 
 class CreateInvestigationRequest(BaseModel):
-    slug: str
-    title: str
+    slug: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    title: str = Field(min_length=1, max_length=300)
     questions: list[Annotated[str, Field(min_length=1, max_length=2000)]] = Field(default_factory=list, max_length=20)
     status: str = "DRAFT"
 
@@ -78,7 +78,8 @@ class EvidenceSummary(BaseModel):
     version_count: int
 
 
-@router.post("/api/v1/investigations", status_code=201)
+@router.post("/api/v1/investigations", status_code=201,
+             dependencies=[admission.rate_limit("investigations", lambda: admission.Limit(30, 10))])
 async def create_investigation(body: CreateInvestigationRequest, db: DbDep, actor: ContributorDep) -> dict[str, Any]:
     _valid_statuses = {"DRAFT", "ACTIVE"}
     if body.status not in _valid_statuses:

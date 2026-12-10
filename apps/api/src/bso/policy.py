@@ -69,20 +69,29 @@ def contribution_visible(c: str = "c") -> str:
     """SQL: the contribution row aliased `c` is visible to the bound actor.
 
     Owner: always. Global steward: anything but a DRAFT. Anyone else who can see the
-    investigation: only non-hidden states with a current ACTIVE consent (latest version).
+    investigation: only non-hidden states with a current ACTIVE consent (latest version) unless
+    it is consented for stewards only (then reviewers and stewards).
     """
     return f"""COALESCE((
         {c}.owner_actor_id = CAST(:p_actor AS uuid)
         OR (CAST(:p_steward AS boolean) AND {c}.status <> 'DRAFT')
         OR ({c}.status NOT IN {_HIDDEN_FROM_OTHERS}
-            AND EXISTS (SELECT 1 FROM bso.investigation ci
-                        WHERE ci.id = {c}.investigation_id AND {investigation_visible("ci")})
-            AND EXISTS (SELECT 1 FROM bso.consent_record cr
-                        WHERE cr.contribution_id = {c}.id AND cr.status = 'ACTIVE'
+            AND EXISTS (SELECT 1 FROM bso.investigation ci, bso.consent_record cr
+                        WHERE ci.id = {c}.investigation_id AND cr.contribution_id = {c}.id
+                          AND cr.status = 'ACTIVE'
                           AND (cr.valid_from IS NULL OR cr.valid_from <= now())
                           AND (cr.valid_until IS NULL OR cr.valid_until > now())
                           AND cr.version_number = (SELECT max(version_number) FROM bso.consent_record
-                                                   WHERE contribution_id = {c}.id)))
+                                                   WHERE contribution_id = {c}.id)
+                          -- "Stewards only" (audiences only STEWARDS) hides it from ordinary members; a reviewer
+                          -- on an active assignment still sees it. Older free-form audience names stay member-visible.
+                          AND (NOT (cr.permitted_audiences <@ ARRAY['STEWARDS']::text[]
+                                    AND cardinality(cr.permitted_audiences) > 0)
+                               OR EXISTS (SELECT 1 FROM bso.reviewer_assignment r
+                                          WHERE r.investigation_id = ci.id AND r.actor_id = CAST(:p_actor AS uuid)
+                                            AND r.revoked_at IS NULL AND r.valid_from <= now()
+                                            AND (r.valid_until IS NULL OR r.valid_until > now())))
+                          AND {investigation_visible("ci")}))
     ), false)"""
 
 

@@ -253,6 +253,11 @@ def rate_limit(name: str, limit: Callable[[], Limit]) -> Any:
     return Depends(dependency)
 
 
+def take_peer(name: str, request: Request, limit: Limit) -> float:
+    """Spend one more token for this peer inside a handler (an expensive step after the route's own limit); seconds to wait, 0 if allowed."""
+    return _take(f"{name}:{client_key(request, None)}", limit)
+
+
 def peer_rate_limit(name: str, limit: Callable[[], Limit]) -> Any:
     """Like rate_limit, keyed by peer only: for routes that take no token (dev sign-in)."""
 

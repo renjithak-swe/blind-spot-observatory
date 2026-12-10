@@ -12,7 +12,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, TypeVar
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import pystac
 import pystac_client
@@ -48,6 +48,14 @@ class _EndpointHostIO(StacApiIO):
     def __init__(self, host: str, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._host = host
+        self.session.hooks["response"].append(self._check_redirect)  # a redirect may stay on the endpoint host, never leave it
+
+    def _check_redirect(self, resp: Any, *_: Any, **__: Any) -> Any:
+        if resp.is_redirect:
+            target = urlparse(urljoin(resp.url, resp.headers.get("location", "")))
+            if target.scheme != "https" or target.hostname != self._host:
+                raise ProviderError(f"provider redirect left the configured endpoint host: {target.hostname!r}")
+        return resp
 
     def request(self, href: str, method: str | None = None, headers: dict[str, str] | None = None,
                 parameters: dict[str, Any] | None = None) -> str:

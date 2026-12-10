@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 
-from bso import policy
+from bso import admission, policy
 from bso.admission import PageDep
 from bso.auth import ActorDep, OptionalActorDep
 from bso.db.session import DbDep
@@ -66,6 +66,18 @@ class CreateLimitationRequest(BaseModel):
     detectability_assessment: str | None = None
     assessment_method: str | None = None
     origin_source: str | None = None            # provenance / data source name
+
+    @field_validator("affected_area_geojson")
+    @classmethod
+    def admissible_geometry(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return None if v is None else admission.validate_aoi(v)  # vertex, size and validity bounds, canonical form
+
+    @field_validator("temporal_start", "temporal_end")
+    @classmethod
+    def iso_instant(cls, v: str | None) -> str | None:
+        if v is not None:
+            admission.parse_instant(v)  # ValueError becomes a 422, not a 500
+        return v
 
     @field_validator("category")
     @classmethod

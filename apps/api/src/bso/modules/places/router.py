@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from bso import admission
@@ -148,7 +148,7 @@ async def _upstream(q: str) -> list[dict[str, Any]]:
 
 
 @router.post("/search", response_model=PlaceSearchResponse, dependencies=[_limit])
-async def search_places(body: PlaceSearchRequest) -> PlaceSearchResponse:
+async def search_places(body: PlaceSearchRequest, request: Request) -> PlaceSearchResponse:
     key = body.q.casefold()
     now = time.monotonic()
     hit = _cache.get(key)
@@ -158,6 +158,10 @@ async def search_places(body: PlaceSearchRequest) -> PlaceSearchResponse:
     try:
         results = await _upstream(body.q)
         for shorter in () if results else _fallback_queries(body.q):  # each call stays behind the shared pacing gate
+            # every upstream call costs a token: a miss is up to three calls, so spraying queries cannot multiply the quota
+            wait = admission.take_peer("places", request, admission.Limit(settings.places_per_minute, settings.places_per_minute))
+            if wait:
+                raise HTTPException(status_code=429, detail="Too many requests", headers={"Retry-After": str(math.ceil(wait))})
             results = await _upstream(shorter)
             if results:
                 matched = shorter

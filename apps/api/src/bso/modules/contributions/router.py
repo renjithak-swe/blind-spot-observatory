@@ -161,6 +161,13 @@ class EvidenceLinkSummary(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 
+async def _require_draft(db: AsyncSession, contribution_id: UUID, what: str) -> None:
+    """What a reviewer assessed does not change silently: consent and evidence links are edited only before review starts (DRAFT or SUBMITTED)."""
+    st = (await db.execute(text("SELECT status FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).scalar_one()
+    if st not in ("DRAFT", "SUBMITTED"):
+        raise HTTPException(status_code=409, detail=f"{what} can no longer be changed: the contribution is {st.lower().replace('_', ' ')}")
+
+
 async def _insert_consent(
     db: AsyncSession,
     contribution_id: str,
@@ -171,10 +178,13 @@ async def _insert_consent(
 
     vf: datetime | None = None
     vu: datetime | None = None
-    if c.valid_from:
-        vf = datetime.fromisoformat(c.valid_from.replace("Z", "+00:00"))
-    if c.valid_until:
-        vu = datetime.fromisoformat(c.valid_until.replace("Z", "+00:00"))
+    try:
+        if c.valid_from:
+            vf = datetime.fromisoformat(c.valid_from.replace("Z", "+00:00"))
+        if c.valid_until:
+            vu = datetime.fromisoformat(c.valid_until.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="valid_from and valid_until must be ISO 8601 dates") from exc
 
     row = (await db.execute(
         text("""
@@ -382,6 +392,7 @@ async def add_consent_version(
 ) -> dict[str, Any]:
     # Consent belongs to the contributor: only the owner adds a version (H2).
     await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
+    await _require_draft(db, contribution_id, "Consent")
 
     # Find next version number
     max_ver_row = (await db.execute(
@@ -422,6 +433,7 @@ async def link_evidence(
     actor: ActorDep,
 ) -> dict[str, str]:
     inv = await policy.require_contribution(db, actor, contribution_id, "own", lock=True)
+    await _require_draft(db, contribution_id, "Evidence links")
     await policy.require_evidence_version_in(db, body.evidence_version_id, inv)
 
     ev = (await db.execute(

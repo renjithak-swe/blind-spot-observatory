@@ -40,7 +40,9 @@ def digest(value: str) -> bytes:
 
 
 def csrf_token(session_value: str) -> str:
-    return hmac.new(settings.jwt_secret.encode(), b"csrf:" + session_value.encode(), hashlib.sha256).hexdigest()
+    # A key of its own, derived from the secret: the dev token signing key is never used as the CSRF key too.
+    key = hashlib.sha256(b"bso-csrf-key-v1:" + settings.jwt_secret.encode()).digest()
+    return hmac.new(key, b"csrf:" + session_value.encode(), hashlib.sha256).hexdigest()
 
 
 def csrf_ok(session_value: str, presented: str | None) -> bool:

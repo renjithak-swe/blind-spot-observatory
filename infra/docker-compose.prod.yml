@@ -22,6 +22,9 @@ x-contained: &contained
 services:
   db:
     <<: *contained
+    # Checked: the image starts and accepts connections with only these capabilities.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, FOWNER, DAC_OVERRIDE]
     mem_limit: 2g
     ports: !reset []
     environment:
@@ -66,6 +69,7 @@ services:
 
   storage:
     <<: *contained
+    cap_drop: [ALL]  # checked: MinIO serves and reports ready with no capabilities
     mem_limit: 1g
     ports: !reset []
     environment:

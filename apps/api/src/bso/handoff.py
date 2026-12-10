@@ -21,7 +21,7 @@ from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import Request, Response
+from fastapi import HTTPException, Request, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,7 @@ from bso.config import settings
 
 TTL = timedelta(minutes=15)
 MAX_AGE = int(TTL.total_seconds())
+MAX_LIVE_DRAFTS = 5000
 
 
 def cookie_name() -> str:
@@ -71,6 +72,9 @@ async def current(s: AsyncSession, token: str) -> Any:
 
 async def create(s: AsyncSession, geometry: dict[str, Any], label: str, region: str) -> tuple[str, int]:
     await s.execute(text("DELETE FROM bso.handoff_draft WHERE expires_at < now()"))  # purge as we go
+    live = (await s.execute(text("SELECT count(*) FROM bso.handoff_draft WHERE expires_at >= now()"))).scalar_one()
+    if live >= MAX_LIVE_DRAFTS:  # guests are anonymous: bound what they can hold in the database at once
+        raise HTTPException(status_code=503, detail="Saving is busy; try again in a few minutes", headers={"Retry-After": "300"})
     token = secrets.token_urlsafe(32)
     await s.execute(text("""
         INSERT INTO bso.handoff_draft (token_hash, geometry, label, region, expires_at)
