@@ -63,7 +63,7 @@ def summarise(geometry: dict[str, Any], address: Callable[[int, int], str] = til
     with rasterio.Env(**GDAL_ENV):
         for lat, lon in tiles:
             try:
-                with rasterio.open(address(lat, lon)) as src:
+                with rasterio.open(address(lat, lon), driver="GTiff") as src:
                     window = from_bounds(max(west, src.bounds.left), max(south, src.bounds.bottom),
                                          min(east, src.bounds.right), min(north, src.bounds.top), src.transform)
                     width, height = max(1, round(window.width)), max(1, round(window.height))
@@ -102,7 +102,7 @@ class TerrainRequest(BaseModel):
 
 @router.post("/summary", dependencies=[_limit])
 async def terrain_summary(body: TerrainRequest) -> dict[str, Any]:
-    async with _slots:
+    async with admission.slot(_slots):
         try:
             return await asyncio.to_thread(summarise, body.aoi)
         except ValueError as exc:

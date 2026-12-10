@@ -7,6 +7,7 @@ never sends the area to Microsoft itself. Both sensors get the same surface-refl
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any, Literal
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/api/v1/scene-views", tags=["scene-views"])
 API = "https://planetarycomputer.microsoft.com/api"
 MAX_BYTES = 5_000_000
 _limit = admission.peer_rate_limit("scene-view", lambda: admission.Limit(30, 12))
+_slots = asyncio.Semaphore(6)  # the comparison screen asks for up to eight pictures at once
 
 # Anything outside these shapes never reaches a URL.
 S1_ID = re.compile(r"^S1[A-D]_IW_GRDH_1S[DS][VH]_\d{8}T\d{6}_\d{8}T\d{6}_\d{6}_[0-9A-F]{4,6}$")
@@ -32,6 +34,19 @@ S2_IDS = (
     re.compile(r"^S2[ABC]_T?(?P<tile>\d{2}[A-Z]{3})_(?P<date>\d{8})(?:T\d{6})?(?:_\d+)?_L2A$"),  # Earth Search
     re.compile(r"^S2[ABC]_MSIL2A_(?P<date>\d{8})T\d{6}_N\d{4}_R\d{3}_T(?P<tile>\d{2}[A-Z]{3})_[0-9T]+(?:\.SAFE)?$"),  # Copernicus
 )
+
+
+async def get_capped(client: httpx.AsyncClient, url: str, params: Any) -> httpx.Response:
+    """GET that stops reading once the body passes MAX_BYTES, instead of holding all of it first."""
+    async with client.stream("GET", url, params=params) as r:
+        body = bytearray()
+        async for chunk in r.aiter_bytes():
+            body += chunk
+            if len(body) > MAX_BYTES:
+                raise ValueError("response too large")
+        # The bytes are already decoded: the transfer headers no longer describe them.
+        headers = {k: val for k, val in r.headers.items() if k not in ("content-encoding", "content-length", "transfer-encoding")}
+        return httpx.Response(r.status_code, headers=headers, content=bytes(body), request=r.request)
 
 
 class SceneViewRequest(BaseModel):
@@ -72,7 +87,7 @@ async def scene_view(body: SceneViewRequest) -> Response:
     bbox = shape(body.aoi).bounds
     unavailable = HTTPException(status_code=404, detail="The picture service does not have this scene.")
     try:
-        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+        async with admission.slot(_slots), httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
             if body.sensor == "landsat":
                 # reflectance = DN * 0.0000275 - 0.2, so 0 to 0.3 is 7273 to 18182
                 params = render_params("landsat-c2-l2", body.item_id, ("red", "green", "blue"), 7273, 18182) if LANDSAT_ID.fullmatch(body.item_id) else None
@@ -85,11 +100,11 @@ async def scene_view(body: SceneViewRequest) -> Response:
             if params is None:
                 raise unavailable
             url = f"{API}/data/v1/item/bbox/{','.join(f'{v:.6f}' for v in bbox)}.png"
-            r = await client.get(url, params=params)
+            r = await get_capped(client, url, params)
         if r.status_code == 404:
             raise unavailable
         r.raise_for_status()
-        if r.headers.get("content-type") != "image/png" or len(r.content) > MAX_BYTES:
+        if r.headers.get("content-type") != "image/png":
             raise httpx.HTTPError("unexpected response")
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         log.warning("scene view failed: %s", type(exc).__name__)

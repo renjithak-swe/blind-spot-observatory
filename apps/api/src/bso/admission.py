@@ -286,6 +286,19 @@ def hold_until_done(task: asyncio.Future[Any]) -> None:
 
 
 @asynccontextmanager
+async def slot(gate: asyncio.Semaphore, wait_s: float = 20) -> AsyncIterator[None]:
+    """Hold one of `gate`'s slots. A caller still waiting after `wait_s` gets 503, never an endless queue."""
+    try:
+        await asyncio.wait_for(gate.acquire(), wait_s)
+    except TimeoutError:
+        raise HTTPException(status_code=503, detail="Busy, try again shortly", headers={"Retry-After": "10"}) from None
+    try:
+        yield
+    finally:
+        gate.release()
+
+
+@asynccontextmanager
 async def upstream_slot() -> AsyncIterator[None]:
     """Hold one of `max_upstream_concurrency` provider-call slots, or answer 503 at once.
 

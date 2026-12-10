@@ -1,7 +1,10 @@
 """Area picture: only well-formed ids reach the picture service, and both sensors get one reflectance stretch."""
+import asyncio
+
 import httpx
 import pytest
 
+from bso import admission
 from bso.modules.sceneview import router as view
 
 AOI = {"type": "Polygon", "coordinates": [[[78.48, 22.0], [78.52, 22.0], [78.52, 22.04], [78.48, 22.04], [78.48, 22.0]]]}
@@ -56,3 +59,30 @@ async def test_radar_uses_the_terrain_corrected_record_of_the_same_pass(monkeypa
     out = await _call("sentinel1", "S1D_IW_GRDH_1SDV_20261208T003701_20261208T003726_005806_00B2E5")
     assert len(seen) == 1 and seen[0].url.params["collection"] == "sentinel-1-rtc"
     assert out.headers["x-source-item"] == "S1D_IW_GRDH_1SDV_20261208T003701_20261208T003726_005806_00B2E5_rtc"
+
+
+async def test_an_oversized_answer_is_cut_off_while_it_is_being_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[int] = []
+
+    async def endless():  # noqa: ANN202
+        while True:
+            sent.append(1)
+            yield b"x" * 1_000_000
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(view.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(
+        lambda _req: httpx.Response(200, content=endless(), headers={"content-type": "image/png"})), **kw))
+    with pytest.raises(view.HTTPException) as e:
+        await _call("landsat", "LC09_L2SP_144045_20261205_02_T1")
+    assert e.value.status_code == 502 and len(sent) <= view.MAX_BYTES // 1_000_000 + 2
+
+
+async def test_a_caller_who_cannot_get_a_slot_is_told_to_retry_not_queued_for_ever() -> None:
+    gate = asyncio.Semaphore(1)
+    async with admission.slot(gate):
+        with pytest.raises(view.HTTPException) as e:
+            async with admission.slot(gate, wait_s=0.01):
+                pass
+    assert e.value.status_code == 503
+    async with admission.slot(gate, wait_s=0.01):  # released again
+        pass
