@@ -7,7 +7,7 @@ const EV = "00000000-0000-4000-8000-0000000000e1", VER = "00000000-0000-4000-800
 const AOI = { id: "00000000-0000-4000-8000-0000000000a1", version_number: 1, name: "Area",
   geometry_geojson: { type: "Polygon", coordinates: [[[77.65, 12.92], [77.68, 12.92], [77.68, 12.94], [77.65, 12.92]]] } };
 
-for (const [platform, operation, version] of [["sentinel-2c", "sentinel2_ndvi", "2.0.0"], ["landsat-9", "landsat_ndvi", "1.0.0"]]) test(`Map tab: Compute NDVI on a ${platform} scene submits ${operation} ${version} over the area`, async ({ page }) => {
+for (const [platform, operation, version] of [["sentinel-2c", "sentinel2_ndvi", "2.0.0"], ["landsat-9", "landsat_ndvi", "1.0.0"], ["sentinel-1d", "", ""]]) test(`Map tab: Compute NDVI on a ${platform} scene submits ${operation} ${version} over the area`, async ({ page }) => {
   await mockApp(page, {
     ...popupApi("x"),
     [`GET /api/v1/evidence-versions/${VER}/sensor-passport`]: { acquisition: { platform: { value: platform, status: "REPORTED", source: "provider" } } },
@@ -31,6 +31,11 @@ for (const [platform, operation, version] of [["sentinel-2c", "sentinel2_ndvi", 
   await expect(scene.locator("option")).toHaveText(["— select evidence —", "earth_search / S2C_T43PGQ"]);  // products are not scenes
   await scene.selectOption(EV);
   await page.getByLabel("Version").selectOption(VER);
+  if (!operation) {  // radar: refused before submitting, with the reason
+    await expect(page.getByRole("status").filter({ hasText: "radar scene" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Submit job" })).toBeDisabled();
+    return;
+  }
   await page.getByRole("button", { name: "Submit job" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toMatchObject({ operation_name: operation, operation_version: version, aoi_version_id: AOI.id,

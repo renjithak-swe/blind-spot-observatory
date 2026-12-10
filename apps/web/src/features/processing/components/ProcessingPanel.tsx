@@ -137,7 +137,9 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
     queryFn: () => evidenceApi.passport(version),
     enabled: !!version,
   });
-  const landsat = String(passport?.acquisition.platform.value ?? "").toLowerCase().startsWith("landsat");
+  const platform = String(passport?.acquisition.platform.value ?? "").toLowerCase();
+  const landsat = platform.startsWith("landsat");
+  const radar = platform.startsWith("sentinel-1");  // NDVI needs red and near-infrared light; radar has neither
   const op = landsat ? { name: "landsat_ndvi", version: "1.0.0", profile: "landsat-c2-l2-ndvi-qa-strict/1" }
     : { name: "sentinel2_ndvi", version: "2.0.0", profile: "s2-l2a-ndvi-scl-strict/1" };
 
@@ -162,7 +164,7 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
     },
   });
 
-  const canSubmit = name.trim() && version && aoi && passport;
+  const canSubmit = name.trim() && version && aoi && passport && !radar;
 
   return (
     <form
@@ -197,7 +199,8 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
         )}
       </div>
 
-      <div style={{ marginBottom: 12, padding: 10, fontSize: 12, color: "var(--text-secondary)", background: "var(--surface-bg)", borderRadius: 4, border: "1px solid var(--border)" }}>
+      {radar ? <p role="status" style={{ fontSize: 12, color: "#92400E" }}>This is a radar scene. NDVI is computed from red and near-infrared light, which radar does not measure. Choose a Sentinel-2 or Landsat scene.</p>
+      : <div style={{ marginBottom: 12, padding: 10, fontSize: 12, color: "var(--text-secondary)", background: "var(--surface-bg)", borderRadius: 4, border: "1px solid var(--border)" }}>
         <div style={{ marginBottom: 6, fontWeight: 600, color: "var(--text-primary)" }}>What will run</div>
         <div style={{ lineHeight: 1.6 }}>
           Operation: <code>{op.name} v{op.version}</code>, profile <code>{op.profile}</code><br />
@@ -212,7 +215,7 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
           Reported: NDVI raster, valid area and usable coverage of the area, area-weighted mean and percentiles.<br />
           <span style={{ fontWeight: 600, color: "#92400E" }}>Not validated: the method profile awaits scientific review. SUCCEEDED ≠ scientifically suitable.</span>
         </div>
-      </div>
+      </div>}
 
       {mutation.error && <div className="error-box" style={{ marginBottom: 10 }}>{String(mutation.error)}</div>}
 

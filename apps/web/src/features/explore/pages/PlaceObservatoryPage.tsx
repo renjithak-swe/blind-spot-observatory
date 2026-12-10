@@ -52,7 +52,7 @@ interface Observation {
 
 export type Sensor = "s2" | "landsat" | "s1";
 const SENSORS: Sensor[] = ["s2", "s1", "landsat"];
-const SENSOR_LABEL: Record<Sensor, string> = { s2: "Sentinel-2 L2A", landsat: "Landsat 8/9 (30 m, metadata only)", s1: "Sentinel-1 radar (metadata only)" };
+const SENSOR_LABEL: Record<Sensor, string> = { s2: "Sentinel-2 L2A", landsat: "Landsat 8/9 (30 m)", s1: "Sentinel-1 radar (metadata only)" };
 const SENSOR_DOT: Record<Sensor, string> = { s2: "#2E7D4F", landsat: "#8A5A2B", s1: "#6B55A8" };
 const sensorBadge = (o: Observation) => o.sensor === "s2" ? "S2" : o.sensor === "s1" ? "S1" : platformName(o.first).replace(/^Landsat (\d)$/, "L$1");
 

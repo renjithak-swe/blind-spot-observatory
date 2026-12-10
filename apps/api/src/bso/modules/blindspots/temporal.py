@@ -47,7 +47,7 @@ POLICIES: dict[str, dict[str, Any]] = {
         "limits": [
             "A gap means no acquisition was returned for longer than the nominal revisit, not a confirmed missed acquisition.",
             "Radar sees through cloud, but not through terrain shadow, and it measures surface structure, not colour.",
-            "Usability comes only from a missingness assessment of a registered scene.",
+            "Usability of the area is not assessed for radar here.",
             "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
         ],
     },
@@ -64,8 +64,7 @@ POLICIES: dict[str, dict[str, Any]] = {
             "A gap means no acquisition was returned for longer than the nominal revisit. It is expected "
             "under the nominal cadence, not a confirmed missed acquisition.",
             "Landsat pixels are 30 m: a gap or an acquisition says nothing about features smaller than that.",
-            "Usability comes only from a missingness assessment of a registered scene. Scene cloud cover "
-            "is not usable coverage of the area and is never used here.",
+            "Usability of the area is not assessed for Landsat here. Scene cloud cover is not usable coverage and is never used here.",
             "Only one provider's catalogue was searched. Another archive may hold acquisitions this one did not return.",
         ],
     },
