@@ -40,7 +40,7 @@ function Card({ side, cand }: { side: string; cand: CompareCandidate }) {
           ? <img src={thumb} alt={`Provider quicklook of observation ${side}: whole scene`} referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{ width: "100%", maxHeight: 280, objectFit: "cover" }} />
           : <span role="img" aria-label="Quicklook unavailable" style={{ color: C.muted, fontSize: 12 }}>Quicklook unavailable</span>}
       </div>
-      <p style={{ ...note, padding: "6px 14px 0", color: C.muted }}>Provider quicklook: whole scene, display only, not evidence.</p>
+      {thumb && !failed && <p style={{ ...note, padding: "6px 14px 0", color: C.muted }}>Provider quicklook: whole scene, display only, not evidence.</p>}
       <div style={{ padding: "0 14px 12px" }}>
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           style={{ background: "none", border: "none", padding: 0, color: C.warn, fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
@@ -68,6 +68,7 @@ function RegisterSet({ investigationId, set }: { investigationId: string; set: C
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
   });
   const failed = reg.data?.filter((r) => r.error) ?? [];
+  const hasPixels = set.some((c) => !c.collection.startsWith("landsat"));
   return (
     <section aria-labelledby="cs-reg" style={shellCard}>
       <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these {set.length} observations into the analysis</h2>
@@ -75,7 +76,7 @@ function RegisterSet({ investigationId, set }: { investigationId: string; set: C
       <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={reg.isPending || (reg.isSuccess && failed.length === 0)} onClick={() => reg.mutate()}>
         {reg.isPending ? "Registering…" : reg.isSuccess ? (failed.length ? "Retry all" : "Registered") : `Register all ${set.length} observations as evidence`}
       </button>
-      {reg.isSuccess && failed.length === 0 && <p role="status" style={note}>Registered {set.length} of {set.length}. Run NDVI on each below, then compare two results at a time.</p>}
+      {reg.isSuccess && failed.length === 0 && <p role="status" style={note}>Registered {set.length} of {set.length}. {hasPixels ? "Run NDVI on each Sentinel-2 scene below, then compare two results at a time." : "These scenes cannot be processed here."}</p>}
       {reg.isSuccess && failed.length > 0 && (
         <div role="alert" style={{ ...note, color: "#9B4E2F" }}>
           Registered {set.length - failed.length} of {set.length}. Not registered: {failed.map((r) => `${formatDate(r.c.acquiredAt)} (${r.error instanceof Error ? r.error.message : "failed"})`).join("; ")}.
@@ -114,6 +115,8 @@ export function ComparisonStudioPage() {
     : "Difference, area statistics and verdict need registered evidence in a saved investigation. Sign in and save the area to run them.";
   const set = cmp && cmp.length >= 2 ? cmp : undefined;
   const letter = (i: number) => String.fromCharCode(65 + i);
+  const hasLandsat = !!set?.some((c) => c.collection.startsWith("landsat"));
+  const mixed = hasLandsat && !!set?.some((c) => !c.collection.startsWith("landsat"));
   const byTime = set ? set.map((c, i) => ({ c, l: letter(i) })).sort((x, y) => x.c.acquiredAt.localeCompare(y.c.acquiredAt)) : [];
   const spanDays = byTime.length ? Math.round((Date.parse(byTime[byTime.length - 1].c.acquiredAt) - Date.parse(byTime[0].c.acquiredAt)) / 86_400_000) : 0;
 
@@ -123,6 +126,12 @@ export function ComparisonStudioPage() {
 
       {set && (
         <>
+          {hasLandsat && (
+            <p role="note" style={{ ...note, marginBottom: 14 }}>
+              {mixed ? "Sentinel-2 (10 m nominal grid) and Landsat (30 m nominal grid) are different instruments. Compare their dates, cloud and sensor passports; a visible difference may come from the sensor, not the ground. " : ""}
+              Landsat pixels are not read here: no quicklook, NDVI or difference map for Landsat scenes.
+            </p>
+          )}
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
             {set.map((c, i) => <Card key={c.itemId} side={letter(i)} cand={c} />)}
           </div>

@@ -512,7 +512,7 @@ export function PlaceObservatoryPage() {
   const unknownIdentity = d?.unknown_identity ?? rows.filter((r) => !r.identityKnown).length;
   const observations = [...rows, ...landsatRows].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
   const selected = observations.find((r) => r.key === selectedKey) ?? null;
-  const compareRows = compareKeys.map((k) => rows.find((r) => r.key === k)).filter((r): r is Observation => !!r);
+  const compareRows = compareKeys.map((k) => observations.find((r) => r.key === k)).filter((r): r is Observation => !!r);
   const latest = rows[0]?.first.acquired_at;
   const period = `${formatDate(`${win.start}T00:00:00Z`)} to ${formatDate(`${win.end}T00:00:00Z`)}`;
 
@@ -593,17 +593,19 @@ export function PlaceObservatoryPage() {
           {landsatItems.length > 0 && (
             <section aria-label="Landsat scenes" style={{ margin: "0 20px 8px" }}>
               <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 0 2px" }}>Landsat scenes</h2>
-              <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>Select a scene to see its footprint and Sensor Passport. Pixels are not read here, so these cannot be compared or turned into NDVI. 30 m pixels.</p>
+              <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>Select a scene to see its footprint and Sensor Passport. Tick it to compare its details with other scenes. Pixels are not read here, so no NDVI or difference map. 30 m pixels.</p>
               <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 11 }}>
                 {landsatRows.map((r) => {
                   const on = r.key === selectedKey;
                   const cloud = r.first.scene_cloud_cover.value;
                   return (
-                    <li key={r.key} style={{ borderBottom: `1px solid ${C.sel}` }}>
+                    <li key={r.key} style={{ borderBottom: `1px solid ${C.sel}`, display: "flex", alignItems: "center", gap: 6 }}>
                       <button type="button" aria-pressed={on} onClick={() => setSelectedKey(on ? null : r.key)}
                         style={{ background: on ? C.sel : "none", border: "none", padding: "5px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, color: C.ink, textAlign: "left", width: "100%", borderRadius: 4 }}>
                         {formatDate(r.first.acquired_at)} · {platformName(r.first)} · scene cloud {cloud == null ? "unknown" : `${Math.round(Number(cloud))}%`}
                       </button>
+                      <input type="checkbox" aria-label={`Compare ${platformName(r.first)}, ${formatDate(r.first.acquired_at)}`} checked={compareKeys.includes(r.key)}
+                        disabled={!compareKeys.includes(r.key) && compareKeys.length >= MAX_COMPARE} onChange={() => toggleCompare(r.key)} />
                     </li>
                   );
                 })}

@@ -213,3 +213,7 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - The "Observation Ribbon" is now the mockup's **Observation Timeline**: All sources, Satellites, Ground, Models menus, earlier/later arrows, one date-ordered line of Sentinel-2 and Landsat scenes (table view kept).
 - A Landsat scene is selected like a Sentinel-2 one (list or timeline): footprint, selected-observation card, Sensor Passport. It replaces the inline passport expander of D-SRC-1.
 - **Deviations from the mockup:** Sentinel-1, ground sensors, field measurements and ERA5 appear in the menus but are disabled as "not connected: not searched", with no timeline entries (no fabricated observations). Filters act on the timeline only, not the left-panel lists. Landsat has no quicklook (provider host not approved).
+
+### D-UX-4 (2026-12-10): Landsat and Sentinel-2 can be compared together (details only)
+- Landsat rows have the compare tick; the Comparison Studio shows both side by side (date, platform, instrument, scene cloud, Sensor Passport) and states that they are different instruments (10 m vs 30 m nominal).
+- No quicklook, NDVI or difference map for Landsat: its pixels are not read (requester-pays source). Reverses the "no compare tick for another sensor" rule of D-SRC-1.
