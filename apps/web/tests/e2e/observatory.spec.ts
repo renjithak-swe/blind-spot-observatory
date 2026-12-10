@@ -63,9 +63,9 @@ test("a capped search says it is incomplete; unconnected sources say they were n
   await expect(page.getByText("at least 3 acquisitions")).toBeVisible();
   await expect(page.locator("li", { hasText: "Field water sampling" }).first()).toContainText("needs fieldwork: not a catalogue source");
   await expect(page.locator("li", { hasText: "Situated knowledge" })).toHaveCount(0);  // not an observation source
-  for (const s of ["Radar satellite imagery", "Landsat optical imagery"]) {
-    await expect(page.locator("li", { hasText: s }).first()).toContainText("not connected: not searched");
-  }
+  await expect(page.locator("li", { hasText: "Radar satellite imagery" }).first()).toContainText("not connected: not searched");
+  await expect(page.locator("li", { hasText: "Landsat optical imagery" })).toHaveCount(0);  // one Landsat row, with its own search result
+  await expect(page.getByTestId("landsat-source")).toContainText("scenes");
 });
 
 test("acquisitions are grouped, the ribbon is keyboard-selectable, the table is the text equivalent", async ({ page }) => {
