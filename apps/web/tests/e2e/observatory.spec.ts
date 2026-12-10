@@ -218,6 +218,7 @@ test("a Landsat scene can be selected from the list or the timeline, and the tim
   await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT,
     LANDSAT: discovery({ collection: "landsat_c2_l2", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
   await openStudio(page);
+  await expect(page.getByText("Radar, weather and ground sources were not searched.")).toBeVisible();
 
   const inList = page.getByRole("region", { name: "Landsat scenes" }).getByRole("button");
   await inList.click();

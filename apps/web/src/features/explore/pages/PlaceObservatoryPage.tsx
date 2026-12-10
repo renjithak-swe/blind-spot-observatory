@@ -59,7 +59,7 @@ function groupObservations(items: CandidateItem[], sensor: Sensor = "s2"): Obser
   const groups = new Map<string, Observation>();
   for (const it of items) {
     const known = it.acquisition_key != null;
-    const key = known ? `acq:${it.acquisition_key}` : `item:${it.provider_item_id}`;
+    const key = known ? `${sensor}:acq:${it.acquisition_key}` : `${sensor}:item:${it.provider_item_id}`;  // both sensors share one selection
     const g = groups.get(key);
     if (g) { g.items.push(it); g.thumb ??= itemThumbnailUrl(it); }
     else groups.set(key, { key, identityKnown: known, items: [it], first: it, thumb: itemThumbnailUrl(it), sensor });
@@ -331,7 +331,7 @@ function ObservationTimeline({ observations, selectedKey, onSelect, status }: { 
                   <span>{i} (not connected: not searched)</span>
                 </label>
               ))}
-              <p style={{ margin: "4px 0 0", fontSize: 10, color: C.muted }}>Nothing here is not evidence that nothing happened.</p>
+              <p style={{ margin: "4px 0 0", fontSize: 10, color: C.muted }}>These sources were not searched, so their absence here says nothing about this place.</p>
             </SourceMenu>
           ))}
           <button type="button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)} style={{ fontSize: 11, padding: "4px 10px", borderRadius: 20, border: `1px solid ${C.line}`, background: asTable ? C.ink : "transparent", color: asTable ? C.paper : C.body, cursor: "pointer", fontFamily: "inherit" }}>
@@ -339,6 +339,7 @@ function ObservationTimeline({ observations, selectedKey, onSelect, status }: { 
           </button>
         </div>
       </div>
+      <p style={{ margin: "0 0 6px", fontSize: 10, color: C.muted }}>Sentinel-2 and Landsat only. Radar, weather and ground sources were not searched.</p>
       {rows.length === 0 ? (
         <p role="status" style={{ margin: 0, fontSize: 12, color: C.muted }}>{observations.length === 0 ? "No scenes to show for this area and period." : "No scenes from the chosen sources. Choose All sources to see the rest."}</p>
       ) : asTable ? (
