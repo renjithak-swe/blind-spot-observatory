@@ -244,4 +244,5 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Scenes are used on a saved investigation only if they were ticked for its area.
 - Deviations from mockup 04: "Observed (lower confidence)" is "Radar only"; no hatching or analysis grid; class shares, not confidence (D-M06-3).
 - Comparison Studio: saving from the guest studio opens the saved studio; "Register and compute NDVI" queues one job per optical scene and shows mean NDVI and usable share.
-- Open: Planetary Computer terms unverified (blocks deployment, D-SRC-3).
+- Open: Planetary Computer terms unverified (blocks deployment, D-SRC-3); one-press path not run live.
+- Follow-up (2026-12-10): one-press NDVI ran live after the MultiPolygon fix (a90827e).

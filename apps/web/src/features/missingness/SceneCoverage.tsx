@@ -24,7 +24,7 @@ const NAME = { sentinel2: "Sentinel-2", landsat: "Landsat", sentinel1: "Sentinel
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export const LEGEND = {
-  coverage: [["Seen clearly (optical)", "#009E73"], ["Radar only: structure, not colour", "#7B61B8"], ["Cloud or shadow every time", "#56B4E9"], ["Not assessed (scene unread)", "#E69F00"], ["Not seen by these scenes", "#BDBDBD"]],
+  coverage: [["Seen clearly (optical)", "#009E73"], ["Radar only: structure, not colour", "#7B61B8"], ["Cloud, shadow or unusable every time", "#56B4E9"], ["Not assessed (scene unread)", "#E69F00"], ["Not seen by these scenes", "#BDBDBD"]],
   clear_looks: [["No clear optical look", "#D55E00"], ["One clear look", "#F0E442"], ["Two or more", "#009E73"]],
 };
 

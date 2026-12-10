@@ -720,7 +720,7 @@ export function PlaceObservatoryPage() {
           {compareRows.length >= 2 ? `Opens the ${compareRows.length} ticked acquisitions side by side.` : `Tick 2 to ${MAX_COMPARE} acquisitions to compare (${compareRows.length} of ${MAX_COMPARE} chosen).`}
         </p>
         <p style={{ ...note, marginTop: 8 }}>
-          <Link to="/explore/blind-spots" onClick={shareScenes} style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
+          <Link to="/explore/blind-spots" onClick={shareScenes} style={{ color: C.warn }}>Explore blind spots →</Link>{compareRows.length === 0 && " (none ticked: uses the 8 newest)"}{" · "}
           <Link to="/explore/ways-of-knowing" style={{ color: C.warn }}>Many ways of knowing →</Link>{" · "}
           <Link to="/explore/question-lab" style={{ color: C.warn }}>Ask a question →</Link>
         </p>

@@ -4,7 +4,7 @@
 // "What might be missing?"; "Coverage at a glance" (class shares of area, NOT confidence: deviation from
 // the mock's confidence rings, D-M06-3); "How could we observe better?". Exits: Many Ways of Knowing
 // (05), Propose an observation (12, Screen 12 studio), Back.
-// A guest has no investigation: nothing is computed and nothing is created by arriving here.
+// Coverage of the ticked scenes is computed on request, for guests too (D-UX-5); nothing is saved by arriving here.
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { MissingMap, MISSINGNESS_CLASSES, useLatestAssessment } from "./MissingMap";
@@ -180,11 +180,11 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
             <>
               <div style={{ display: "flex", gap: 10, justifyContent: "space-around" }}>
                 <Ring share={cov.data.class_share.clear} color="#009E73" label="Seen clearly" />
-                <Ring share={cov.data.class_share.radar_only + cov.data.class_share.obscured} color="#56B4E9" label="Cloud, or radar only" />
-                <Ring share={cov.data.class_share.not_observed} color="#999999" label="Not observed" />
+                <Ring share={cov.data.class_share.radar_only + cov.data.class_share.obscured} color={cov.data.class_share.radar_only > cov.data.class_share.obscured ? "#7B61B8" : "#56B4E9"} label="Cloud, or radar only" />
+                <Ring share={cov.data.class_share.not_observed} color="#BDBDBD" label="Not observed" />
               </div>
               <p style={{ fontSize: 11, color: C.muted, margin: "8px 0 0" }}>
-                Shares of your area across the {scenes!.length} chosen scenes, not a confidence score.{cov.data.class_share.not_assessed > 0 && ` ${share100(cov.data.class_share.not_assessed)} was not assessed because a scene could not be read.`}
+                Shares of your area across {scenes!.length} scenes, not a confidence score.{cov.data.class_share.not_assessed > 0 && ` ${share100(cov.data.class_share.not_assessed)} was not assessed because a scene could not be read.`}
               </p>
             </>
           ) : assessment ? (
