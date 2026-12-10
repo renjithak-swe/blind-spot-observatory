@@ -163,12 +163,11 @@ async def _read(client: httpx.AsyncClient, scene: SceneRef, bbox: tuple[float, .
             raise ValueError("no matching record")
         collection, item, asset = "sentinel-2-l2a", dict(params)["item"], "SCL"
     url = f"{sceneview.API}/data/v1/item/bbox/{','.join(f'{v:.6f}' for v in bbox)}/{size}.tif"
-    r = await client.get(url, params={"collection": collection, "item": item, "assets": asset,
-                                      "resampling": "nearest", "dst_crs": crs})
+    r = await sceneview.get_capped(client, url, {"collection": collection, "item": item, "assets": asset,
+                                                 "resampling": "nearest", "dst_crs": crs})
     r.raise_for_status()
-    if len(r.content) > sceneview.MAX_BYTES:
-        raise ValueError("response too large")
-    with rasterio.MemoryFile(r.content) as mf, mf.open() as ds:
+    # Only GeoTIFF: left to choose, GDAL would also open formats that point at other files and addresses.
+    with rasterio.MemoryFile(r.content) as mf, mf.open(driver="GTiff") as ds:
         return ds.read(1), ds.read(ds.count), (ds.transform, ds.shape, ds.crs), item
 
 
@@ -185,7 +184,7 @@ async def coverage(body: CoverageRequest) -> dict[str, Any]:
     cell = max(10.0, max(width_m, height_m) / MAX_CELLS)
     size = f"{max(1, math.ceil(width_m / cell))}x{max(1, math.ceil(height_m / cell))}"
 
-    async with _slots:
+    async with admission.slot(_slots):
         async with httpx.AsyncClient(timeout=40, follow_redirects=False) as client:
             gate = asyncio.Semaphore(4)
 

@@ -37,7 +37,7 @@ def test_statistics_cover_only_the_polygon(tmp_path: Path) -> None:
 
 
 def test_a_missing_tile_is_no_data_never_zero_height(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
-    def gone(*_: object) -> None:
+    def gone(*_: object, **__: object) -> None:
         raise rasterio.errors.RasterioIOError("HTTP response code: 404")
 
     monkeypatch.setattr(terrain.rasterio, "open", gone)
