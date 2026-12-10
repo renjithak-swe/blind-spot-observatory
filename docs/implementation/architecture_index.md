@@ -78,6 +78,7 @@ Cross-cutting: lifecycle tests `test_e08_lifecycle.py`; schema `test_e01_schema.
 | M06 temporal availability | API `modules/blindspots/{temporal,router}.py` (`POST /api/v1/investigations/{id}/temporal-availability`, policy `s2-l2a-temporal/1`); web `features/missingness/TemporalAvailability.tsx` (Blind Spots tab); tests `test_m06_temporal.py`, e2e `temporal.spec.ts`; D-M06-2 |
 
 - Terrain context: `apps/api/src/bso/modules/terrain/router.py` (`POST /api/v1/terrain/summary`), card `apps/web/src/features/explore/components/TerrainSummary.tsx` (D-SRC-2).
+- Observation analysis (D-AN-1): `blindspots/analysis.py` (pairs, findings, unanswered), web `features/missingness/{Analysis,Unanswered}.tsx`, `shared/theme.ts`; test `apps/api/tests/test_analysis.py`.
 - Coverage of ticked scenes (D-UX-5): `apps/api/src/bso/modules/blindspots/coverage.py` (`POST /api/v1/coverage`), `packages/domain/src/bso_domain/quality.py`, `apps/web/src/features/missingness/SceneCoverage.tsx`; test `apps/api/tests/test_coverage.py`.
 - Scene area pictures: `apps/api/src/bso/modules/sceneview/router.py` (`POST /api/v1/scene-views`), `apps/web/src/features/explore/components/AreaPicture.tsx` (D-SRC-3).
 - Landsat NDVI: `worker/src/bso_worker/ops.py` (`landsat_ndvi`), signed reads in `rangefile.py` (`query`) (D-SRC-5).

@@ -1,6 +1,6 @@
 # Observation analysis (Screens 03, 03a, 04, 05): research and proposed plan
 
-**Date:** 2026-12-10 · **Status:** PROPOSED, nothing implemented, awaiting owner approval.
+**Date:** 2026-12-10 · **Status:** slice A built (D-AN-1); slice B not started.
 **Brief:** "BSO — Comprehensive Observation Analysis and Blind Spot Intelligence". The text received ends at
 "Do not invent a new scientific methodology" (section 1); later sections may be missing.
 

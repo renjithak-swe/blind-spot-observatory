@@ -247,3 +247,10 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Open: Planetary Computer terms unverified (blocks deployment, D-SRC-3); one-press path not run live.
 - Follow-up (2026-12-10): one-press NDVI ran live after the MultiPolygon fix (a90827e).
 - Follow-up (2026-12-10): with nothing ticked (reload, direct link, saved investigation) Screen 04 showed no new content. It now searches the last 60 days itself (newest 4 Sentinel-2, 2 radar, 2 Landsat) and says so.
+
+### D-AN-1 (2026-12-10): observation analysis, slice A (owner: "continue" on OBSERVATION_ANALYSIS_PLAN.md)
+- `POST /api/v1/coverage` now also returns `pairs`, `findings` and `unanswered` (`blindspots/analysis.py`): fixed rules over coverage shares, the product compatibility rule and the capability registry. No score; every finding carries rule, numbers, records and class.
+- SCL 2 and 7 stay clear for the method and are reported apart as doubtful (`S2_SCL_DOUBTFUL`).
+- Shown on 03 (insights, uncertainty), 03a (right column, area rings, pair table, swipe/fade overlay, "find a clearer date"), 04 (what next), 05 (inside "What remains unanswered?").
+- Deviations: no radar water-presence or any vegetation/water ring (no established product); 03a cards stay one per scene record; computed difference map stays in the saved studio; pair verdicts before computing are predictions from the same rule and are checked again on computed products.
+- Not built: HLS (slice B), viewing angles, NDVI percentiles in the studio table.

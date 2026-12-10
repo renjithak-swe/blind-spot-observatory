@@ -11,13 +11,16 @@ import { ESRI_IMAGERY_ATTRIBUTION } from "../../shared/map/basemap";
 import type { CompareCandidate } from "../../shared/map/placeSelection";
 import { C, formatDate } from "../explore/pages/PlaceObservatoryPage";
 
-export interface Pass { sensor: "sentinel2" | "landsat" | "sentinel1"; date: string; satellite: string; item_ids: string[]; clear_share: number; obscured_share: number; outside_share: number }
+export interface Pass { sensor: "sentinel2" | "landsat" | "sentinel1"; date: string; satellite: string; item_ids: string[]; clear_share: number; obscured_share: number; outside_share: number; doubtful_share: number }
 export interface Coverage {
   policy: { id: string; validation: string }; area_m2: number; cell_m: number;
   class_share: Record<"clear" | "radar_only" | "obscured" | "not_assessed" | "not_observed", number>;
   clear_looks_share: Record<"0" | "1" | "2+", number>; passes: Pass[]; records: string[]; not_read: string[];
   image_corners: [number, number][]; images: { coverage: string; clear_looks: string };
+  findings: Finding[]; pairs: Pair[]; unanswered: { property: string; label: string; could: string[] }[];
 }
+export interface Finding { kind: "insight" | "blind_spot" | "next"; title: string; text: string; rule: string; numbers: Record<string, number>; records: string[]; action: string | null; epistemic_class: string | null }
+export interface Pair { a: number; b: number; a_label: string; b_label: string; can_subtract: boolean; reasons: string[]; common_clear_share: number | null }
 type Aoi = { type: string; coordinates: unknown };
 
 export const sensorOf = (collection: string) => collection.startsWith("landsat") ? "landsat" as const : collection.startsWith("sentinel_1") ? "sentinel1" as const : "sentinel2" as const;
