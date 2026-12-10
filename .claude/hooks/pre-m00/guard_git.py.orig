@@ -1,0 +1,26 @@
+"""Block git init and force-push unless the user's prompt explicitly approves them.
+
+D-06: git init / remote creation is deferred by the project owner.
+Force-push to main is never allowed without explicit instruction.
+"""
+import sys
+import json
+import re
+
+data = json.load(sys.stdin)
+tool_input = data.get("tool_input", {})
+cmd = tool_input.get("command", "").strip()
+
+BLOCKED = [
+    (r"\bgit\s+init\b", "D-06: git init is deferred. Owner must explicitly approve."),
+    (r"\bgit\s+push\b.*--force", "Force-push blocked. Explicitly request it in your prompt if intended."),
+    (r"\bgit\s+push\b.*-f\b", "Force-push blocked. Explicitly request it in your prompt if intended."),
+]
+
+for pattern, reason in BLOCKED:
+    if re.search(pattern, cmd):
+        print(json.dumps({"decision": "block", "reason": reason}))
+        sys.exit(0)
+
+# Pass through all other git commands
+print(json.dumps({}))

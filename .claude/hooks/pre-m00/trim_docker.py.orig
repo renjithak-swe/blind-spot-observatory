@@ -1,0 +1,21 @@
+import sys
+import json
+import re
+
+data = json.load(sys.stdin)
+tool_input = data.get("tool_input", {})
+cmd = tool_input.get("command", "")
+
+if re.match(r"^docker(\s+compose|\s+logs|\s+build)", cmd.strip()):
+    if not re.search(r"(--tail|--format|\|\s*(Select-Object|tail|head|findstr|grep))", cmd):
+        # Redirect stderr and keep only the last 50 lines via Python one-liner
+        tool_input["command"] = (
+            f'({cmd}) 2>&1 | python -c "import sys; lines = sys.stdin.readlines(); print(\'\'.join(lines[-50:]), end=\'\')"'
+        )
+
+print(json.dumps({
+    "hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "updatedInput": tool_input
+    }
+}))

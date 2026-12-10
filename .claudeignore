@@ -1,0 +1,34 @@
+# Generated/runtime state
+.git/
+**/.venv/
+.venv/
+**/.uv/
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/node_modules/
+**/dist/
+**/build/
+**/coverage/
+**/.next/
+
+# Local data and Docker bind-mount data
+data/
+datasets/
+reports/
+infra/postgres/data/
+**/postgres_data/
+**/minio_data/
+
+# Playwright output and generated screenshots
+**/.playwright-cli/
+apps/web/qa-*.png
+infra/swagger.png
+
+# Lockfiles: omit from routine context; inspect for dependency changes
+uv.lock
+**/package-lock.json
+**/npm-shrinkwrap.json
+**/pnpm-lock.yaml
+**/yarn.lock
