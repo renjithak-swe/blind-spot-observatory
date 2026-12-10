@@ -275,3 +275,56 @@ test("radar scenes are searched, selectable and comparable, with no cloud figure
   await expect(page.getByRole("img", { name: "Observation A: the selected area in radar" })).toBeVisible();
   await expect(page.getByRole("note")).toContainText("not colour");
 });
+
+const COVERAGE = {
+  policy: { id: "scene-set-coverage/1", validation: "NOT_VALIDATED" }, area_m2: 1_000_000, cell_m: 10,
+  class_share: { clear: 0.7, radar_only: 0, obscured: 0.3, not_assessed: 0, not_observed: 0 },
+  clear_looks_share: { "0": 0.3, "1": 0.5, "2+": 0.2 }, records: ["r1", "r2"], not_read: [],
+  passes: [{ sensor: "sentinel2", date: "2026-11-13", satellite: "S2A", item_ids: ["x"], clear_share: 0.6, obscured_share: 0.4, outside_share: 0 },
+    { sensor: "sentinel2", date: "2026-11-23", satellite: "S2A", item_ids: ["y"], clear_share: 0.7, obscured_share: 0.3, outside_share: 0 }],
+  image_corners: [[77, 13], [77.1, 13], [77.1, 12.9], [77, 12.9]],
+  images: { coverage: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", clear_looks: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" },
+};
+
+test("Blind Spot Explorer computes what the ticked scenes missed, for a guest, without saving anything", async ({ page }) => {
+  const calls = apiCalls(page);
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/coverage": COVERAGE });
+  await openStudio(page);
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  const asked = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/coverage");
+  await page.getByRole("link", { name: "Explore blind spots →" }).click();
+  expect((await asked).postDataJSON().scenes).toHaveLength(2);
+  await expect(page.getByRole("region", { name: "Coverage at a glance" })).toContainText("not a confidence score");
+  await expect(page.getByRole("region", { name: "Why are there blind spots here?" })).toContainText("longest gap is 10 days");
+  await page.getByRole("button", { name: "Observation gaps", exact: true }).click();
+  await expect(page.getByRole("table")).toContainText("Cloud over whole scene");
+  expect(calls.filter((c) => c.startsWith("POST /api/v1/investigations"))).toEqual([]);
+});
+
+test("saving from the Comparison Studio opens the saved studio; one press registers and starts NDVI per scene", async ({ page }) => {
+  const calls = apiCalls(page);
+  const inv = { investigation_id: INV_ID };
+  await mockApp(page, {
+    "GET /api/v1/auth/session": SIGNED_IN, "POST /api/v1/discovery/search": discovery(),
+    "POST /api/v1/investigations": { ...inv, created_at: "2026-12-09T00:00:00Z" },
+    [`POST /api/v1/investigations/${INV_ID}/aoi`]: { aoi_id: "a1", version_number: 1 },
+  });
+  await openStudio(page);
+  const boxes = page.getByRole("checkbox", { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  const aoi = page.waitForRequest((r) => new URL(r.url()).pathname === `/api/v1/investigations/${INV_ID}/aoi`);
+  // The saved investigation answers with the very area that was posted.
+  await page.route(`**/api/v1/investigations/${INV_ID}`, async (r) => {
+    const geometry = (await aoi).postDataJSON().geojson;
+    await r.fulfill({ json: { id: INV_ID, title: "Saved", slug: "s", status: "ACTIVE", created_at: "2026-12-09T00:00:00Z", updated_at: "2026-12-09T00:00:00Z",
+      questions: [], aoi: { id: "a1", geometry_geojson: JSON.stringify(geometry) } } });
+  });
+  await page.getByRole("button", { name: "Save this area as an investigation" }).click();
+  await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/compare$`));
+  await expect(page.getByRole("button", { name: "Register and compute NDVI" })).toBeEnabled();
+  expect(calls.filter((c) => c.includes("/processing"))).not.toContain("POST /api/v1/processing-experiments");  // nothing until pressed
+});

@@ -411,7 +411,7 @@ function SceneList({ title, note, rows, selectedKey, onSelect, compareKeys, onCo
 }
 
 // ─── Save (explicit; never automatic) ─────────────────────────────────────────
-export function SaveArea({ area, label, region, isLoggedIn }: { area: Area; label: string; region: string; isLoggedIn: boolean }) {
+export function SaveArea({ area, label, region, isLoggedIn, onSaved }: { area: Area; label: string; region: string; isLoggedIn: boolean; onSaved?: (id: string) => void }) {
   const navigate = useNavigate();
   const [title, setTitle] = useState(label);
   const [question, setQuestion] = useState("");
@@ -426,6 +426,7 @@ export function SaveArea({ area, label, region, isLoggedIn }: { area: Area; labe
       catch (err) { throw new PartialSave(investigation_id, err); }
       return investigation_id;
     },
+    onSuccess: (id) => onSaved?.(id),
   });
   // Guest: the area is held server-side for 15 minutes (cookie only) and offered after sign-in (M03-S2).
   const handoff = useMutation({ mutationFn: () => handoffApi.save(geometry, label, region), onSuccess: () => navigate("/handoff") });
@@ -558,9 +559,13 @@ export function PlaceObservatoryPage() {
   function toggleCompare(k: string) {
     setCompareKeys((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : prev.length < MAX_COMPARE ? [...prev, k] : prev);
   }
+  const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first });
+  // Blind spots are computed for the ticked scenes; with none ticked, for the 8 newest listed.
+  function shareScenes() {
+    if (selection) setPlaceSelection({ ...selection, compare: (compareRows.length ? compareRows : observations.slice(0, MAX_COMPARE)).map(pick) });
+  }
   function openCompare() {
     if (compareRows.length < 2 || !selection) return;
-    const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first });
     setPlaceSelection({ ...selection, compare: compareRows.map(pick) });
     navigate("/explore/compare");
   }
@@ -715,7 +720,7 @@ export function PlaceObservatoryPage() {
           {compareRows.length >= 2 ? `Opens the ${compareRows.length} ticked acquisitions side by side.` : `Tick 2 to ${MAX_COMPARE} acquisitions to compare (${compareRows.length} of ${MAX_COMPARE} chosen).`}
         </p>
         <p style={{ ...note, marginTop: 8 }}>
-          <Link to="/explore/blind-spots" style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
+          <Link to="/explore/blind-spots" onClick={shareScenes} style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
           <Link to="/explore/ways-of-knowing" style={{ color: C.warn }}>Many ways of knowing →</Link>{" · "}
           <Link to="/explore/question-lab" style={{ color: C.warn }}>Ask a question →</Link>
         </p>

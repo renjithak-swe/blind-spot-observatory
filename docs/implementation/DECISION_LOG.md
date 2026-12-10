@@ -237,3 +237,11 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Not done: Landsat missingness and Blind Spot Explorer.
 - **Open before any deployment:** Planetary Computer terms are unverified, and its data is now used to make derived products stored as evidence.
 - Verified live: NDVI mean 0.56 (Sentinel-2 three days later 0.50), replay reproduced exactly.
+
+### D-UX-5 (2026-12-10): Blind Spot Explorer computes coverage of the ticked scenes; one-press NDVI
+- `POST /api/v1/coverage` (policy `scene-set-coverage/1`, NOT_VALIDATED): reads each scene's SCL / QA_PIXEL / VV mask for the area from Planetary Computer onto one UTM grid (nearest, at least 10 m, at most 400 cells a side) and classes every pixel: clear (optical), radar only, cloud/shadow every time, not assessed (a scene could not be read), not seen by these scenes. Tiles of one satellite on one day are one look. Cloud rules are shared with the worker (`bso_domain.quality`).
+- Computed per request, not stored, not evidence. This changes "nothing is computed for a guest": coverage of ticked public scenes now is; nothing is saved.
+- Scenes are used on a saved investigation only if they were ticked for its area.
+- Deviations from mockup 04: "Observed (lower confidence)" is "Radar only"; no hatching or analysis grid; class shares, not confidence (D-M06-3).
+- Comparison Studio: saving from the guest studio opens the saved studio; "Register and compute NDVI" queues one job per optical scene and shows mean NDVI and usable share.
+- Open: Planetary Computer terms unverified (blocks deployment, D-SRC-3); one-press path not run live.

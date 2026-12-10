@@ -42,6 +42,7 @@ INVENTORY: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/discovery/search"): "public",
     ("POST", "/api/v1/discovery/passport"): "public",  # D-VS-1 slice C: live read, nothing stored
     ("POST", "/api/v1/places/search"): "public",
+    ("POST", "/api/v1/coverage"): "public",  # stateless: reads public scene masks, nothing stored
     ("POST", "/api/v1/scene-views"): "public",  # stateless: renders a public scene, nothing stored
     ("POST", "/api/v1/terrain/summary"): "public",  # stateless: fixed public DEM, nothing stored
     ("POST", "/api/v1/aoi/validate"): "public",  # M03-S1: stateless check, nothing stored

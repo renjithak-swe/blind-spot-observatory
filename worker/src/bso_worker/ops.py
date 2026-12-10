@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from bso_domain import quality
+
 from bso_worker.errors import OperationError
 
 _NIR_KEYS = ("nir", "B08", "B8")
@@ -449,7 +451,7 @@ _PC = "https://planetarycomputer.microsoft.com/api"
 _LANDSAT_ID = re.compile(r"LC0[89]_L2SP_\d{6}_\d{8}_02_T[12]")
 _LANDSAT_BANDS = (("nir", "nir08"), ("red", "red"), ("qa", "qa_pixel"))
 # QA_PIXEL bits (the bit table the item declares): any of these excludes the pixel.
-_QA_BITS = {"fill": 0, "dilated_cloud": 1, "cirrus": 2, "cloud": 3, "cloud_shadow": 4}
+_QA_BITS = {"fill": quality.LANDSAT_QA_FILL, **quality.LANDSAT_QA_OBSCURED}
 LANDSAT_PROFILE = {"id": "landsat-c2-l2-ndvi-qa-strict/1", "qa_invalid_bits": _QA_BITS,
                    "negative_reflectance": "invalid", "aoi_pixel_rule": "pixel centre inside the AOI polygon",
                    "validation": "NOT_VALIDATED"}

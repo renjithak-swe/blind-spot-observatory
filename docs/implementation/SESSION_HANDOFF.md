@@ -2,7 +2,7 @@
 
 Overwrite this file at the end of every slice. Keep it short. History lives in PROJECT_STATE and DECISION_LOG.
 
-**Updated:** 2026-12-09 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
+**Updated:** 2026-12-10 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
 
 ## Standing approval: read first
 - `M03_M07_BATCH_APPROVAL.md` (D-B-0) plus **§17 amendment (D-VS-1)**.
@@ -31,7 +31,10 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Latest: Landsat NDVI (D-SRC-5) after Sentinel-1 radar (D-SRC-4)
+## Latest: scene coverage in the Blind Spot Explorer, one-press NDVI (D-UX-5)
+Screen 04 (`/explore/blind-spots` and `/investigations/:id/blind-spots`) computes coverage of the ticked scenes. Next: run "Register and compute NDVI" live with a signed-in user. Not on `main`, not pushed.
+
+## Earlier: Landsat NDVI (D-SRC-5) after Sentinel-1 radar (D-SRC-4)
 Both requested slices are done; nothing else is approved. Not on `main`, not pushed. Local stack note: start `storage` and `tiler` too before running jobs.
 
 ## Earlier: area pictures in the Comparison Studio (D-SRC-3), Landsat compare (D-UX-4)

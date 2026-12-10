@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+from bso_domain import quality
 from numpy.typing import NDArray
 
 from bso_worker.ndvi_method import Calibration, reflectance
@@ -39,9 +40,9 @@ POLICIES: dict[str, dict[str, Any]] = {
                        "so usability cannot be judged",
             "valid": "usable for the NDVI method under this policy",
         },
-        "scl_obscured": [3, 8, 9, 10],
-        "scl_invalid": [1],
-        "scl_unknown": [0, SCL_UNAVAILABLE],
+        "scl_obscured": list(quality.S2_SCL_OBSCURED),
+        "scl_invalid": list(quality.S2_SCL_INVALID),
+        "scl_unknown": [*quality.S2_SCL_UNKNOWN, SCL_UNAVAILABLE],
         "area_weights": "fractional: share of each 10 m pixel inside the AOI polygon (and footprint), "
                         "by 10 x 10 subsampling",
         "subsample": 10,
