@@ -209,3 +209,7 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - **Architecture note:** the API now depends on rasterio (and `libexpat1` in its image). Tile URLs are built from whole degrees on one fixed host, so no user input reaches the URL. Pixel reading stays in the worker for analysis; this is a small read-only context query.
 - **Next:** Sentinel-1 radar (files are anonymously readable; needs calibration and terrain correction before any imagery claim).
 
+### D-UX-3 (2026-12-10): Observation Timeline with source filters (mockup 03); Landsat scenes selectable
+- The "Observation Ribbon" is now the mockup's **Observation Timeline**: All sources, Satellites, Ground, Models menus, earlier/later arrows, one date-ordered line of Sentinel-2 and Landsat scenes (table view kept).
+- A Landsat scene is selected like a Sentinel-2 one (list or timeline): footprint, selected-observation card, Sensor Passport. It replaces the inline passport expander of D-SRC-1.
+- **Deviations from the mockup:** Sentinel-1, ground sensors, field measurements and ERA5 appear in the menus but are disabled as "not connected: not searched", with no timeline entries (no fabricated observations). Filters act on the timeline only, not the left-panel lists. Landsat has no quicklook (provider host not approved).

@@ -46,17 +46,23 @@ interface Observation {
   items: CandidateItem[];   // scene records (tiles) of one physical acquisition
   first: CandidateItem;
   thumb: string | null;     // only reviewed provider origins (thumbnailPolicy)
+  sensor: Sensor;
 }
 
+export type Sensor = "s2" | "landsat";
+const SENSOR_LABEL: Record<Sensor, string> = { s2: "Sentinel-2 L2A", landsat: "Landsat 8/9 (30 m, metadata only)" };
+const SENSOR_DOT: Record<Sensor, string> = { s2: "#2E7D4F", landsat: "#8A5A2B" };
+const sensorBadge = (o: Observation) => o.sensor === "s2" ? "S2" : platformName(o.first).replace(/^Landsat (\d)$/, "L$1");
+
 // Groups scene records by acquisition (T03). An unknown identity is never merged with another record.
-function groupObservations(items: CandidateItem[]): Observation[] {
+function groupObservations(items: CandidateItem[], sensor: Sensor = "s2"): Observation[] {
   const groups = new Map<string, Observation>();
   for (const it of items) {
     const known = it.acquisition_key != null;
     const key = known ? `acq:${it.acquisition_key}` : `item:${it.provider_item_id}`;
     const g = groups.get(key);
     if (g) { g.items.push(it); g.thumb ??= itemThumbnailUrl(it); }
-    else groups.set(key, { key, identityKnown: known, items: [it], first: it, thumb: itemThumbnailUrl(it) });
+    else groups.set(key, { key, identityKnown: known, items: [it], first: it, thumb: itemThumbnailUrl(it), sensor });
   }
   return [...groups.values()].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
 }
@@ -68,7 +74,7 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { d
 export function platformName(item: CandidateItem): string {
   const p = item.platform.value == null ? "" : String(item.platform.value);
   if (!p) return "Platform unknown";
-  return p.replace(/^sentinel-(\d)([a-z]?)$/i, (_, n: string, l: string) => `Sentinel-${n}${l.toUpperCase()}`);
+  return p.replace(/^sentinel-(\d)([a-z]?)$/i, (_, n: string, l: string) => `Sentinel-${n}${l.toUpperCase()}`).replace(/^landsat-(\d)$/i, "Landsat $1");
 }
 
 export function sceneCloud(item: CandidateItem): string {
@@ -265,49 +271,113 @@ function ObservatoryMap({ area, label, selected }: { area: Area; label: string; 
   );
 }
 
-// ─── Observation Ribbon (03-02) ───────────────────────────────────────────────
-function ObservationRibbon({ rows, selectedKey, onSelect }: { rows: Observation[]; selectedKey: string | null; onSelect: (k: string) => void }) {
-  const [asTable, setAsTable] = useState(false);
-  if (rows.length === 0) return null;
+// ─── Observation Timeline (mockup 03): every connected source on one line, filtered by source ───
+// Sources with no connection are listed as such and cannot be ticked: never shown as empty results.
+const NOT_CONNECTED: { group: string; items: string[] }[] = [
+  { group: "Ground", items: ["Ground sensors", "Field measurements"] },
+  { group: "Models", items: ["Weather reanalysis (ERA5)"] },
+];
+
+function SourceMenu({ label, open, onToggle, onClose, children }: { label: string; open: boolean; onToggle: () => void; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div style={{ background: C.paper, borderTop: `1px solid ${C.line}`, flexShrink: 0, padding: "10px 16px", maxHeight: asTable ? 260 : undefined, overflowY: "auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: C.ink, fontFamily: "'Playfair Display', Georgia, serif" }}>Observation Ribbon</h2>
-        <span style={{ fontSize: 10, color: C.muted }}>This ribbon is Sentinel-2 L2A. Landsat is listed separately; radar, weather and ground sources were not searched.</span>
-        <button type="button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)} style={{ fontSize: 11, padding: "3px 10px", borderRadius: 20, border: `1px solid ${C.line}`, background: asTable ? C.ink : "transparent", color: asTable ? C.paper : C.body, cursor: "pointer", fontFamily: "inherit" }}>
-          Show as table
-        </button>
+    <div onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) onClose(); }}>
+      <button type="button" aria-haspopup="true" aria-expanded={open} onClick={onToggle}
+        style={{ fontSize: 11, padding: "4px 10px", borderRadius: 20, border: `1px solid ${C.line}`, background: open ? C.sel : "transparent", color: C.ink, cursor: "pointer", fontFamily: "inherit" }}>
+        {label} ▾
+      </button>
+      {open && (
+        <div role="group" aria-label={`${label} sources`} tabIndex={-1} style={{ position: "absolute", right: 16, bottom: "calc(100% - 6px)", zIndex: 20, width: 260, maxWidth: "calc(100% - 32px)", background: "#FFFDF8", border: `1px solid ${C.line}`, borderRadius: 10, boxShadow: "0 4px 16px rgba(26,58,44,0.25)", padding: "8px 10px", fontSize: 12, color: C.ink }}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ObservationTimeline({ observations, selectedKey, onSelect, status }: { observations: Observation[]; selectedKey: string | null; onSelect: (k: string) => void; status: Record<Sensor, string> }) {
+  const [asTable, setAsTable] = useState(false);
+  const [shown, setShown] = useState<Record<Sensor, boolean>>({ s2: true, landsat: true });
+  const [menu, setMenu] = useState<string | null>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const rows = observations.filter((o) => shown[o.sensor]);
+  const all = shown.s2 && shown.landsat;
+  const menuProps = (name: string) => ({ label: name, open: menu === name, onToggle: () => setMenu(menu === name ? null : name), onClose: () => setMenu((m) => (m === name ? null : m)) });
+  const arrow: React.CSSProperties = { flexShrink: 0, width: 24, height: 24, borderRadius: 12, border: `1px solid ${C.line}`, background: "transparent", color: C.ink, cursor: "pointer", alignSelf: "center", fontFamily: "inherit" };
+  return (
+    <div style={{ position: "relative", background: C.paper, borderTop: `1px solid ${C.line}`, flexShrink: 0, padding: "10px 16px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: C.ink, fontFamily: "'Playfair Display', Georgia, serif" }}>Observation Timeline</h2>
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+          <button type="button" aria-pressed={all} onClick={() => setShown({ s2: true, landsat: true })}
+            style={{ fontSize: 11, fontWeight: 600, padding: "4px 12px", borderRadius: 20, border: `1px solid ${C.ink}`, background: all ? C.ink : "transparent", color: all ? C.paper : C.ink, cursor: "pointer", fontFamily: "inherit" }}>All sources</button>
+          <SourceMenu {...menuProps("Satellites")}>
+            {(["s2", "landsat"] as Sensor[]).map((k) => (
+              <label key={k} style={{ display: "flex", gap: 6, alignItems: "baseline", padding: "3px 0", cursor: "pointer" }}>
+                <input type="checkbox" checked={shown[k]} onChange={() => setShown((v) => ({ ...v, [k]: !v[k] }))} />
+                <span>{SENSOR_LABEL[k]} <span style={{ color: C.muted }}>({status[k]})</span></span>
+              </label>
+            ))}
+            <label style={{ display: "flex", gap: 6, alignItems: "baseline", padding: "3px 0", color: C.muted }}>
+              <input type="checkbox" disabled checked={false} readOnly />
+              <span>Sentinel-1 radar (not connected: not searched)</span>
+            </label>
+          </SourceMenu>
+          {NOT_CONNECTED.map(({ group, items }) => (
+            <SourceMenu key={group} {...menuProps(group)}>
+              {items.map((i) => (
+                <label key={i} style={{ display: "flex", gap: 6, alignItems: "baseline", padding: "3px 0", color: C.muted }}>
+                  <input type="checkbox" disabled checked={false} readOnly />
+                  <span>{i} (not connected: not searched)</span>
+                </label>
+              ))}
+              <p style={{ margin: "4px 0 0", fontSize: 10, color: C.muted }}>Nothing here is not evidence that nothing happened.</p>
+            </SourceMenu>
+          ))}
+          <button type="button" aria-pressed={asTable} onClick={() => setAsTable(!asTable)} style={{ fontSize: 11, padding: "4px 10px", borderRadius: 20, border: `1px solid ${C.line}`, background: asTable ? C.ink : "transparent", color: asTable ? C.paper : C.body, cursor: "pointer", fontFamily: "inherit" }}>
+            Show as table
+          </button>
+        </div>
       </div>
-      {asTable ? (
-        <table style={{ width: "100%", fontSize: 11, color: C.ink, borderCollapse: "collapse" }}>
-          <caption style={{ textAlign: "left", fontSize: 10, color: C.muted, paddingBottom: 4 }}>Acquisitions found, newest first. Scene cloud cover describes the whole scene, not this area.</caption>
-          <thead><tr>{["Date", "Platform", "Scene records", "Scene cloud (scene-wide)", "Quicklook"].map((h) => <th key={h} scope="col" style={{ textAlign: "left", padding: "3px 6px", borderBottom: `1px solid ${C.line}` }}>{h}</th>)}</tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.key} style={{ background: r.key === selectedKey ? C.sel : undefined }}>
-              <td style={{ padding: "3px 6px" }}><button type="button" onClick={() => onSelect(r.key)} aria-pressed={r.key === selectedKey} style={{ background: "none", border: "none", padding: 0, color: C.ink, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: 11 }}>{formatDate(r.first.acquired_at)}</button></td>
-              <td style={{ padding: "3px 6px" }}>{platformName(r.first)}</td>
-              <td style={{ padding: "3px 6px" }}>{r.items.length}{r.identityKnown ? "" : " (identity unknown)"}</td>
-              <td style={{ padding: "3px 6px" }}>{sceneCloud(r.first)}</td>
-              <td style={{ padding: "3px 6px" }}>{r.thumb ? "yes" : "no"}</td>
-            </tr>))}
-          </tbody>
-        </table>
+      {rows.length === 0 ? (
+        <p role="status" style={{ margin: 0, fontSize: 12, color: C.muted }}>{observations.length === 0 ? "No scenes to show for this area and period." : "No scenes from the chosen sources. Choose All sources to see the rest."}</p>
+      ) : asTable ? (
+        <div style={{ maxHeight: 200, overflowY: "auto" }}>
+          <table style={{ width: "100%", fontSize: 11, color: C.ink, borderCollapse: "collapse" }}>
+            <caption style={{ textAlign: "left", fontSize: 10, color: C.muted, paddingBottom: 4 }}>Acquisitions found, newest first. Scene cloud cover describes the whole scene, not this area.</caption>
+            <thead><tr>{["Date", "Platform", "Scene records", "Scene cloud (scene-wide)", "Quicklook"].map((h) => <th key={h} scope="col" style={{ textAlign: "left", padding: "3px 6px", borderBottom: `1px solid ${C.line}` }}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.key} style={{ background: r.key === selectedKey ? C.sel : undefined }}>
+                <td style={{ padding: "3px 6px" }}><button type="button" onClick={() => onSelect(r.key)} aria-pressed={r.key === selectedKey} style={{ background: "none", border: "none", padding: 0, color: C.ink, textDecoration: "underline", cursor: "pointer", fontFamily: "inherit", fontSize: 11 }}>{formatDate(r.first.acquired_at)}</button></td>
+                <td style={{ padding: "3px 6px" }}>{platformName(r.first)}</td>
+                <td style={{ padding: "3px 6px" }}>{r.items.length}{r.identityKnown ? "" : " (identity unknown)"}</td>
+                <td style={{ padding: "3px 6px" }}>{sceneCloud(r.first)}</td>
+                <td style={{ padding: "3px 6px" }}>{r.thumb ? "yes" : "no"}</td>
+              </tr>))}
+            </tbody>
+          </table>
+        </div>
       ) : (
-        <div role="list" style={{ display: "flex", gap: 4, overflowX: "auto", paddingBottom: 4, position: "relative" }}>
-          {rows.map((r) => {
-            const on = r.key === selectedKey;
-            return (
-              <div role="listitem" key={r.key} style={{ flexShrink: 0 }}>
-                <button type="button" aria-pressed={on} onClick={() => onSelect(r.key)}
-                  aria-label={`${platformName(r.first)}, ${formatDate(r.first.acquired_at)}`}
-                  style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, width: 72, padding: "6px 0", borderRadius: 8, border: on ? `2px solid ${C.ink}` : "2px solid transparent", background: on ? C.sel : "transparent", cursor: "pointer", fontFamily: "inherit" }}>
-                  <Thumb obs={r} size={40} round />
-                  <span style={{ fontSize: 11, fontWeight: 700, color: C.ink }}>S2</span>
-                  <span style={{ fontSize: 10, color: C.muted }}>{shortDate(r.first.acquired_at)}</span>
-                </button>
-              </div>
-            );
-          })}
+        <div style={{ display: "flex", gap: 4, alignItems: "stretch" }}>
+          <button type="button" aria-label="Earlier in the list" style={arrow} onClick={() => strip.current?.scrollBy({ left: -300, behavior: "smooth" })}>‹</button>
+          <div ref={strip} role="list" style={{ flex: 1, display: "flex", gap: 4, overflowX: "auto", paddingBottom: 4 }}>
+            {rows.map((r) => {
+              const on = r.key === selectedKey;
+              return (
+                <div role="listitem" key={r.key} style={{ flexShrink: 0 }}>
+                  <button type="button" aria-pressed={on} onClick={() => onSelect(r.key)}
+                    aria-label={`${platformName(r.first)}, ${formatDate(r.first.acquired_at)}`}
+                    style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4, width: 72, padding: "6px 0", borderRadius: 8, border: on ? `2px solid ${C.ink}` : "2px solid transparent", background: on ? C.sel : "transparent", cursor: "pointer", fontFamily: "inherit" }}>
+                    <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: SENSOR_DOT[r.sensor] }} />
+                    <Thumb obs={r} size={40} round />
+                    <span style={{ fontSize: 11, fontWeight: 700, color: C.ink }}>{sensorBadge(r)}</span>
+                    <span style={{ fontSize: 10, color: C.muted }}>{shortDate(r.first.acquired_at)}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <button type="button" aria-label="Later in the list" style={arrow} onClick={() => strip.current?.scrollBy({ left: 300, behavior: "smooth" })}>›</button>
         </div>
       )}
     </div>
@@ -417,8 +487,8 @@ export function PlaceObservatoryPage() {
     enabled: selection !== null,
     retry: false,
   });
-  const [landsatOpen, setLandsatOpen] = useState<string | null>(null);
-  const landsatItems = [...(landsat.data?.items ?? [])].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at));
+  const landsatRows = groupObservations(landsat.data?.items ?? [], "landsat");
+  const landsatItems = landsatRows.flatMap((r) => r.items);
   const landsatCount = landsat.isLoading ? "searching…" : landsat.error ? "unavailable"
     : `${landsat.data?.truncated ? "at least " : ""}${landsatItems.length} scene${landsatItems.length === 1 ? "" : "s"}`;
 
@@ -439,7 +509,8 @@ export function PlaceObservatoryPage() {
   const truncated = d?.truncated === true;
   const distinct = d?.distinct_acquisitions ?? rows.length;
   const unknownIdentity = d?.unknown_identity ?? rows.filter((r) => !r.identityKnown).length;
-  const selected = rows.find((r) => r.key === selectedKey) ?? null;
+  const observations = [...rows, ...landsatRows].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
+  const selected = observations.find((r) => r.key === selectedKey) ?? null;
   const compareRows = compareKeys.map((k) => rows.find((r) => r.key === k)).filter((r): r is Observation => !!r);
   const latest = rows[0]?.first.acquired_at;
   const period = `${formatDate(`${win.start}T00:00:00Z`)} to ${formatDate(`${win.end}T00:00:00Z`)}`;
@@ -521,17 +592,20 @@ export function PlaceObservatoryPage() {
           {landsatItems.length > 0 && (
             <section aria-label="Landsat scenes" style={{ margin: "0 20px 8px" }}>
               <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 0 2px" }}>Landsat scenes</h2>
-              <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>Search and metadata only: pixels are not read here, so these cannot be compared or turned into NDVI. 30 m pixels.</p>
+              <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>Select a scene to see its footprint and Sensor Passport. Pixels are not read here, so these cannot be compared or turned into NDVI. 30 m pixels.</p>
               <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 11 }}>
-                {landsatItems.map((it) => (
-                  <li key={it.provider_item_id} style={{ borderBottom: `1px solid ${C.sel}`, padding: "4px 0" }}>
-                    <button type="button" aria-expanded={landsatOpen === it.provider_item_id} onClick={() => setLandsatOpen((o) => (o === it.provider_item_id ? null : it.provider_item_id))}
-                      style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: "inherit", fontSize: 11, color: C.ink, textAlign: "left", width: "100%" }}>
-                      {formatDate(it.acquired_at)} · {platformName(it).replace(/^landsat-(\d)$/i, "Landsat $1")} · scene cloud {it.scene_cloud_cover.value == null ? "unknown" : `${Math.round(Number(it.scene_cloud_cover.value))}%`}
-                    </button>
-                    {landsatOpen === it.provider_item_id && <CandidatePassport provider={it.provider_id} collection={it.collection_id} itemId={it.provider_item_id} />}
-                  </li>
-                ))}
+                {landsatRows.map((r) => {
+                  const on = r.key === selectedKey;
+                  const cloud = r.first.scene_cloud_cover.value;
+                  return (
+                    <li key={r.key} style={{ borderBottom: `1px solid ${C.sel}` }}>
+                      <button type="button" aria-pressed={on} onClick={() => setSelectedKey(on ? null : r.key)}
+                        style={{ background: on ? C.sel : "none", border: "none", padding: "5px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, color: C.ink, textAlign: "left", width: "100%", borderRadius: 4 }}>
+                        {formatDate(r.first.acquired_at)} · {platformName(r.first)} · scene cloud {cloud == null ? "unknown" : `${Math.round(Number(cloud))}%`}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
@@ -626,7 +700,8 @@ export function PlaceObservatoryPage() {
         {leftPanel}
         <div style={{ flex: narrow ? "none" : 1, height: narrow ? "70vh" : undefined, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <ObservatoryMap area={area} label={label} selected={selected} />
-          <ObservationRibbon rows={rows} selectedKey={selectedKey} onSelect={setSelectedKey} />
+          <ObservationTimeline observations={observations} selectedKey={selectedKey} onSelect={setSelectedKey}
+            status={{ s2: discovery.isLoading ? "searching…" : discovery.error ? "search failed" : `${distinct} found`, landsat: landsatCount }} />
         </div>
         {rightPanel}
       </main>

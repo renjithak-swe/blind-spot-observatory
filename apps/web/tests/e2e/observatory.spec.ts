@@ -211,3 +211,35 @@ test("terrain shows elevation as static context, and a failed read says nothing 
   await openStudio(page);
   await expect(page.getByText("Elevation is unavailable right now. This says nothing about the place.")).toBeVisible();
 });
+
+test("a Landsat scene can be selected from the list or the timeline, and the timeline filters by source", async ({ page }) => {
+  const scene = { ...item("LC09_L2SP_144051_20261205_02_T1", "2026-12-05T05:11:04Z", null, null), collection_id: "landsat_c2_l2",
+    platform: { name: "platform", value: "landsat-9", status: "REPORTED", source: "provider" } };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT,
+    LANDSAT: discovery({ collection: "landsat_c2_l2", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
+  await openStudio(page);
+
+  const inList = page.getByRole("region", { name: "Landsat scenes" }).getByRole("button");
+  await inList.click();
+  await expect(inList).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: "Selected observation" })).toContainText("Landsat 9");
+  await expect(page.getByText(/Read live from the provider for Landsat 9/)).toBeVisible();
+
+  const l9 = page.getByRole("listitem").getByRole("button", { name: "Landsat 9, 05 Dec 2026" });
+  await expect(l9).toHaveAttribute("aria-pressed", "true");  // the timeline shows the same selection
+
+  await page.getByRole("button", { name: "Satellites" }).click();
+  await page.getByText("Sentinel-2 L2A (", { exact: false }).click();  // the label text, not only the box
+  await expect(page.getByRole("checkbox", { name: /Sentinel-2 L2A/ })).not.toBeChecked();
+  await expect(page.getByRole("listitem").getByRole("button", { name: /^Sentinel-2/ })).toHaveCount(0);
+  await expect(l9).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Sentinel-1 radar/ })).toBeDisabled();
+  await page.getByRole("button", { name: "All sources" }).click();
+  await expect(page.getByRole("listitem").getByRole("button", { name: /^Sentinel-2/ }).first()).toBeVisible();
+
+  for (const [menu, source] of [["Ground", "Ground sensors"], ["Models", "Weather reanalysis"]]) {
+    await page.getByRole("button", { name: menu }).click();
+    await expect(page.getByRole("group", { name: `${menu} sources` })).toContainText(`${source}`);
+    await expect(page.getByRole("group", { name: `${menu} sources` }).getByRole("checkbox").first()).toBeDisabled();
+  }
+});
