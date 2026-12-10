@@ -3,7 +3,8 @@
  * own quality mask, not saved, not evidence. Shares of area, never a confidence score.
  */
 import { useEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { discoveryApi } from "../discovery/api";
 import maplibregl from "maplibre-gl";
 import { apiFetch } from "../../shared/api/client";
 import { ESRI_IMAGERY_ATTRIBUTION } from "../../shared/map/basemap";
@@ -27,6 +28,27 @@ export const LEGEND = {
   coverage: [["Seen clearly (optical)", "#009E73"], ["Radar only: structure, not colour", "#7B61B8"], ["Cloud, shadow or unusable every time", "#56B4E9"], ["Not assessed (scene unread)", "#E69F00"], ["Not seen by these scenes", "#BDBDBD"]],
   clear_looks: [["No clear optical look", "#D55E00"], ["One clear look", "#F0E442"], ["Two or more", "#009E73"]],
 };
+
+// With nothing ticked, the newest scenes of each kind: a mix, so radar and Landsat are not crowded out by Sentinel-2 tiles.
+const NEWEST = [["sentinel2_l2a_collection1", 4], ["sentinel_1_grd", 2], ["landsat_c2_l2", 2]] as const;
+const DAYS = 60;
+
+export function useNewestScenes(aoi: Aoi | null, enabled: boolean) {
+  const end = new Date(), start = new Date(end.getTime() - DAYS * 86_400_000);
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const searches = useQueries({ queries: NEWEST.map(([collection, take]) => ({
+    queryKey: ["newest-scenes", aoi, collection, day(end)], enabled: !!aoi && enabled, retry: false, staleTime: Infinity,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const found = await discoveryApi.search({ provider: "earth_search", collection, aoi: aoi as unknown as Record<string, unknown>,
+        datetime: { start: `${day(start)}T00:00:00Z`, end: `${day(end)}T23:59:59Z` }, maxItems: 100 }, signal);
+      return [...found.items].sort((a, b) => b.acquired_at.localeCompare(a.acquired_at)).slice(0, take);
+    },
+  })) });
+  const loading = searches.some((q) => q.isLoading);
+  const scenes: CompareCandidate[] = loading ? [] : searches.flatMap((q) => q.data ?? [])
+    .map((i) => ({ provider: i.provider_id, collection: i.collection_id, itemId: i.provider_item_id, acquiredAt: i.acquired_at, item: i }));
+  return { scenes, loading, failed: searches.filter((q) => q.error).length, days: DAYS };
+}
 
 export function useCoverage(aoi: Aoi | null, scenes: CompareCandidate[] | undefined) {
   const body = scenes?.map((s) => ({ sensor: sensorOf(s.collection), item_id: s.itemId }));

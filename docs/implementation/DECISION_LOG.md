@@ -246,3 +246,4 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Comparison Studio: saving from the guest studio opens the saved studio; "Register and compute NDVI" queues one job per optical scene and shows mean NDVI and usable share.
 - Open: Planetary Computer terms unverified (blocks deployment, D-SRC-3); one-press path not run live.
 - Follow-up (2026-12-10): one-press NDVI ran live after the MultiPolygon fix (a90827e).
+- Follow-up (2026-12-10): with nothing ticked (reload, direct link, saved investigation) Screen 04 showed no new content. It now searches the last 60 days itself (newest 4 Sentinel-2, 2 radar, 2 Landsat) and says so.

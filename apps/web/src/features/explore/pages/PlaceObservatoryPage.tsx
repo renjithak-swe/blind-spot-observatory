@@ -560,9 +560,9 @@ export function PlaceObservatoryPage() {
     setCompareKeys((prev) => prev.includes(k) ? prev.filter((x) => x !== k) : prev.length < MAX_COMPARE ? [...prev, k] : prev);
   }
   const pick = (r: Observation): CompareCandidate => ({ provider: r.first.provider_id, collection: r.first.collection_id, itemId: r.first.provider_item_id, acquiredAt: r.first.acquired_at, item: r.first });
-  // Blind spots are computed for the ticked scenes; with none ticked, for the 8 newest listed.
+  // Blind spots are computed for the ticked scenes; with none ticked, the explorer picks the newest itself.
   function shareScenes() {
-    if (selection) setPlaceSelection({ ...selection, compare: (compareRows.length ? compareRows : observations.slice(0, MAX_COMPARE)).map(pick) });
+    if (selection) setPlaceSelection({ ...selection, compare: compareRows.length ? compareRows.map(pick) : undefined });
   }
   function openCompare() {
     if (compareRows.length < 2 || !selection) return;
@@ -720,7 +720,7 @@ export function PlaceObservatoryPage() {
           {compareRows.length >= 2 ? `Opens the ${compareRows.length} ticked acquisitions side by side.` : `Tick 2 to ${MAX_COMPARE} acquisitions to compare (${compareRows.length} of ${MAX_COMPARE} chosen).`}
         </p>
         <p style={{ ...note, marginTop: 8 }}>
-          <Link to="/explore/blind-spots" onClick={shareScenes} style={{ color: C.warn }}>Explore blind spots →</Link>{compareRows.length === 0 && " (none ticked: uses the 8 newest)"}{" · "}
+          <Link to="/explore/blind-spots" onClick={shareScenes} style={{ color: C.warn }}>Explore blind spots →</Link>{" · "}
           <Link to="/explore/ways-of-knowing" style={{ color: C.warn }}>Many ways of knowing →</Link>{" · "}
           <Link to="/explore/question-lab" style={{ color: C.warn }}>Ask a question →</Link>
         </p>

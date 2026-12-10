@@ -328,3 +328,16 @@ test("saving from the Comparison Studio opens the saved studio; one press regist
   await expect(page.getByRole("button", { name: "Register and compute NDVI" })).toBeEnabled();
   expect(calls.filter((c) => c.includes("/processing"))).not.toContain("POST /api/v1/processing-experiments");  // nothing until pressed
 });
+
+test("Blind Spot Explorer on a saved area with nothing ticked finds the newest scenes itself", async ({ page }) => {
+  const square = { type: "MultiPolygon", coordinates: [[[[77, 12.9], [77.1, 12.9], [77.1, 13], [77, 13], [77, 12.9]]]] };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/coverage": COVERAGE,
+    [`GET /api/v1/investigations/${INV_ID}`]: { id: INV_ID, title: "Saved", slug: "s", status: "ACTIVE", created_at: "2026-12-09T00:00:00Z",
+      updated_at: "2026-12-09T00:00:00Z", questions: [], aoi: { id: "a1", geometry_geojson: JSON.stringify(square) } },
+    [`GET /api/v1/investigations/${INV_ID}/processing-jobs`]: [] });
+  const asked = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/coverage");
+  await page.goto(`/investigations/${INV_ID}/blind-spots`);
+  expect((await asked).postDataJSON().scenes.length).toBeGreaterThan(0);
+  await expect(page.getByText("No scenes ticked, so this uses the newest")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Coverage at a glance" })).toContainText("not a confidence score");
+});

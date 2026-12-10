@@ -18,7 +18,7 @@ import { screenPath } from "../../shared/navigation";
 import { useSession } from "../../shared/api/useSession";
 import { scenesForArea, usePlaceSelection, type PlaceSelection } from "../../shared/map/placeSelection";
 import { areaPolygon } from "../../shared/map/areaGeometry";
-import { CoverageMap, PassTable, pct as share100, reasons, useCoverage } from "./SceneCoverage";
+import { CoverageMap, PassTable, pct as share100, reasons, useCoverage, useNewestScenes } from "./SceneCoverage";
 import { Spinner } from "../../shared/components/Spinner";
 import { ErrorMessage } from "../../shared/components/ErrorMessage";
 
@@ -71,11 +71,13 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
   const { assessment, policy, acquiredAt } = useLatestAssessment(investigationId);
   // Scenes ticked on the place page (kept in memory): coverage is computed for them, saved area or not.
   const ticked = usePlaceSelection();
-  const scenes = investigationId ? scenesForArea(ticked, aoiGeojson) : selection?.compare;
+  const chosen = investigationId ? scenesForArea(ticked, aoiGeojson) : selection?.compare;
   const aoi = useMemo(() => investigationId ? (aoiGeojson ? JSON.parse(aoiGeojson) as { type: string; coordinates: unknown } : null)
     : selection ? areaPolygon({ bbox: selection.bbox, ring: selection.ring }) : null, [investigationId, aoiGeojson, selection]);
+  const newest = useNewestScenes(aoi, !chosen?.length);
+  const scenes = chosen?.length ? chosen : newest.scenes;
   const cov = useCoverage(aoi, scenes);
-  const computed = !!aoi && !!scenes?.length;
+  const computed = !!aoi && scenes.length > 0;
   const share = (keys: string[]) => assessment?.class_share ? keys.reduce((a, k) => a + (assessment.class_share?.[k] ?? 0), 0) : null;
   const obscured = assessment?.class_share?.obscured as number | undefined;
 
@@ -103,13 +105,21 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
                   background: view === v.key ? C.ink : "transparent", color: view === v.key ? C.paper : C.ink }}>{v.label}</button>
             ))}
           </div>
+          {!chosen?.length && aoi && (
+            <p role="status" style={{ fontSize: 12, color: C.body, margin: "0 0 8px" }}>
+              {newest.loading ? "Searching for the newest scenes of this area…"
+                : computed ? `No scenes ticked, so this uses the newest the catalogue lists from the last ${newest.days} days. Tick scenes on the place page to choose your own.`
+                : newest.failed ? "" : `The catalogue lists no scenes of this area in the last ${newest.days} days. That says nothing about the place.`}
+              {newest.failed > 0 && ` ${newest.failed} of 3 catalogue searches failed, so some scenes may be missing.`}
+            </p>
+          )}
           {computed ? (
             <div style={{ display: "grid", gap: 14 }}>
-              {cov.isLoading && <Spinner label={`Reading the cloud masks of ${scenes!.length} scenes…`} />}
+              {cov.isLoading && <Spinner label={`Reading the cloud masks of ${scenes.length} scenes…`} />}
               {cov.error && <ErrorMessage error={cov.error} />}
               {cov.data && view === "coverage" && <CoverageMap data={cov.data} aoi={aoi!} layer="coverage" />}
               {cov.data && view === "uncertainty" && <CoverageMap data={cov.data} aoi={aoi!} layer="clear_looks" />}
-              {cov.data && view === "gaps" && <PassTable data={cov.data} scenes={scenes!} />}
+              {cov.data && view === "gaps" && <PassTable data={cov.data} scenes={scenes} />}
               {investigationId && view === "gaps" && <TemporalAvailability investigationId={investigationId} hasAoi={hasAoi} />}
               {investigationId && view === "uncertainty" && <>
                 <section><h3 style={{ fontSize: 15 }}>Contributed limitations</h3><LimitationsPanel investigationId={investigationId} /></section>
@@ -120,7 +130,7 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
             </div>
           ) : !investigationId ? (
             <div role="status" style={{ padding: 8, fontSize: 13, color: C.body }}>
-              <p style={{ margin: "0 0 6px" }}><strong>Tick acquisitions on the place page to see here what they did and did not observe.</strong></p>
+              <p style={{ margin: "0 0 6px" }}><strong>Choose a place to see here what satellite scenes did and did not observe.</strong></p>
               <p style={{ margin: "0 0 6px" }}><strong>The Missing Map and observation gaps are computed for a saved area.</strong> Nothing has been computed for {selection?.label ?? "this place"} yet,
                 so no coverage, gap or confidence figure is shown, and unknown is not shown as zero.</p>
               {selection
@@ -184,7 +194,7 @@ export function BlindSpotExplorer({ investigationId, aoiGeojson, hasAoi, selecti
                 <Ring share={cov.data.class_share.not_observed} color="#BDBDBD" label="Not observed" />
               </div>
               <p style={{ fontSize: 11, color: C.muted, margin: "8px 0 0" }}>
-                Shares of your area across {scenes!.length} scenes, not a confidence score.{cov.data.class_share.not_assessed > 0 && ` ${share100(cov.data.class_share.not_assessed)} was not assessed because a scene could not be read.`}
+                Shares of your area across {scenes.length} scenes, not a confidence score.{cov.data.class_share.not_assessed > 0 && ` ${share100(cov.data.class_share.not_assessed)} was not assessed because a scene could not be read.`}
               </p>
             </>
           ) : assessment ? (
