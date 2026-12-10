@@ -14,10 +14,10 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 |---|---|---|---|---|
 | (01 landing; no file) | Landing | `/` | search + explore work; 01-03 unanswered questions (needs M14) and 01-04 How BSO works not built | audit A |
 | `02-map.jpg` | Map and Area Selection | `/map` | **built and verified**: search, click, mouse/touch drag, coordinate editor (bounds/radius, resize), observation period, footprints layer, honest sources, phone layout. Polygon drawing + resize handles (D-UX-2, reverses D-M03-5) | **B (D-M03-6)** |
-| `03-observatory.jpg` | Place Observatory | `/explore/place` (also `/explore/compare` until slice D) | **built (slice C)**: honest discovery states, sources, ribbon + table, quicklook card, candidate passport, explicit save. Live passport check done 2026-12-09 | **C (D-M04-9)** |
-| `03a-comparison.jpg` | Comparison Studio / Many Eyes Lens | `/explore/compare` | **built (slice D)**: A/B metadata + quicklooks + passports, timeline, quantitative disabled with reason, explicit save. Quantitative tools remain in the investigation Map tab | **D (D-M05-7)** |
-| `04-blindspot.jpg` | Blind Spot Explorer | investigation → Blind Spots tab | **built (slice E)**: Coverage / Uncertainty / Observation gaps views, why / might-be-missing / observe-better panels; no confidence rings by design (D-M06-3) | **E (D-M06-3)** |
-| `05-redesign-storyboard.jpg`, `11-explorer.jpg` | Many Ways of Knowing + Question Lab (storyboard 05, Question Lab 11) | investigation → Perspectives tab, top panel | **built (slice F)**: question + optional requirements saved as a new version, six deterministic groups, registry version shown, no AI (D-M07-1) | **F (D-M07-1)** |
+| `03-observatory.jpg` | Place Observatory | `/explore/place` (also `/explore/compare` until slice D) | **built (slice C)**: honest discovery states, sources, ribbon + table, quicklook card, candidate passport, explicit save. Live passport check done 2026-12-09 **D-AN-1:** insights and uncertainty from the newest scenes. | D-AN-1 |
+| `03a-comparison.jpg` | Comparison Studio / Many Eyes Lens | `/explore/compare` | **built (slice D)**: A/B metadata + quicklooks + passports, timeline, quantitative disabled with reason, explicit save. Quantitative tools remain in the investigation Map tab **D-AN-1:** analysis column, area rings, pair table, overlay, clearer-date search. | D-AN-1 |
+| `04-blindspot.jpg` | Blind Spot Explorer | investigation → Blind Spots tab | **built (slice E)**: Coverage / Uncertainty / Observation gaps views, why / might-be-missing / observe-better panels; no confidence rings by design (D-M06-3) **D-AN-1:** "What next?" panel; also works for a guest. | D-AN-1 |
+| `05-redesign-storyboard.jpg`, `11-explorer.jpg` | Many Ways of Knowing + Question Lab (storyboard 05, Question Lab 11) | investigation → Perspectives tab, top panel | **built (slice F)**: question + optional requirements saved as a new version, six deterministic groups, registry version shown, no AI (D-M07-1) **D-AN-1:** what the scenes cannot tell, in "What remains unanswered?". | D-AN-1 |
 | `06-gateway.jpg`, `07`–`10`, `12`–`16` | Perspectives, roles, proposals, collective, governance, living investigation, atlas | various / none | outside M03–M07 | — |
 
 ## Vertical-slice plan (D-VS-1); update the status as each slice lands
@@ -32,7 +32,9 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
 ## Latest: observation analysis slice A built (D-AN-1)
+Commits 9d23fe1, 968d087, 4e3de1a and the one after. Review fixes pass tests but were not re-reviewed.
 Next: slice B (HLS) in `OBSERVATION_ANALYSIS_PLAN.md`. Not on `main`, not pushed.
+Open: `places.spec.ts` unknown-landmark test is flaky; not checked whether it predates this slice.
 
 ## Latest: scene coverage in the Blind Spot Explorer, one-press NDVI (D-UX-5)
 Screen 04 (`/explore/blind-spots` and `/investigations/:id/blind-spots`) computes coverage of the ticked scenes. One-press NDVI ran live (both jobs succeeded). Not on `main`, not pushed.

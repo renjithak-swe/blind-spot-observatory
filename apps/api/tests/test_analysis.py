@@ -1,5 +1,6 @@
 """Findings come from numbers: pair verdicts follow the product rule, and nothing is claimed without them."""
 import numpy as np
+import pytest
 
 from bso.modules.blindspots import analysis
 from bso.modules.blindspots import coverage as cov
@@ -78,6 +79,21 @@ def test_radar_that_saw_nothing_is_not_reported_as_coverage_and_radar_pairs_say_
     assert not any(f["title"] == "Radar looked through cloud" for f in found) and any(f["title"] == "Add a radar scene" for f in found)
     _, pairs, _ = run(scene("sentinel1", S1, "20261208", [1, 1, 1, 1]), scene("sentinel1", S1.replace("S1D", "S1C"), "20261201", [1, 1, 1, 1]))
     assert pairs[0]["reasons"] == ["no radar measurement is computed here"]
+
+
+@pytest.mark.parametrize("sensor,item_id,expected", [
+    ("sentinel2", "S2B_43PFN_20261201_0_L2A", "43PFN"),
+    ("sentinel2", "S2A_MSIL2A_20261208T052231_N0511_R062_T43PFN_20261208T101520", "43PFN"),
+    ("landsat", "LC09_L2SP_145052_20261121_02_T1", "145052"),
+])
+def test_the_tile_is_read_from_every_id_form(sensor: str, item_id: str, expected: str) -> None:
+    assert analysis.tile(sensor, item_id) == expected
+
+
+def test_two_earth_search_dates_on_one_tile_can_be_subtracted() -> None:
+    _, pairs, _ = run(scene("sentinel2", "S2B_43PFN_20261201_0_L2A", "20261201", [1, 1, 1, 1]),
+                      scene("sentinel2", "S2B_43PFN_20261206_0_L2A", "20261206", [1, 1, 1, 1]))
+    assert pairs[0]["can_subtract"]
 
 
 def test_unanswered_properties_come_from_the_registry() -> None:

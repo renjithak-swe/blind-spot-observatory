@@ -179,7 +179,7 @@ export function ComparisonStudioPage() {
   const byTime = set ? set.map((c, i) => ({ c, l: letter(i) })).sort((x, y) => x.c.acquiredAt.localeCompare(y.c.acquiredAt)) : [];
   const spanDays = byTime.length ? Math.round((Date.parse(byTime[byTime.length - 1].c.acquiredAt) - Date.parse(byTime[0].c.acquiredAt)) / 86_400_000) : 0;
 
-  const addScene = (scene: CompareCandidate) => selection && setPlaceSelection({ ...selection, compare: [...(cmp ?? []), scene].slice(-8) });
+  const addScene = (scenes: CompareCandidate[]) => selection && setPlaceSelection({ ...selection, compare: [...(cmp ?? []), ...scenes].slice(-8) });
   const aside = set && aoi && (
     <aside aria-label="Analysis" style={{ flex: "1 1 260px", maxWidth: 340, display: "grid", gap: 14, alignContent: "start" }}>
       {cov.isLoading && <Spinner label="Reading what each scene saw of your area…" />}

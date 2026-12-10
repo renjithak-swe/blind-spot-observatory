@@ -127,10 +127,10 @@ export function PictureOverlay({ scenes, aoi }: { scenes: CompareCandidate[]; ao
 }
 
 const ENOUGH = 0.8, BATCH = 8, BATCHES = 3, LOOKBACK_DAYS = 365;
-interface Clearer { best: { share: number; scene: CompareCandidate } | null; checked: number; unread: number; back: string | null }
+interface Clearer { best: { share: number; scenes: CompareCandidate[] } | null; checked: number; unread: number; back: string | null }
 
 /** Walks back through the other optical scenes of the past year, three coverage reads at most, until one saw the area. */
-export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; onUse?: (c: CompareCandidate) => void }) {
+export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; onUse?: (c: CompareCandidate[]) => void }) {
   const search = useMutation({
     mutationFn: async (): Promise<Clearer> => {
       const end = new Date(), start = new Date(end.getTime() - LOOKBACK_DAYS * 86_400_000);
@@ -149,9 +149,10 @@ export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; on
         checked += batch.length - cov.not_read.length;
         unread += cov.not_read.length;
         for (const p of cov.passes) {
-          const item = batch.find((s) => p.item_ids.includes(s.provider_item_id));
-          if (item && (!best || p.clear_share > best.share))
-            best = { share: p.clear_share, scene: { provider: item.provider_id, collection: item.collection_id, itemId: item.provider_item_id, acquiredAt: item.acquired_at, item } };
+          // Every tile of the pass: one alone would show less than the share quoted for it.
+          const items = batch.filter((s) => p.item_ids.includes(s.provider_item_id));
+          if (items.length && (!best || p.clear_share > best.share))
+            best = { share: p.clear_share, scenes: items.map((item) => ({ provider: item.provider_id, collection: item.collection_id, itemId: item.provider_item_id, acquiredAt: item.acquired_at, item })) };
         }
         if (best && best.share >= ENOUGH) break;
       }
@@ -166,8 +167,8 @@ export function FindClearer({ aoi, have, onUse }: { aoi: Aoi; have: string[]; on
       </button>
       {search.error && <p role="alert" style={note}>Other scenes could not be checked right now. This says nothing about the place.</p>}
       {r && (r.best && r.best.share > 0
-        ? <p role="status" style={note}>Best found: {platformName(r.best.scene.item)} on {formatDate(r.best.scene.acquiredAt)} saw {pct(r.best.share)} of your area clearly. Checked {r.checked} other scene records back to {formatDate(r.back!)}.{r.unread > 0 && ` ${r.unread} more could not be read.`}
-          {onUse && <> <button type="button" onClick={() => onUse(r.best!.scene)} style={{ all: "unset", cursor: "pointer", color: C.warn }}>Add it to the comparison →</button></>}</p>
+        ? <p role="status" style={note}>Best found: {platformName(r.best.scenes[0].item)} on {formatDate(r.best.scenes[0].acquiredAt)} saw {pct(r.best.share)} of your area clearly. Checked {r.checked} other scene records back to {formatDate(r.back!)}.{r.unread > 0 && ` ${r.unread} more could not be read.`}
+          {onUse && <> <button type="button" onClick={() => onUse(r.best!.scenes)} style={{ all: "unset", cursor: "pointer", color: C.warn }}>Add it to the comparison →</button></>}</p>
         : <p role="status" style={note}>{r.checked ? `None of ${r.checked} other scene records read, back to ${formatDate(r.back!)}, saw your area. Earlier ones were not checked.` : r.unread ? "" : "No other scenes are listed for the past year."}{r.unread > 0 && ` ${r.unread} could not be read, so what they saw is unknown.`}</p>)}
     </div>
   );
