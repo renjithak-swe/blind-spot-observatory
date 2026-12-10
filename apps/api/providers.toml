@@ -37,7 +37,7 @@ product_family = "sentinel-2-l2a"
 
 # Landsat 8/9 Collection 2 Level-2 (USGS). Search and metadata are free. The band assets are
 # s3://usgs-landsat/ objects in a requester-pays bucket: reading pixels needs AWS credentials and the
-# requester is billed, so BSO offers discovery, footprints and metadata for Landsat, not processing.
+# requester is billed. NDVI reads Microsoft Planetary Computer's copy of the same scene instead (worker).
 [providers.earth_search.collections.landsat_c2_l2]
 id = "landsat-c2-l2"
 product_family = "landsat-c2-l2"

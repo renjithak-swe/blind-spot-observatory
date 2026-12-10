@@ -79,3 +79,4 @@ Cross-cutting: lifecycle tests `test_e08_lifecycle.py`; schema `test_e01_schema.
 
 - Terrain context: `apps/api/src/bso/modules/terrain/router.py` (`POST /api/v1/terrain/summary`), card `apps/web/src/features/explore/components/TerrainSummary.tsx` (D-SRC-2).
 - Scene area pictures: `apps/api/src/bso/modules/sceneview/router.py` (`POST /api/v1/scene-views`), `apps/web/src/features/explore/components/AreaPicture.tsx` (D-SRC-3).
+- Landsat NDVI: `worker/src/bso_worker/ops.py` (`landsat_ndvi`), signed reads in `rangefile.py` (`query`) (D-SRC-5).

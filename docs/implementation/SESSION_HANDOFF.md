@@ -31,8 +31,8 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | F ✅ | M07 Screen 05 Many Ways of Knowing + Question Lab: capability registry + deterministic recommendations with UI | done (D-M07-1) |
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
-## Latest: Sentinel-1 search and radar pictures (D-SRC-4)
-Next (approved by the owner): Landsat NDVI in the worker.
+## Latest: Landsat NDVI (D-SRC-5) after Sentinel-1 radar (D-SRC-4)
+Both requested slices are done; nothing else is approved. Not on `main`, not pushed. Local stack note: start `storage` and `tiler` too before running jobs.
 
 ## Earlier: area pictures in the Comparison Studio (D-SRC-3), Landsat compare (D-UX-4)
 Open: Planetary Computer terms unverified; Landsat NDVI not started; Sentinel-1 not started. Not on `main`.

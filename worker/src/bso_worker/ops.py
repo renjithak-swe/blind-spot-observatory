@@ -10,6 +10,8 @@ suitable is not assessed here (invariant 3; M05).
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 from typing import Any
 
@@ -86,7 +88,8 @@ def ndvi_window(nir_path: Path | str, red_path: Path | str, aoi_geojson: dict[st
         return {"crs": str(nir.crs), "shape": [int(ndvi.shape[0]), int(ndvi.shape[1])]}
 
 
-def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any) -> tuple[Any, list[dict[str, Any]]]:
+def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any,
+                  query: str | None = None) -> tuple[Any, list[dict[str, Any]]]:
     """Run `work(openers)` with one guarded range reader per href (M04-S3) and return its result
     plus what was actually read (invariant 5). Reader failures, which GDAL wraps, are reported
     under their own codes."""
@@ -108,7 +111,7 @@ def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any) -> tuple[An
         try:
             for href in hrefs:
                 readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"],
-                                           expected_etag=pinned.get(href)))
+                                           expected_etag=pinned.get(href), **({"query": query} if query else {})))
         except (DownloadError, DownloadRetryableError) as exc:
             raise failed(exc) from exc
         try:
@@ -439,8 +442,133 @@ def ndvi_difference(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
                            "grid": {"crs": str(a.crs), "transform": list(a.transform)[:6]}, "statistics": stats}}
 
 
+# --- Landsat 8/9 NDVI -------------------------------------------------------------------------------
+# The registered assets are in a requester-pays bucket. The pixels are read from Microsoft Planetary
+# Computer's copy of the same scene id, and the manifest says so.
+_PC = "https://planetarycomputer.microsoft.com/api"
+_LANDSAT_ID = re.compile(r"LC0[89]_L2SP_\d{6}_\d{8}_02_T[12]")
+_LANDSAT_BANDS = (("nir", "nir08"), ("red", "red"), ("qa", "qa_pixel"))
+# QA_PIXEL bits (the bit table the item declares): any of these excludes the pixel.
+_QA_BITS = {"fill": 0, "dilated_cloud": 1, "cirrus": 2, "cloud": 3, "cloud_shadow": 4}
+LANDSAT_PROFILE = {"id": "landsat-c2-l2-ndvi-qa-strict/1", "qa_invalid_bits": _QA_BITS,
+                   "negative_reflectance": "invalid", "aoi_pixel_rule": "pixel centre inside the AOI polygon",
+                   "validation": "NOT_VALIDATED"}
+
+
+def _pc_json(url: str, allowed_hosts: list[str]) -> dict[str, Any]:
+    import httpx
+    from bso_domain.ssrf import SsrfError, assert_safe_url, pinned_sync_client
+
+    try:
+        assert_safe_url(url, allowed_hosts)
+        with pinned_sync_client(30.0) as client:
+            r = client.get(url)
+    except SsrfError as exc:
+        raise OperationError("INPUT_NOT_FETCHABLE", str(exc), retryable=False) from exc
+    except httpx.HTTPError as exc:
+        raise OperationError("INPUT_DOWNLOAD_RETRYABLE", f"Planetary Computer: {type(exc).__name__}", retryable=True) from exc
+    if r.status_code == 429 or r.status_code >= 500:
+        raise OperationError("INPUT_DOWNLOAD_RETRYABLE", f"Planetary Computer answered {r.status_code}", retryable=True)
+    if r.status_code != 200:
+        raise OperationError("INPUT_NOT_FETCHABLE", f"Planetary Computer has no such record ({r.status_code})", retryable=False)
+    body: dict[str, Any] = r.json()
+    return body
+
+
+def landsat_ndvi(spec: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    """landsat_ndvi 1.0.0: NDVI over the AOI polygon on the 30 m grid, QA_PIXEL mask, area statistics."""
+    import numpy as np
+    import rasterio
+    import rasterio.errors
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform_geom
+    from rasterio.windows import Window, from_bounds
+
+    from bso_worker.ndvi_method import Calibration, ndvi_with_masks, statistics
+
+    scene = _one_scene(spec, "landsat_ndvi 1.0.0")
+    if spec.get("aoi") is None:
+        raise OperationError("AOI_REQUIRED", "NDVI statistics are computed over an area; set one", retryable=False)
+    item_id = scene.get("item_id") or ""
+    if not _LANDSAT_ID.fullmatch(item_id):
+        raise OperationError("INPUT_NOT_LANDSAT", "the input is not a Landsat 8/9 Level-2 scene", retryable=False)
+    allowed = spec["allowed_hosts"]
+    assets = _pc_json(f"{_PC}/stac/v1/collections/landsat-c2-l2/items/{item_id}", allowed).get("assets", {})
+    declared = scene.get("representation") or {}
+    hrefs, cals = [], []
+    for band, key in _LANDSAT_BANDS:
+        href = (assets.get(key) or {}).get("href", "")
+        if not href.startswith("https://") or "?" in href:
+            raise OperationError("INPUT_BAND_MISSING", f"no {key} band in the Planetary Computer copy", retryable=False)
+        hrefs.append(href)
+        if band == "qa":
+            continue
+        # The registered record and the copy must declare the same numbers: never pick one.
+        mine, theirs = declared.get(key) or {}, ((assets[key].get("raster:bands") or [{}])[0])
+        if any(mine.get(f) is None for f in ("scale", "offset", "nodata")):
+            raise OperationError("METADATA_MISSING", f"{band}: the source does not declare scale, offset and nodata",
+                                 retryable=False)
+        if any(theirs.get(f) is None or abs(float(theirs[f]) - float(mine[f])) > 1e-12 for f in ("scale", "offset", "nodata")):
+            raise OperationError("CALIBRATION_CONFLICT", f"{band}: the registered record and the copy declare "
+                                 "different scale, offset or nodata", retryable=False)
+        cals.append(Calibration(float(mine["scale"]), float(mine["offset"]), float(mine["nodata"]), "raw"))
+    token = _pc_json(f"{_PC}/sas/v1/token/landsat-c2-l2", allowed).get("token")
+    if not token:
+        raise OperationError("INPUT_NOT_FETCHABLE", "Planetary Computer gave no read signature", retryable=False)
+    out = workdir / "output.tif"
+    aoi = spec["aoi"]
+
+    def work(openers: list[Any]) -> dict[str, Any]:
+        try:
+            nir_ds, red_ds, qa_ds = [rasterio.open(p, driver="GTiff", opener=o) for p, o in zip(hrefs, openers, strict=True)]
+        except rasterio.errors.RasterioIOError as exc:
+            raise OperationError("INPUT_NOT_GEOTIFF", "a band asset is not a GeoTIFF", retryable=False) from exc
+        with nir_ds as nir, red_ds as red, qa_ds as qa:
+            grid = (nir.crs, nir.transform, nir.shape)
+            if (red.crs, red.transform, red.shape) != grid or (qa.crs, qa.transform, qa.shape) != grid:
+                raise OperationError("INPUT_GRID_MISMATCH", "red, NIR and QA are not on one grid", retryable=False)
+            if not nir.crs.is_projected or nir.crs.linear_units not in ("metre", "meter"):
+                raise OperationError("INPUT_GRID_UNSUPPORTED", f"{nir.crs} is not a metric projected grid", retryable=False)
+            geom = transform_geom("EPSG:4326", nir.crs, aoi)
+            xs, ys = zip(*(pt for poly in (geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]])
+                           for ring in poly for pt in ring), strict=True)
+            window = from_bounds(min(xs), min(ys), max(xs), max(ys), transform=nir.transform)
+            window = window.round_offsets().round_lengths()
+            if not rasterio.windows.intersect(window, Window(0, 0, nir.width, nir.height)):
+                raise OperationError("AOI_OUTSIDE_SCENE", "the area does not overlap this scene", retryable=False)
+            window = window.intersection(Window(0, 0, nir.width, nir.height))
+            transform = nir.window_transform(window)
+            shape = (int(window.height), int(window.width))
+            inside = geometry_mask([geom], out_shape=shape, transform=transform, invert=True)
+            nir_dn, red_dn, qa_dn = (d.read(1, window=window) for d in (nir, red, qa))
+            flags = {name: (qa_dn & (1 << bit)) != 0 for name, bit in _QA_BITS.items()}
+            flagged = inside & np.logical_or.reduce(list(flags.values()))
+            ndvi, masks = ndvi_with_masks(nir_dn, red_dn, cals[0], cals[1], inside, qa_dn, LANDSAT_PROFILE, flagged)
+            pixel = abs(transform.a * transform.e)
+            stats = statistics(ndvi, masks, inside, qa_dn, pixel_area_m2=pixel, aoi_area_m2=polygon_area(geom))
+            del stats["scl_area_m2_in_aoi"]  # QA flags are not scene classes
+            stats["qa_flag_area_m2_in_aoi"] = {name: float((m & inside).sum()) * pixel for name, m in flags.items()}
+            profile = {"driver": "GTiff", "dtype": "float32", "count": 1, "nodata": float("nan"), "width": shape[1],
+                       "height": shape[0], "crs": nir.crs, "transform": transform, "tiled": True,
+                       "blockxsize": 256, "blockysize": 256, "compress": "deflate"}
+            with rasterio.open(out, "w", **profile) as dst:
+                dst.write(ndvi, 1)
+            return {"crs": str(nir.crs), "shape": list(shape), "grid": list(transform)[:6], "statistics": stats}
+
+    info, read = _read_guarded(spec, hrefs, work, query=token)
+    for item, (band, key), cal in zip(read, _LANDSAT_BANDS, (*cals, None), strict=True):
+        item.update({"band": band, "asset_key": key, "version_id": scene["version_id"], "item_id": item_id,
+                     "registered_href": (scene.get("assets") or {}).get(key),
+                     "mirror": "Microsoft Planetary Computer copy of the same scene id",
+                     "calibration": cal.as_dict() if cal else {"categorical": True}})
+    return {"path": out.name, "crs": info["crs"], "shape": info["shape"], "input_details": read,
+            "software": _software(),
+            "method": {"profile": LANDSAT_PROFILE, "grid": {"crs": info["crs"], "transform": info["grid"]},
+                       "statistics": info["statistics"]}}
+
+
 # Operations a replay can re-run, and the tolerance it declares (T34).
-_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"): "sentinel2_ndvi_v2", ("ndvi_difference", "1.0.0"): "ndvi_difference",
+_REPLAYABLE = {("sentinel2_ndvi", "2.0.0"): "sentinel2_ndvi_v2", ("landsat_ndvi", "1.0.0"): "landsat_ndvi", ("ndvi_difference", "1.0.0"): "ndvi_difference",
                ("missingness", "1.0.0"): "missingness"}
 REPLAY_TOLERANCE = 1e-6
 

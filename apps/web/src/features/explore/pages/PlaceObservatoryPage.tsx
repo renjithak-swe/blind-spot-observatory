@@ -638,7 +638,7 @@ export function PlaceObservatoryPage() {
           )}
           {landsatRows.length > 0 && (
             <SceneList title="Landsat scenes" rows={landsatRows} selectedKey={selectedKey} onSelect={setSelectedKey} compareKeys={compareKeys} onCompare={toggleCompare}
-              note="Select a scene to see its footprint and Sensor Passport. Tick it to compare it with other scenes. Pixels are not read here, so no NDVI or difference map. 30 m pixels." />
+              note="Select a scene to see its footprint and Sensor Passport. Tick it to compare it with other scenes. NDVI can be computed after the scene is registered in a saved investigation. 30 m pixels." />
           )}
           {rows.length > 0 && (
             <>
@@ -700,7 +700,7 @@ export function PlaceObservatoryPage() {
       <Section title="⚠ Areas of Uncertainty" tone="warn">
         <ul style={{ ...note, paddingLeft: 16 }}>
           <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A and Landsat 8/9 on Earth Search only."}</li>
-          <li>Weather models and ground sensors are not connected. Their absence here says nothing about the place. Radar and Landsat are searched, but their pixels are not processed here.</li>
+          <li>Weather models and ground sensors are not connected. Their absence here says nothing about the place. Radar pixels are not processed here.</li>
           <li>Scene cloud cover describes the whole scene, not this area. Usable coverage of the area is computed in a saved investigation.</li>
           <li>Sentinel-2's 10 m grid spacing is nominal; effective resolution is coarser and varies.</li>
         </ul>

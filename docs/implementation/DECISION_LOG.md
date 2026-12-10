@@ -228,3 +228,12 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Collection `sentinel_1_grd`: search, footprint, Sensor Passport, registration, timeline, compare. `sar_radar` is now a connected source (registry 2026-12-10.2); temporal policy 12-day nominal, NOT_VALIDATED.
 - Picture (Comparison Studio only): Planetary Computer's terrain-corrected record of the same pass (`<id>_rtc`), VV, linear 0 to 0.4, through `/api/v1/scene-views`. Display only; same unverified terms as D-SRC-3.
 - **No radar processing:** GRD files are uncalibrated and not terrain corrected; no radar measurement or change detection. NDVI stays refused for radar.
+
+### D-SRC-5 (2026-12-10): Landsat NDVI (`landsat_ndvi 1.0.0`)
+- A separate method, chosen by sensor; each pixel method refuses the other sensor (`sentinel2_ndvi` and `missingness` need Sentinel-2).
+- Pixels come from the Microsoft Planetary Computer copy of the same scene id (the registered `usgs-landsat` assets are requester-pays). The worker signs per attempt; the signature is never stored or logged. The manifest records PC's href, ETag and the registered href.
+- Calibration from the declared scale/offset/nodata; a difference between the registered record and the copy fails the run. QA_PIXEL bits 0 to 4 excluded (bit table from the item's own metadata). 30 m grid, 25 km2 cap, profile NOT_VALIDATED. Radiometric saturation (qa_radsat) is not yet masked.
+- Sentinel-2 and Landsat NDVI are never subtracted (different observable properties). Landsat-to-Landsat difference follows the existing grid rule.
+- Not done: Landsat missingness and Blind Spot Explorer.
+- **Open before any deployment:** Planetary Computer terms are unverified, and its data is now used to make derived products stored as evidence.
+- Verified live: NDVI mean 0.56 (Sentinel-2 three days later 0.50), replay reproduced exactly.

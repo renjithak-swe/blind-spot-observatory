@@ -188,7 +188,7 @@ test("NDVI and Radar on the Place Observatory open a 'not live' popup instead of
   await expect(page.getByRole("dialog", { name: "Radar is not drawn on this map" })).toContainText("Sentinel-1 scenes are listed");
 });
 
-test("Landsat scenes are listed apart from the Sentinel-2 list, with no pixel or NDVI claim", async ({ page }) => {
+test("Landsat scenes are listed apart from the Sentinel-2 list, with NDVI only after registration", async ({ page }) => {
   const scene = { ...item("LC09_L2SP_144051_20261205_02_T1", "2026-12-05T05:11:04Z", null, null), collection_id: "landsat_c2_l2",
     platform: { name: "platform", value: "landsat-9", status: "REPORTED", source: "provider" } };
   await mockApp(page, { "POST /api/v1/discovery/search": discovery(),
@@ -197,7 +197,7 @@ test("Landsat scenes are listed apart from the Sentinel-2 list, with no pixel or
   await expect(page.getByTestId("landsat-source")).toContainText("1 scene");
   const section = page.getByRole("region", { name: "Landsat scenes" });
   await expect(section).toContainText("Landsat 9");
-  await expect(section).toContainText("no NDVI or difference map");
+  await expect(section).toContainText("NDVI can be computed after the scene is registered");
   await expect(section.getByRole("checkbox")).toHaveCount(1);  // details can be compared
 });
 

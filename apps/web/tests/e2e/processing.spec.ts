@@ -7,9 +7,10 @@ const EV = "00000000-0000-4000-8000-0000000000e1", VER = "00000000-0000-4000-800
 const AOI = { id: "00000000-0000-4000-8000-0000000000a1", version_number: 1, name: "Area",
   geometry_geojson: { type: "Polygon", coordinates: [[[77.65, 12.92], [77.68, 12.92], [77.68, 12.94], [77.65, 12.92]]] } };
 
-test("Map tab: Compute NDVI submits one scene to sentinel2_ndvi 2.0.0 over the area", async ({ page }) => {
+for (const [platform, operation, version] of [["sentinel-2c", "sentinel2_ndvi", "2.0.0"], ["landsat-9", "landsat_ndvi", "1.0.0"]]) test(`Map tab: Compute NDVI on a ${platform} scene submits ${operation} ${version} over the area`, async ({ page }) => {
   await mockApp(page, {
     ...popupApi("x"),
+    [`GET /api/v1/evidence-versions/${VER}/sensor-passport`]: { acquisition: { platform: { value: platform, status: "REPORTED", source: "provider" } } },
     [`GET /api/v1/investigations/${INV_ID}`]: { ...investigation, aoi: AOI },
     [`GET /api/v1/investigations/${INV_ID}/evidence`]: [
       { id: EV, title: "earth_search / S2C_T43PGQ", evidence_kind: "SOURCE_OBSERVATION", epistemic_class: "EMPIRICAL", version_count: 1 },
@@ -32,7 +33,7 @@ test("Map tab: Compute NDVI submits one scene to sentinel2_ndvi 2.0.0 over the a
   await page.getByLabel("Version").selectOption(VER);
   await page.getByRole("button", { name: "Submit job" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]).toMatchObject({ operation_name: "sentinel2_ndvi", operation_version: "2.0.0", aoi_version_id: AOI.id,
+  expect(sent[0]).toMatchObject({ operation_name: operation, operation_version: version, aoi_version_id: AOI.id,
     parameters: { cloud_mask_policy: "strict" }, inputs: [{ evidence_version_id: VER, input_order: 0 }] });
   expect((sent[0] as { inputs: unknown[] }).inputs).toHaveLength(1);
 });

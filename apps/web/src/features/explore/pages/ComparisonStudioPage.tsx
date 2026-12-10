@@ -74,7 +74,7 @@ function RegisterSet({ investigationId, set }: { investigationId: string; set: C
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
   });
   const failed = reg.data?.filter((r) => r.error) ?? [];
-  const hasPixels = set.some((c) => c.collection.startsWith("sentinel2"));
+  const hasPixels = set.some((c) => !c.collection.startsWith("sentinel_1"));
   return (
     <section aria-labelledby="cs-reg" style={shellCard}>
       <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these {set.length} observations into the analysis</h2>
@@ -82,7 +82,7 @@ function RegisterSet({ investigationId, set }: { investigationId: string; set: C
       <button type="button" style={{ ...darkCard, padding: "9px 16px", borderRadius: 10, cursor: "pointer", fontFamily: "inherit" }} disabled={reg.isPending || (reg.isSuccess && failed.length === 0)} onClick={() => reg.mutate()}>
         {reg.isPending ? "Registering…" : reg.isSuccess ? (failed.length ? "Retry all" : "Registered") : `Register all ${set.length} observations as evidence`}
       </button>
-      {reg.isSuccess && failed.length === 0 && <p role="status" style={note}>Registered {set.length} of {set.length}. {hasPixels ? "Run NDVI on each Sentinel-2 scene below, then compare two results at a time." : "These scenes cannot be processed here."}</p>}
+      {reg.isSuccess && failed.length === 0 && <p role="status" style={note}>Registered {set.length} of {set.length}. {hasPixels ? "Run NDVI on each optical scene below, then compare two results at a time." : "These scenes cannot be processed here."}</p>}
       {reg.isSuccess && failed.length > 0 && (
         <div role="alert" style={{ ...note, color: "#9B4E2F" }}>
           Registered {set.length - failed.length} of {set.length}. Not registered: {failed.map((r) => `${formatDate(r.c.acquiredAt)} (${r.error instanceof Error ? r.error.message : "failed"})`).join("; ")}.
@@ -137,7 +137,7 @@ export function ComparisonStudioPage() {
           {hasLandsat && (
             <p role="note" style={{ ...note, marginBottom: 14 }}>
               {mixed ? "Sentinel-2 (10 m nominal grid) and Landsat (30 m nominal grid) are different instruments. Compare their dates, cloud and sensor passports; a visible difference may come from the sensor, not the ground. " : ""}
-              The pictures are for looking only: no NDVI or difference map is computed for Landsat scenes.
+              The pictures are for looking only. NDVI needs a registered scene, and Sentinel-2 and Landsat NDVI are never subtracted from each other.
             </p>
           )}
           <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>

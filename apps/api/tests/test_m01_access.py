@@ -538,3 +538,9 @@ async def test_ndvi_refuses_a_landsat_scene_with_the_reason(scene: Any) -> None:
         "aoi_version_id": aoi.json()["aoi_id"], "inputs": [{"evidence_version_id": str(ver), "input_role": "source"}]})
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["code"] == "sensor_not_supported"
+    body = {"investigation_id": inv, "name": "n", "operation_version": "1.0.0", "aoi_version_id": aoi.json()["aoi_id"],
+            "inputs": [{"evidence_version_id": str(ver), "input_role": "source"}]}
+    r = await a.post("/api/v1/processing-experiments", {**body, "operation_name": "landsat_ndvi"})
+    assert r.status_code == 201, r.text
+    r = await a.post("/api/v1/processing-experiments", {**body, "operation_name": "missingness"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "sensor_not_supported", r.text

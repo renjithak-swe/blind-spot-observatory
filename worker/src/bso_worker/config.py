@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     # COG download: comma-separated allowed hostnames for SSRF guard
     # Matches apps/api/providers.toml asset_hosts: the hosts whose band COGs may be fetched.
-    allowed_asset_hosts: str = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com,zipper.dataspace.copernicus.eu"
+    allowed_asset_hosts: str = "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com,zipper.dataspace.copernicus.eu,planetarycomputer.microsoft.com,landsateuwest.blob.core.windows.net"
 
     # Job execution (M02-S5). Scratch holds downloads and outputs: on a volume, not tmpfs, so it
     # does not count against container memory. The child's address-space limit stays below the

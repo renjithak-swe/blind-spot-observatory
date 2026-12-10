@@ -17,7 +17,8 @@ function statusStyle(s: string): React.CSSProperties {
 }
 
 // Mirrors the API's _REPLAYABLE; the server refuses anything else.
-const REPLAYABLE = new Set(["sentinel2_ndvi 2.0.0", "ndvi_difference 1.0.0"]);
+const NDVI_OPERATIONS = new Set(["sentinel2_ndvi", "landsat_ndvi"]);
+const REPLAYABLE = new Set(["sentinel2_ndvi 2.0.0", "landsat_ndvi 1.0.0", "ndvi_difference 1.0.0"]);
 
 function JobCard({ job, investigationId }: { job: JobSummary; investigationId: string }) {
   const [showManifest, setShowManifest] = useState(false);
@@ -130,15 +131,25 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
     enabled: !!ev,
   });
 
-  // sentinel2_ndvi 2.0.0 takes one scene (M05). Comparing two scenes is a separate step, after both
+  // The method follows the sensor of the chosen scene; the server refuses a mismatch.
+  const { data: passport } = useQuery({
+    queryKey: ["sensor-passport", version],
+    queryFn: () => evidenceApi.passport(version),
+    enabled: !!version,
+  });
+  const landsat = String(passport?.acquisition.platform.value ?? "").toLowerCase().startsWith("landsat");
+  const op = landsat ? { name: "landsat_ndvi", version: "1.0.0", profile: "landsat-c2-l2-ndvi-qa-strict/1" }
+    : { name: "sentinel2_ndvi", version: "2.0.0", profile: "s2-l2a-ndvi-scl-strict/1" };
+
+  // Each NDVI method takes one scene (M05). Comparing two scenes is a separate step, after both
   // products exist, so that incompatible grids or properties can be refused there.
   const mutation = useMutation({
     mutationFn: async () => {
       const exp = await processingApi.createExperiment({
         investigation_id: investigationId,
         name: name.trim(),
-        operation_name: "sentinel2_ndvi",
-        operation_version: "2.0.0",
+        operation_name: op.name,
+        operation_version: op.version,
         parameters: { cloud_mask_policy: "strict" },
         aoi_version_id: aoi!.id,
         inputs: [{ evidence_version_id: version, input_role: "SCENE", input_order: 0 }],
@@ -151,7 +162,7 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
     },
   });
 
-  const canSubmit = name.trim() && version && aoi;
+  const canSubmit = name.trim() && version && aoi && passport;
 
   return (
     <form
@@ -189,14 +200,15 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
       <div style={{ marginBottom: 12, padding: 10, fontSize: 12, color: "var(--text-secondary)", background: "var(--surface-bg)", borderRadius: 4, border: "1px solid var(--border)" }}>
         <div style={{ marginBottom: 6, fontWeight: 600, color: "var(--text-primary)" }}>What will run</div>
         <div style={{ lineHeight: 1.6 }}>
-          Operation: <code>sentinel2_ndvi v2.0.0</code>, profile <code>s2-l2a-ndvi-scl-strict/1</code><br />
+          Operation: <code>{op.name} v{op.version}</code>, profile <code>{op.profile}</code><br />
           Analysis area: {aoi ? (
             <span style={{ color: "var(--text-primary)" }}>investigation area polygon, version {aoi.version_number}</span>
           ) : (
             <span style={{ color: "#92400E" }}>none set. Set a small investigation area first; the server checks its size.</span>
           )}<br />
-          Calibration: reflectance = DN × scale + offset, as the source declares for each band, applied once. If the declaration is missing or does not fit the processing baseline, the job fails rather than guessing.<br />
-          Excluded pixels (each counted by reason, never set to 0): source nodata; scene classification cloud, cloud shadow, cirrus, saturated or no data; negative reflectance; zero denominator.<br />
+          Calibration: reflectance = DN × scale + offset, as the source declares for each band, applied once. If the declaration is missing or does not fit, the job fails rather than guessing.<br />
+          {landsat && <>Landsat pixels are read from the Microsoft Planetary Computer copy of this scene (30 m grid), and the manifest records that.<br /></>}
+          Excluded pixels (each counted by reason, never set to 0): source nodata; {landsat ? "quality flags for fill, cloud, dilated cloud, cirrus or cloud shadow" : "scene classification cloud, cloud shadow, cirrus, saturated or no data"}; negative reflectance; zero denominator.<br />
           Reported: NDVI raster, valid area and usable coverage of the area, area-weighted mean and percentiles.<br />
           <span style={{ fontWeight: 600, color: "#92400E" }}>Not validated: the method profile awaits scientific review. SUCCEEDED ≠ scientifically suitable.</span>
         </div>
@@ -219,7 +231,7 @@ function SubmitJobForm({ investigationId, onDone }: { investigationId: string; o
 function CompareProductsForm({ investigationId, jobs, onDone }: { investigationId: string; jobs: JobSummary[]; onDone: () => void }) {
   const qc = useQueryClient();
   // Only published NDVI products can be differenced; the server decides compatibility and order.
-  const products = jobs.filter((j) => j.status === "SUCCEEDED" && j.operation_name === "sentinel2_ndvi" && j.product_version_id);
+  const products = jobs.filter((j) => j.status === "SUCCEEDED" && NDVI_OPERATIONS.has(j.operation_name) && j.product_version_id);
   const [a, setA] = useState("");
   const [b, setB] = useState("");
   const ja = products.find((j) => j.job_id === a);

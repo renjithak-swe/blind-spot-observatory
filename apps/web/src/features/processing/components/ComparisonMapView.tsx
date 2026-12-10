@@ -59,6 +59,7 @@ function LayerDetails({ job }: { job: JobSummary }) {
 // What each operation's layer is, said on the layer itself (a preview is not analysis).
 const LAYER_KIND: Record<string, string> = {
   sentinel2_ndvi: "NDVI",
+  landsat_ndvi: "NDVI (Landsat)",
   ndvi_difference: "NDVI difference (later − earlier)",
   source_preview: "Provider true colour, not analysis",
   replay: "Replay check",

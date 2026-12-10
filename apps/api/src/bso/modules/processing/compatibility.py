@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # subtracted, and only from the same property.
 QUANTITIES: dict[tuple[str, str], str] = {
     ("sentinel2_ndvi", "2.0.0"): "NDVI from Sentinel-2 L2A surface reflectance",
+    ("landsat_ndvi", "1.0.0"): "NDVI from Landsat 8/9 Collection 2 Level-2 surface reflectance",
 }
 VISUAL = {"allowed": True, "how": "side by side, each layer with its own legend; no shared scale is implied"}
 
