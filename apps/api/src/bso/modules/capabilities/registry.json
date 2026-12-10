@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-10.1",
+  "version": "2026-12-10.2",
   "validation_status": "NOT_VALIDATED",
   "validation_note": "Not reviewed by a domain expert. Entries describe what a method can potentially inform, never that data exists for this place.",
   "properties": {
@@ -53,7 +53,8 @@
       "id": "sar_radar",
       "kind": "measurement",
       "label": "Radar satellite imagery (Sentinel-1)",
-      "provider": "copernicus_sentinel1",
+      "provider": "earth_search",
+      "collection": "sentinel_1_grd",
       "observable_properties": [
         "water_extent",
         "land_use_change"
@@ -62,9 +63,10 @@
       "spatial_support": "About 10 m nominal",
       "temporal_support": "Revisit about every 6 to 12 days",
       "preconditions": [
-        "A configured radar catalogue source"
+        "Scenes can be searched and registered; pixels are not processed here"
       ],
       "limitations": [
+        "Search, metadata and display pictures only: no radar measurement is computed in this observatory",
         "Measures surface structure and moisture, not colour or vegetation greenness",
         "Speckle noise"
       ],

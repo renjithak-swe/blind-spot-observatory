@@ -42,7 +42,7 @@ function Card({ side, cand, area }: { side: string; cand: CompareCandidate; area
         <div style={{ fontSize: 10, color: C.muted, letterSpacing: "0.08em" }}>OBSERVATION {side}</div>
         <h2 style={{ margin: "2px 0", fontFamily: "'Playfair Display', Georgia, serif", fontSize: 20, color: C.ink }}>{platformName(cand.item)}</h2>
         <div style={{ fontSize: 11, color: C.body }}>{formatDate(cand.acquiredAt)} · instrument {instrument}</div>
-        <div style={{ fontSize: 11, color: C.body }}>Scene cloud: {sceneCloud(cand.item)} (scene-wide, not this area)</div>
+        <div style={{ fontSize: 11, color: C.body }}>Scene cloud: {sceneCloud(cand.item)}{typeof cand.item.scene_cloud_cover.value === "number" && " (scene-wide, not this area)"}</div>
       </header>
       {area
         ? <AreaPicture collection={cand.collection} itemId={cand.itemId} aoi={areaPolygon(area)} side={side} fallback={thumb ? quicklook : undefined} />
@@ -74,7 +74,7 @@ function RegisterSet({ investigationId, set }: { investigationId: string; set: C
     onSettled: () => { void qc.invalidateQueries({ queryKey: ["investigation-evidence", investigationId] }); },
   });
   const failed = reg.data?.filter((r) => r.error) ?? [];
-  const hasPixels = set.some((c) => !c.collection.startsWith("landsat"));
+  const hasPixels = set.some((c) => c.collection.startsWith("sentinel2"));
   return (
     <section aria-labelledby="cs-reg" style={shellCard}>
       <h2 id="cs-reg" style={{ margin: "0 0 4px", fontFamily: serif, fontSize: 18, color: C.ink }}>Bring these {set.length} observations into the analysis</h2>
@@ -122,7 +122,8 @@ export function ComparisonStudioPage() {
   const set = cmp && cmp.length >= 2 ? cmp : undefined;
   const letter = (i: number) => String.fromCharCode(65 + i);
   const hasLandsat = !!set?.some((c) => c.collection.startsWith("landsat"));
-  const mixed = hasLandsat && !!set?.some((c) => !c.collection.startsWith("landsat"));
+  const mixed = hasLandsat && !!set?.some((c) => c.collection.startsWith("sentinel2"));
+  const hasRadar = !!set?.some((c) => c.collection.startsWith("sentinel_1"));
   const byTime = set ? set.map((c, i) => ({ c, l: letter(i) })).sort((x, y) => x.c.acquiredAt.localeCompare(y.c.acquiredAt)) : [];
   const spanDays = byTime.length ? Math.round((Date.parse(byTime[byTime.length - 1].c.acquiredAt) - Date.parse(byTime[0].c.acquiredAt)) / 86_400_000) : 0;
 
@@ -132,6 +133,7 @@ export function ComparisonStudioPage() {
 
       {set && (
         <>
+          {hasRadar && <p role="note" style={{ ...note, marginBottom: 14 }}>Radar and optical pictures show different things: radar echoes from surface structure, not colour. A difference between them is expected and is not a change on the ground. No radar measurement is computed.</p>}
           {hasLandsat && (
             <p role="note" style={{ ...note, marginBottom: 14 }}>
               {mixed ? "Sentinel-2 (10 m nominal grid) and Landsat (30 m nominal grid) are different instruments. Compare their dates, cloud and sensor passports; a visible difference may come from the sensor, not the ground. " : ""}

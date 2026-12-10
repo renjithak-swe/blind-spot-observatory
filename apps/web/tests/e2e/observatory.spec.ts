@@ -63,7 +63,8 @@ test("a capped search says it is incomplete; unconnected sources say they were n
   await expect(page.getByText("at least 3 acquisitions")).toBeVisible();
   await expect(page.locator("li", { hasText: "Field water sampling" }).first()).toContainText("needs fieldwork: not a catalogue source");
   await expect(page.locator("li", { hasText: "Situated knowledge" })).toHaveCount(0);  // not an observation source
-  await expect(page.locator("li", { hasText: "Radar satellite imagery" }).first()).toContainText("not connected: not searched");
+  await expect(page.locator("li", { hasText: "Radar satellite imagery" })).toHaveCount(0);  // one radar row, with its own search result
+  await expect(page.getByTestId("radar-source")).toContainText("scenes");
   await expect(page.locator("li", { hasText: "Landsat optical imagery" })).toHaveCount(0);  // one Landsat row, with its own search result
   await expect(page.getByTestId("landsat-source")).toContainText("scenes");
 });
@@ -184,7 +185,7 @@ test("NDVI and Radar on the Place Observatory open a 'not live' popup instead of
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Radar", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Radar is not live" })).toContainText("No radar source is connected");
+  await expect(page.getByRole("dialog", { name: "Radar is not drawn on this map" })).toContainText("Sentinel-1 scenes are listed");
 });
 
 test("Landsat scenes are listed apart from the Sentinel-2 list, with no pixel or NDVI claim", async ({ page }) => {
@@ -218,7 +219,7 @@ test("a Landsat scene can be selected from the list or the timeline, and the tim
   await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT,
     LANDSAT: discovery({ collection: "landsat_c2_l2", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
   await openStudio(page);
-  await expect(page.getByText("Radar, weather and ground sources were not searched.")).toBeVisible();
+  await expect(page.getByText("Weather and ground sources were not searched.")).toBeVisible();
 
   const inList = page.getByRole("region", { name: "Landsat scenes" }).getByRole("button");
   await inList.click();
@@ -234,7 +235,6 @@ test("a Landsat scene can be selected from the list or the timeline, and the tim
   await expect(page.getByRole("checkbox", { name: /Sentinel-2 L2A/ })).not.toBeChecked();
   await expect(page.getByRole("listitem").getByRole("button", { name: /^Sentinel-2/ })).toHaveCount(0);
   await expect(l9).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: /Sentinel-1 radar/ })).toBeDisabled();
   await page.getByRole("button", { name: "All sources" }).click();
   await expect(page.getByRole("listitem").getByRole("button", { name: /^Sentinel-2/ }).first()).toBeVisible();
 
@@ -255,4 +255,23 @@ test("a Landsat scene can be selected from the list or the timeline, and the tim
   await expect(page.getByRole("note")).toContainText("different instruments");
   await expect(page.getByRole("region", { name: "Observation A" })).toContainText("No picture of your area");
   await expect(page.getByRole("img", { name: "Observation B: the selected area in true colour" })).toBeVisible();
+});
+
+test("radar scenes are searched, selectable and comparable, with no cloud figure and radar wording", async ({ page }) => {
+  const scene = { ...item("S1D_IW_GRDH_1SDV_20261208T003701_20261208T003726_005806_00B2E5", "2026-12-08T00:37:13Z", null, null), collection_id: "sentinel_1_grd",
+    platform: { name: "platform", value: "sentinel-1d", status: "REPORTED", source: "provider" } };
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery(), "POST /api/v1/discovery/passport": CANDIDATE_PASSPORT,
+    RADAR: discovery({ collection: "sentinel_1_grd", items: [scene], total_returned: 1, total_matched: 1, distinct_acquisitions: 1 }) });
+  await openStudio(page);
+  await expect(page.getByTestId("radar-source")).toContainText("1 scene");
+  const list = page.getByRole("region", { name: "Radar scenes" });
+  await list.getByRole("button").click();
+  await expect(page.getByRole("region", { name: "Selected observation" })).toContainText("does not apply (radar sees through cloud)");
+  await expect(page.getByRole("listitem").getByRole("button", { name: "Sentinel-1D, 08 Dec 2026" })).toHaveAttribute("aria-pressed", "true");
+
+  await list.getByRole("checkbox").check();
+  await page.getByRole("checkbox", { name: "Compare Sentinel-2A, 23 Nov 2026" }).check();
+  await page.getByRole("button", { name: "Compare observations →" }).click();
+  await expect(page.getByRole("img", { name: "Observation A: the selected area in radar" })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("not colour");
 });

@@ -42,3 +42,8 @@ product_family = "sentinel-2-l2a"
 id = "landsat-c2-l2"
 product_family = "landsat-c2-l2"
 
+# Sentinel-1 GRD radar. Search and metadata only here: the band files are uncalibrated and not terrain
+# corrected, so BSO does not process them. Pictures come terrain corrected from the scene-view service.
+[providers.earth_search.collections.sentinel_1_grd]
+id = "sentinel-1-grd"
+product_family = "sentinel-1-grd"

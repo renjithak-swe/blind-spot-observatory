@@ -48,3 +48,11 @@ async def test_other_ids_never_reach_the_service(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(view.HTTPException) as e:
         await _call(sensor, item_id)
     assert e.value.status_code == 404 and seen == []
+
+
+async def test_radar_uses_the_terrain_corrected_record_of_the_same_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _service(monkeypatch, seen)
+    out = await _call("sentinel1", "S1D_IW_GRDH_1SDV_20261208T003701_20261208T003726_005806_00B2E5")
+    assert len(seen) == 1 and seen[0].url.params["collection"] == "sentinel-1-rtc"
+    assert out.headers["x-source-item"] == "S1D_IW_GRDH_1SDV_20261208T003701_20261208T003726_005806_00B2E5_rtc"

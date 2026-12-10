@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiBlob } from "../../../shared/api/client";
 
 export function AreaPicture({ collection, itemId, aoi, side, fallback }: { collection: string; itemId: string; aoi: { type: string; coordinates: unknown }; side: string; fallback?: React.ReactNode }) {
-  const sensor = collection.startsWith("landsat") ? "landsat" : "sentinel2";
+  const sensor = collection.startsWith("landsat") ? "landsat" : collection.startsWith("sentinel_1") ? "sentinel1" : "sentinel2";
   const q = useQuery({
     queryKey: ["scene-view", sensor, itemId, aoi],
     queryFn: () => apiBlob("/api/v1/scene-views", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sensor, item_id: itemId, aoi }) }),
@@ -28,9 +28,10 @@ export function AreaPicture({ collection, itemId, aoi, side, fallback }: { colle
   if (!url) return <p role="status" style={note}>Loading the picture of your area…</p>;
   return (
     <figure style={{ margin: 0 }}>
-      <img src={url} alt={`Observation ${side}: the selected area in true colour`} style={{ width: "100%", display: "block", background: "#1A3A2C" }} />
+      <img src={url} alt={`Observation ${side}: the selected area in ${sensor === "sentinel1" ? "radar" : "true colour"}`} style={{ width: "100%", display: "block", background: "#1A3A2C" }} />
       <figcaption style={note}>
-        Rectangle around your area, {sensor === "landsat" ? "30" : "10"} m grid, same brightness settings for both sensors. Blank parts are outside the scene.
+        Rectangle around your area, {sensor === "landsat" ? "30" : "10"} m grid. Blank parts are outside the scene.{" "}
+        {sensor === "sentinel1" ? "Radar echo strength (VV), terrain corrected: bright is rough or built, dark is smooth such as calm water. The speckle is normal. Not comparable by eye with the colour pictures." : "True colour, with the same brightness settings for both optical sensors."}{" "}
         Rendered by Microsoft Planetary Computer. {sensor === "landsat" ? "Landsat data courtesy of the U.S. Geological Survey." : `Contains modified Copernicus Sentinel data ${year}.`} Display only, not evidence.
         {source && <span style={{ display: "block", overflowWrap: "anywhere" }}>Picture made from record {source}.</span>}
       </figcaption>

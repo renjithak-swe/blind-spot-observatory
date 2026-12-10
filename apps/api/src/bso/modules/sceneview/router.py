@@ -26,6 +26,7 @@ MAX_BYTES = 5_000_000
 _limit = admission.peer_rate_limit("scene-view", lambda: admission.Limit(30, 12))
 
 # Anything outside these shapes never reaches a URL.
+S1_ID = re.compile(r"^S1[A-D]_IW_GRDH_1S[DS][VH]_\d{8}T\d{6}_\d{8}T\d{6}_\d{6}_[0-9A-F]{4,6}$")
 LANDSAT_ID = re.compile(r"^LC0[89]_L2SP_\d{6}_\d{8}_02_T[12]$")
 S2_IDS = (
     re.compile(r"^S2[ABC]_T?(?P<tile>\d{2}[A-Z]{3})_(?P<date>\d{8})(?:T\d{6})?(?:_\d+)?_L2A$"),  # Earth Search
@@ -34,7 +35,7 @@ S2_IDS = (
 
 
 class SceneViewRequest(BaseModel):
-    sensor: Literal["sentinel2", "landsat"]
+    sensor: Literal["sentinel2", "landsat", "sentinel1"]
     item_id: str = Field(max_length=100)
     aoi: dict[str, Any]
 
@@ -75,6 +76,10 @@ async def scene_view(body: SceneViewRequest) -> Response:
             if body.sensor == "landsat":
                 # reflectance = DN * 0.0000275 - 0.2, so 0 to 0.3 is 7273 to 18182
                 params = render_params("landsat-c2-l2", body.item_id, ("red", "green", "blue"), 7273, 18182) if LANDSAT_ID.fullmatch(body.item_id) else None
+            elif body.sensor == "sentinel1":
+                # The same pass, terrain corrected and calibrated by the service: VV backscatter, linear 0 to 0.4.
+                params = [("collection", "sentinel-1-rtc"), ("item", f"{body.item_id}_rtc"), ("assets", "vv"),
+                          ("rescale", "0,0.4"), ("nodata", "-32768"), ("max_size", "512")] if S1_ID.fullmatch(body.item_id) else None
             else:
                 params = await _sentinel_params(client, body.item_id, bbox)
             if params is None:

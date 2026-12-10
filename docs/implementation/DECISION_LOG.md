@@ -223,3 +223,8 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Through our API, so the browser never sends the area to Microsoft; the server does (the bounding rectangle only). Anonymous access; fixed host; item ids must match the provider formats.
 - Display only: not evidence, not registered, not reproducible (the service may change its rendering).
 - **Not verified:** Planetary Computer terms of use (page is script-rendered; not retrieved). Its data-catalogue repository was archived 2026-11-10. **Check the terms before any deployment.** A failure shows "no picture right now" and blocks nothing else.
+
+### D-SRC-4 (2026-12-10): Sentinel-1 radar search (Earth Search) and radar pictures
+- Collection `sentinel_1_grd`: search, footprint, Sensor Passport, registration, timeline, compare. `sar_radar` is now a connected source (registry 2026-12-10.2); temporal policy 12-day nominal, NOT_VALIDATED.
+- Picture (Comparison Studio only): Planetary Computer's terrain-corrected record of the same pass (`<id>_rtc`), VV, linear 0 to 0.4, through `/api/v1/scene-views`. Display only; same unverified terms as D-SRC-3.
+- **No radar processing:** GRD files are uncalibrated and not terrain corrected; no radar measurement or change detection. NDVI stays refused for radar.

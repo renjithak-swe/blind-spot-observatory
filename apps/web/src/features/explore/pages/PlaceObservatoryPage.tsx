@@ -33,6 +33,7 @@ const PROVIDER = "earth_search";
 const COLLECTION = "sentinel2_l2a_collection1";
 // Searched too, but kept apart: another sensor (30 m) never joins the Sentinel-2 ribbon, comparison or NDVI.
 const LANDSAT = "landsat_c2_l2";
+const RADAR = "sentinel_1_grd";
 /** Most acquisitions that can be ticked for the Comparison Studio. Differences are still computed in pairs. */
 const MAX_COMPARE = 8;
 const MAX_ITEMS = 100;  // providers.toml max_items for earth_search; more is refused upstream
@@ -49,10 +50,11 @@ interface Observation {
   sensor: Sensor;
 }
 
-export type Sensor = "s2" | "landsat";
-const SENSOR_LABEL: Record<Sensor, string> = { s2: "Sentinel-2 L2A", landsat: "Landsat 8/9 (30 m, metadata only)" };
-const SENSOR_DOT: Record<Sensor, string> = { s2: "#2E7D4F", landsat: "#8A5A2B" };
-const sensorBadge = (o: Observation) => o.sensor === "s2" ? "S2" : platformName(o.first).replace(/^Landsat (\d)$/, "L$1");
+export type Sensor = "s2" | "landsat" | "s1";
+const SENSORS: Sensor[] = ["s2", "s1", "landsat"];
+const SENSOR_LABEL: Record<Sensor, string> = { s2: "Sentinel-2 L2A", landsat: "Landsat 8/9 (30 m, metadata only)", s1: "Sentinel-1 radar (metadata only)" };
+const SENSOR_DOT: Record<Sensor, string> = { s2: "#2E7D4F", landsat: "#8A5A2B", s1: "#6B55A8" };
+const sensorBadge = (o: Observation) => o.sensor === "s2" ? "S2" : o.sensor === "s1" ? "S1" : platformName(o.first).replace(/^Landsat (\d)$/, "L$1");
 
 // Groups scene records by acquisition (T03). An unknown identity is never merged with another record.
 function groupObservations(items: CandidateItem[], sensor: Sensor = "s2"): Observation[] {
@@ -79,6 +81,7 @@ export function platformName(item: CandidateItem): string {
 
 export function sceneCloud(item: CandidateItem): string {
   const v = item.scene_cloud_cover.value;
+  if (/^sentinel-1/i.test(String(item.platform.value))) return "does not apply (radar sees through cloud)";
   return typeof v === "number" ? `${Math.round(v)}% of the whole scene` : "not reported";
 }
 
@@ -235,13 +238,13 @@ function ObservatoryMap({ area, label, selected }: { area: Area; label: string; 
           <button type="button" aria-haspopup="dialog" aria-expanded={notLive === "radar"} onClick={() => setNotLive("radar")} style={{ ...pill(false), opacity: 0.75 }}>Radar</button>
         </div>
         {notLive && (
-          <div role="dialog" aria-label={notLive === "ndvi" ? "NDVI is not live here" : "Radar is not live"}
+          <div role="dialog" aria-label={notLive === "ndvi" ? "NDVI is not live here" : "Radar is not drawn on this map"}
             onKeyDown={(e) => { if (e.key === "Escape") setNotLive(null); }}
             style={{ maxWidth: 300, background: "rgba(253,250,245,0.98)", border: `1px solid ${C.line}`, borderRadius: 10, padding: "10px 12px", boxShadow: "0 4px 16px rgba(26,58,44,0.25)", fontSize: 12, color: C.ink }}>
-            <strong style={{ display: "block", marginBottom: 4 }}>{notLive === "ndvi" ? "NDVI: not live on this screen" : "Radar: not live yet"}</strong>
+            <strong style={{ display: "block", marginBottom: 4 }}>{notLive === "ndvi" ? "NDVI: not live on this screen" : "Radar: not drawn on this map"}</strong>
             {notLive === "ndvi"
               ? "NDVI is a computed product, not a picture. It runs inside a saved investigation: sign in, save this area, register a scene as evidence, then run NDVI from the Map tab."
-              : "No radar source is connected, so radar was not searched. Its absence here says nothing about this place."}
+              : "Sentinel-1 scenes are listed on the left and on the timeline. To see a radar picture of your area, tick a radar scene and another scene, then compare."}
             <button type="button" autoFocus onClick={() => setNotLive(null)} style={{ display: "block", marginTop: 8, padding: "4px 10px", fontSize: 12, borderRadius: 6, border: `1px solid ${C.line}`, background: C.paper, color: C.ink, cursor: "pointer", fontFamily: "inherit" }}>Close</button>
           </div>
         )}
@@ -263,7 +266,7 @@ function ObservatoryMap({ area, label, selected }: { area: Area; label: string; 
             {selected.thumb ? "Provider quicklook: whole scene, display only, not evidence" : "No approved quicklook for this scene"}
           </div>
           <div style={{ fontSize: 12, fontWeight: 700, color: C.ink }}>{platformName(first)} · {formatDate(first.acquired_at)}</div>
-          <div style={{ fontSize: 11, color: C.body }}>Scene cloud cover: {sceneCloud(first)} (scene-wide, not this area)</div>
+          <div style={{ fontSize: 11, color: C.body }}>Scene cloud cover: {sceneCloud(first)}{typeof first.scene_cloud_cover.value === "number" && " (scene-wide, not this area)"}</div>
           {footprints.length === 0 && <div style={{ fontSize: 11, color: C.warn }}>Footprint not reported by the provider</div>}
         </div>
       )}
@@ -297,11 +300,11 @@ function SourceMenu({ label, open, onToggle, onClose, children }: { label: strin
 
 function ObservationTimeline({ observations, selectedKey, onSelect, status }: { observations: Observation[]; selectedKey: string | null; onSelect: (k: string) => void; status: Record<Sensor, string> }) {
   const [asTable, setAsTable] = useState(false);
-  const [shown, setShown] = useState<Record<Sensor, boolean>>({ s2: true, landsat: true });
+  const [shown, setShown] = useState<Record<Sensor, boolean>>({ s2: true, landsat: true, s1: true });
   const [menu, setMenu] = useState<string | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   const rows = observations.filter((o) => shown[o.sensor]);
-  const all = shown.s2 && shown.landsat;
+  const all = SENSORS.every((k) => shown[k]);
   const menuProps = (name: string) => ({ label: name, open: menu === name, onToggle: () => setMenu(menu === name ? null : name), onClose: () => setMenu((m) => (m === name ? null : m)) });
   const arrow: React.CSSProperties = { flexShrink: 0, width: 24, height: 24, borderRadius: 12, border: `1px solid ${C.line}`, background: "transparent", color: C.ink, cursor: "pointer", alignSelf: "center", fontFamily: "inherit" };
   return (
@@ -309,19 +312,15 @@ function ObservationTimeline({ observations, selectedKey, onSelect, status }: { 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <h2 style={{ margin: 0, fontSize: 13, fontWeight: 700, color: C.ink, fontFamily: "'Playfair Display', Georgia, serif" }}>Observation Timeline</h2>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <button type="button" aria-pressed={all} onClick={() => setShown({ s2: true, landsat: true })}
+          <button type="button" aria-pressed={all} onClick={() => setShown({ s2: true, landsat: true, s1: true })}
             style={{ fontSize: 11, fontWeight: 600, padding: "4px 12px", borderRadius: 20, border: `1px solid ${C.ink}`, background: all ? C.ink : "transparent", color: all ? C.paper : C.ink, cursor: "pointer", fontFamily: "inherit" }}>All sources</button>
           <SourceMenu {...menuProps("Satellites")}>
-            {(["s2", "landsat"] as Sensor[]).map((k) => (
+            {SENSORS.map((k) => (
               <label key={k} style={{ display: "flex", gap: 6, alignItems: "baseline", padding: "3px 0", cursor: "pointer" }}>
                 <input type="checkbox" checked={shown[k]} onChange={() => setShown((v) => ({ ...v, [k]: !v[k] }))} />
                 <span>{SENSOR_LABEL[k]} <span style={{ color: C.muted }}>({status[k]})</span></span>
               </label>
             ))}
-            <label style={{ display: "flex", gap: 6, alignItems: "baseline", padding: "3px 0", color: C.muted }}>
-              <input type="checkbox" disabled checked={false} readOnly />
-              <span>Sentinel-1 radar (not connected: not searched)</span>
-            </label>
           </SourceMenu>
           {NOT_CONNECTED.map(({ group, items }) => (
             <SourceMenu key={group} {...menuProps(group)}>
@@ -339,7 +338,7 @@ function ObservationTimeline({ observations, selectedKey, onSelect, status }: { 
           </button>
         </div>
       </div>
-      <p style={{ margin: "0 0 6px", fontSize: 10, color: C.muted }}>Sentinel-2 and Landsat only. Radar, weather and ground sources were not searched.</p>
+      <p style={{ margin: "0 0 6px", fontSize: 10, color: C.muted }}>Satellite scenes only. Weather and ground sources were not searched.</p>
       {rows.length === 0 ? (
         <p role="status" style={{ margin: 0, fontSize: 12, color: C.muted }}>{observations.length === 0 ? "No scenes to show for this area and period." : "No scenes from the chosen sources. Choose All sources to see the rest."}</p>
       ) : asTable ? (
@@ -382,6 +381,32 @@ function ObservationTimeline({ observations, selectedKey, onSelect, status }: { 
         </div>
       )}
     </div>
+  );
+}
+
+// Scenes of a source that is listed apart from Sentinel-2: select to inspect, tick to compare.
+function SceneList({ title, note, rows, selectedKey, onSelect, compareKeys, onCompare }: { title: string; note: string; rows: Observation[]; selectedKey: string | null; onSelect: (k: string | null) => void; compareKeys: string[]; onCompare: (k: string) => void }) {
+  return (
+    <section aria-label={title} style={{ margin: "0 20px 8px" }}>
+      <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 0 2px" }}>{title}</h2>
+      <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>{note}</p>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 11 }}>
+        {rows.map((r) => {
+          const on = r.key === selectedKey;
+          const cloud = r.first.scene_cloud_cover.value;
+          return (
+            <li key={r.key} style={{ borderBottom: `1px solid ${C.sel}`, display: "flex", alignItems: "center", gap: 6 }}>
+              <button type="button" aria-pressed={on} onClick={() => onSelect(on ? null : r.key)}
+                style={{ background: on ? C.sel : "none", border: "none", padding: "5px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, color: C.ink, textAlign: "left", width: "100%", borderRadius: 4 }}>
+                {formatDate(r.first.acquired_at)} · {platformName(r.first)}{r.sensor === "landsat" && ` · scene cloud ${cloud == null ? "unknown" : `${Math.round(Number(cloud))}%`}`}
+              </button>
+              <input type="checkbox" aria-label={`Compare ${platformName(r.first)}, ${formatDate(r.first.acquired_at)}`} checked={compareKeys.includes(r.key)}
+                disabled={!compareKeys.includes(r.key) && compareKeys.length >= MAX_COMPARE} onChange={() => onCompare(r.key)} />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -493,6 +518,20 @@ export function PlaceObservatoryPage() {
   const landsatCount = landsat.isLoading ? "searching…" : landsat.error ? "unavailable"
     : `${landsat.data?.truncated ? "at least " : ""}${landsatItems.length} scene${landsatItems.length === 1 ? "" : "s"}`;
 
+  const radar = useQuery({
+    queryKey: ["observatory-radar", area, win.start, win.end],
+    queryFn: ({ signal }) => discoveryApi.search({
+      provider: PROVIDER, collection: RADAR, aoi: areaPolygon(area),
+      datetime: { start: `${win.start}T00:00:00Z`, end: `${win.end}T23:59:59Z` }, maxItems: MAX_ITEMS,
+    }, signal),
+    enabled: selection !== null,
+    retry: false,
+  });
+  const radarRows = groupObservations(radar.data?.items ?? [], "s1");
+  const radarItems = radarRows.flatMap((r) => r.items);
+  const radarCount = radar.isLoading ? "searching…" : radar.error ? "unavailable"
+    : `${radar.data?.truncated ? "at least " : ""}${radarItems.length} scene${radarItems.length === 1 ? "" : "s"}`;
+
   if (selection === null) {
     return (
       <main style={{ display: "flex", height: "100vh", alignItems: "center", justifyContent: "center", background: C.paper }}>
@@ -510,7 +549,7 @@ export function PlaceObservatoryPage() {
   const truncated = d?.truncated === true;
   const distinct = d?.distinct_acquisitions ?? rows.length;
   const unknownIdentity = d?.unknown_identity ?? rows.filter((r) => !r.identityKnown).length;
-  const observations = [...rows, ...landsatRows].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
+  const observations = [...rows, ...radarRows, ...landsatRows].sort((a, b) => b.first.acquired_at.localeCompare(a.first.acquired_at));
   const selected = observations.find((r) => r.key === selectedKey) ?? null;
   const compareRows = compareKeys.map((k) => observations.find((r) => r.key === k)).filter((r): r is Observation => !!r);
   const latest = rows[0]?.first.acquired_at;
@@ -572,7 +611,7 @@ export function PlaceObservatoryPage() {
         <div style={{ flex: 1, overflowY: "auto", maxHeight: narrow ? "55vh" : undefined }}>
           <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "10px 20px 6px" }}>What have different systems observed?</h2>
           <ul style={{ listStyle: "none", margin: "0 0 8px", padding: "0 20px", fontSize: 12 }}>
-            {sourceMethods.filter((m) => m.id !== "landsat_optical").map((m) => {  // Landsat has its own row below, with its search result
+            {sourceMethods.filter((m) => m.id !== "landsat_optical" && m.id !== "sar_radar").map((m) => {  // these have their own rows below
               const searched = m.id === "optical_multispectral" && m.availability === "connected";  // the only source this screen searches
               const status = searched ? (discovery.isLoading ? "searching…" : discovery.error ? "unavailable" : `${truncated ? "at least " : ""}${distinct} acquisition${distinct === 1 ? "" : "s"}`)
                 : m.availability === "connected" ? "connected: not searched on this screen"
@@ -584,33 +623,22 @@ export function PlaceObservatoryPage() {
                 </li>
               );
             })}
+            <li data-testid="radar-source" style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: `1px solid ${C.sel}` }}>
+              <span style={{ color: C.ink, fontWeight: 600 }}>Sentinel-1 radar</span><span style={{ color: C.body }}>{radarCount}</span>
+            </li>
             <li data-testid="landsat-source" style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", borderBottom: `1px solid ${C.sel}` }}>
               <span style={{ color: C.ink, fontWeight: 600 }}>Landsat 8/9 (30 m)</span><span style={{ color: C.body }}>{landsatCount}</span>
             </li>
             {registry.isError && <li style={{ color: C.muted, padding: "5px 0" }}>The source list could not be read; other systems are not shown, which says nothing about them.</li>}
           </ul>
           {discoveryState}
-          {landsatItems.length > 0 && (
-            <section aria-label="Landsat scenes" style={{ margin: "0 20px 8px" }}>
-              <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "6px 0 2px" }}>Landsat scenes</h2>
-              <p style={{ fontSize: 10, color: C.muted, margin: "0 0 4px" }}>Select a scene to see its footprint and Sensor Passport. Tick it to compare its details with other scenes. Pixels are not read here, so no NDVI or difference map. 30 m pixels.</p>
-              <ul style={{ listStyle: "none", margin: 0, padding: 0, fontSize: 11 }}>
-                {landsatRows.map((r) => {
-                  const on = r.key === selectedKey;
-                  const cloud = r.first.scene_cloud_cover.value;
-                  return (
-                    <li key={r.key} style={{ borderBottom: `1px solid ${C.sel}`, display: "flex", alignItems: "center", gap: 6 }}>
-                      <button type="button" aria-pressed={on} onClick={() => setSelectedKey(on ? null : r.key)}
-                        style={{ background: on ? C.sel : "none", border: "none", padding: "5px 4px", cursor: "pointer", fontFamily: "inherit", fontSize: 11, color: C.ink, textAlign: "left", width: "100%", borderRadius: 4 }}>
-                        {formatDate(r.first.acquired_at)} · {platformName(r.first)} · scene cloud {cloud == null ? "unknown" : `${Math.round(Number(cloud))}%`}
-                      </button>
-                      <input type="checkbox" aria-label={`Compare ${platformName(r.first)}, ${formatDate(r.first.acquired_at)}`} checked={compareKeys.includes(r.key)}
-                        disabled={!compareKeys.includes(r.key) && compareKeys.length >= MAX_COMPARE} onChange={() => toggleCompare(r.key)} />
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
+          {radarRows.length > 0 && (
+            <SceneList title="Radar scenes" rows={radarRows} selectedKey={selectedKey} onSelect={setSelectedKey} compareKeys={compareKeys} onCompare={toggleCompare}
+              note="Select a scene to see its footprint and Sensor Passport. Radar measures surface structure, not colour, and cloud does not block it. A picture appears when you compare it; no radar measurement is computed." />
+          )}
+          {landsatRows.length > 0 && (
+            <SceneList title="Landsat scenes" rows={landsatRows} selectedKey={selectedKey} onSelect={setSelectedKey} compareKeys={compareKeys} onCompare={toggleCompare}
+              note="Select a scene to see its footprint and Sensor Passport. Tick it to compare it with other scenes. Pixels are not read here, so no NDVI or difference map. 30 m pixels." />
           )}
           {rows.length > 0 && (
             <>
@@ -672,7 +700,7 @@ export function PlaceObservatoryPage() {
       <Section title="⚠ Areas of Uncertainty" tone="warn">
         <ul style={{ ...note, paddingLeft: 16 }}>
           <li>{truncated ? `Search incomplete: capped at ${MAX_ITEMS} scene records.` : discovery.error ? "Search failed: coverage of this area is unknown." : "Search covers Sentinel-2 L2A and Landsat 8/9 on Earth Search only."}</li>
-          <li>Radar, weather models and ground sensors are not connected. Their absence here says nothing about the place. Landsat is searched but its pixels are not read.</li>
+          <li>Weather models and ground sensors are not connected. Their absence here says nothing about the place. Radar and Landsat are searched, but their pixels are not processed here.</li>
           <li>Scene cloud cover describes the whole scene, not this area. Usable coverage of the area is computed in a saved investigation.</li>
           <li>Sentinel-2's 10 m grid spacing is nominal; effective resolution is coarser and varies.</li>
         </ul>
@@ -704,7 +732,7 @@ export function PlaceObservatoryPage() {
         <div style={{ flex: narrow ? "none" : 1, height: narrow ? "70vh" : undefined, minWidth: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           <ObservatoryMap area={area} label={label} selected={selected} />
           <ObservationTimeline observations={observations} selectedKey={selectedKey} onSelect={setSelectedKey}
-            status={{ s2: discovery.isLoading ? "searching…" : discovery.error ? "search failed" : `${distinct} found`, landsat: landsatCount }} />
+            status={{ s2: discovery.isLoading ? "searching…" : discovery.error ? "search failed" : `${distinct} found`, landsat: landsatCount, s1: radarCount }} />
         </div>
         {rightPanel}
       </main>
