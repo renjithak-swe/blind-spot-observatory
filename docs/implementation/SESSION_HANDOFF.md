@@ -32,7 +32,7 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 | G ✅ | Mobile pass, final observation report, traceability refresh | done (D-VS-2): phone-width e2e for Screens 03a/04/05, report M06+M07, traceability rows 03A/04/05/11 |
 
 ## Latest: scene coverage in the Blind Spot Explorer, one-press NDVI (D-UX-5)
-Screen 04 (`/explore/blind-spots` and `/investigations/:id/blind-spots`) computes coverage of the ticked scenes. Next: run "Register and compute NDVI" live with a signed-in user. Not on `main`, not pushed.
+Screen 04 (`/explore/blind-spots` and `/investigations/:id/blind-spots`) computes coverage of the ticked scenes. One-press NDVI ran live (both jobs succeeded). Not on `main`, not pushed.
 
 ## Earlier: Landsat NDVI (D-SRC-5) after Sentinel-1 radar (D-SRC-4)
 Both requested slices are done; nothing else is approved. Not on `main`, not pushed. Local stack note: start `storage` and `tiler` too before running jobs.

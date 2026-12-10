@@ -321,7 +321,7 @@ test("saving from the Comparison Studio opens the saved studio; one press regist
   await page.route(`**/api/v1/investigations/${INV_ID}`, async (r) => {
     const geometry = (await aoi).postDataJSON().geojson;
     await r.fulfill({ json: { id: INV_ID, title: "Saved", slug: "s", status: "ACTIVE", created_at: "2026-12-09T00:00:00Z", updated_at: "2026-12-09T00:00:00Z",
-      questions: [], aoi: { id: "a1", geometry_geojson: JSON.stringify(geometry) } } });
+      questions: [], aoi: { id: "a1", geometry_geojson: JSON.stringify({ type: "MultiPolygon", coordinates: [geometry.coordinates] }) } } });
   });
   await page.getByRole("button", { name: "Save this area as an investigation" }).click();
   await expect(page).toHaveURL(new RegExp(`/investigations/${INV_ID}/compare$`));
