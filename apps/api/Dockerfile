@@ -7,6 +7,8 @@ RUN pip install --no-cache-dir uv==0.13.13
 
 # Layer order is the build speed: manifests first, dependencies next, source last. A source edit then rebuilds
 # only the final COPY; a changed uv.lock re-resolves, but the cache mount keeps already-downloaded wheels.
+# rasterio's wheel (terrain summary) links libexpat, which python:3.12-slim lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock ./
 COPY packages/domain/pyproject.toml packages/domain/pyproject.toml
 COPY apps/api/pyproject.toml apps/api/pyproject.toml

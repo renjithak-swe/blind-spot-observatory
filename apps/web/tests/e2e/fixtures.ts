@@ -57,7 +57,10 @@ export async function mockApp(page: Page, api: Record<string, unknown>): Promise
     void d.dismiss();
   });
   // Guest session by default (M01-S4 cookie session); a test may pass its own answer.
-  api = { "GET /api/v1/auth/session": { authenticated: false, methods: { oidc: false, dev: true } }, ...api };
+  api = { "GET /api/v1/auth/session": { authenticated: false, methods: { oidc: false, dev: true } },
+    "POST /api/v1/terrain/summary": { status: "ok", min_m: 860, max_m: 916, mean_m: 879, relief_m: 56, sample_spacing_m: 31,
+      limits: ["A surface model: the heights include buildings and tree canopy, not only bare ground."], attribution: "fixture", source: "Copernicus DEM GLO-30" },
+    ...api };
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     // Only the app's own origin is local; other local ports (e.g. a dev TiTiler on :8080) are

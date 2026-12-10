@@ -18,6 +18,8 @@ dependencies = [
     "pyjwt[crypto]>=2.9",
     "python-multipart>=0.0.34",
     "pillow>=11",
+    "rasterio>=1.5.2",
+    "numpy>=2.0",
 ]
 
 [project.optional-dependencies]

@@ -14,6 +14,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { defaultWindow } from "../areaInput";
+import { TerrainSummary } from "../components/TerrainSummary";
 import { areaLabel, areaPolygon, type Area } from "../../../shared/map/areaGeometry";
 import { usePlaceSelection, setPlaceSelection, type Bbox, type CompareCandidate } from "../../../shared/map/placeSelection";
 import { handoffApi } from "../../../shared/api/handoff";
@@ -499,7 +500,7 @@ export function PlaceObservatoryPage() {
         <div style={{ flex: 1, overflowY: "auto", maxHeight: narrow ? "55vh" : undefined }}>
           <h2 style={{ fontSize: 12, fontWeight: 600, color: C.ink, margin: "10px 20px 6px" }}>What have different systems observed?</h2>
           <ul style={{ listStyle: "none", margin: "0 0 8px", padding: "0 20px", fontSize: 12 }}>
-            {sourceMethods.map((m) => {
+            {sourceMethods.filter((m) => m.id !== "landsat_optical").map((m) => {  // Landsat has its own row below, with its search result
               const searched = m.id === "optical_multispectral" && m.availability === "connected";  // the only source this screen searches
               const status = searched ? (discovery.isLoading ? "searching…" : discovery.error ? "unavailable" : `${truncated ? "at least " : ""}${distinct} acquisition${distinct === 1 ? "" : "s"}`)
                 : m.availability === "connected" ? "connected: not searched on this screen"
@@ -585,6 +586,10 @@ export function PlaceObservatoryPage() {
               <CandidatePassport provider={selected.first.provider_id} collection={selected.first.collection_id} itemId={selected.first.provider_item_id} />
             </>
           : <p style={note}>Select an acquisition to read its Sensor Passport.</p>}
+      </Section>
+
+      <Section title="Terrain">
+        <TerrainSummary aoi={areaPolygon(area)} />
       </Section>
 
       <Section title="⚠ Areas of Uncertainty" tone="warn">

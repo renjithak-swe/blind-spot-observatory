@@ -199,3 +199,15 @@ test("Landsat scenes are listed apart from the Sentinel-2 ribbon, with no compar
   await expect(section).toContainText("cannot be compared or turned into NDVI");
   await expect(section.getByRole("checkbox")).toHaveCount(0);  // no compare tick for another sensor
 });
+
+test("terrain shows elevation as static context, and a failed read says nothing about the place", async ({ page }) => {
+  await mockApp(page, { "POST /api/v1/discovery/search": discovery() });
+  await openStudio(page);
+  await expect(page.getByTestId("terrain")).toContainText("860 to 916 m");
+  await expect(page.getByTestId("terrain")).toContainText("surface model");
+
+  await page.route("**/api/v1/terrain/summary", (r) => r.fulfill({ status: 502, json: { detail: "unavailable" } }));
+  await page.reload();
+  await openStudio(page);
+  await expect(page.getByText("Elevation is unavailable right now. This says nothing about the place.")).toBeVisible();
+});

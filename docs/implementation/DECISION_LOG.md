@@ -203,3 +203,9 @@ Found by the owner testing the reviewer build at `localhost:4173`.
 - Landsat items carry no datatake id, so their acquisition identity stays unknown (never merged).
 - **Next:** Copernicus DEM, then Sentinel-1.
 
+### D-SRC-2 (2026-12-10): Copernicus DEM GLO-30 terrain context
+- `POST /api/v1/terrain/summary` (public, rate-limited, 2 reads at once): min, max, mean and relief of elevation inside the area, from the public `copernicus-dem-30m` bucket (no account). Terrain card on the Place Observatory.
+- **Not an observation:** radar surface model of 2010-2015; includes buildings and canopy; read at reduced resolution; never in the scene search or ribbon. A missing tile (open sea) is "no data", never zero; a failed read is 502 "says nothing about the place".
+- **Architecture note:** the API now depends on rasterio (and `libexpat1` in its image). Tile URLs are built from whole degrees on one fixed host, so no user input reaches the URL. Pixel reading stays in the worker for analysis; this is a small read-only context query.
+- **Next:** Sentinel-1 radar (files are anonymously readable; needs calibration and terrain correction before any imagery claim).
+
