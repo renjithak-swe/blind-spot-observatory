@@ -37,3 +37,5 @@ Dependabot (`.github/dependabot.yml`) opens weekly pull requests, a week after a
 ## Not covered
 
 No deploy or rollback, no load test, no code-coverage report, no image signing.
+The release builds its images afresh: they are scanned, but are not the very images `smoke` booted.
+Dependabot's configuration can only be confirmed on GitHub (Insights → Dependency graph → Dependabot).
