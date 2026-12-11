@@ -24,7 +24,7 @@ jobs:
     if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    environment: release  # add required reviewers in the repo settings to make this a manual approval
+    environment: release  # required reviewers can be added where the GitHub plan allows it
     permissions:
       contents: read
       packages: write
@@ -32,6 +32,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0  # for the check below
+      - name: Only commits already on main are published
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
@@ -49,7 +52,7 @@ jobs:
             ref=ghcr.io/${GITHUB_REPOSITORY,,}/$name:$version
             docker tag "bso-scan-$name" "$ref"
             docker push -q "$ref"
-            echo "- \`$(docker inspect --format '{{index .RepoDigests 0}}' "$ref")\` ($version)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- \`$(docker inspect --format '{{join .RepoDigests "\n"}}' "$ref" | grep '^ghcr.io/')\` ($version)" >> "$GITHUB_STEP_SUMMARY"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

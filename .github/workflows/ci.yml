@@ -3,7 +3,7 @@ name: CI
 # Steps call Makefile targets only, so scripts/ci_local.sh runs the same commands.
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!dependabot/**']  # their pull requests already run this
   pull_request:
   workflow_dispatch:
   workflow_call:  # release.yml runs all of this before it publishes

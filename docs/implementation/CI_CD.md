@@ -15,7 +15,7 @@ Every CI step is a Make target, so `make ci-local` runs the same checks from a c
 
 ## Delivery (`.github/workflows/release.yml`): tag `vX.Y.Z`, or run by hand on `main`
 
-All of CI, then build the `api`, `worker`, `web` and `db` images, scan them, push the scanned images to
+Only a commit already on `main` is published. All of CI, then build the `api`, `worker`, `web` and `db` images, scan them, push the scanned images to
 `ghcr.io/renjithak-swe/blind-spot-observatory/<name>`, print their digests and keep a CycloneDX SBOM.
 
 **There is no deploy step.** No production environment exists, public deployment is blocked by the repo
@@ -29,9 +29,10 @@ Dependabot (`.github/dependabot.yml`) opens weekly pull requests, a week after a
 ## Owner actions (repository settings; not possible from a commit)
 
 1. Branch protection on `main`: require a pull request and the **CI passed** check.
-2. Environment `release`: add yourself as required reviewer.
+2. Environment `release`: add yourself as required reviewer, if the plan offers it (on private repositories it
+   probably needs GitHub Enterprise). Without it, pushing a version tag publishes with no approval step.
 3. Enable Dependabot alerts.
-4. Items 1 and 2 may need a paid GitHub plan on a private repository. CodeQL and GitHub secret
+4. Item 1 may need a paid GitHub plan on a private repository. CodeQL and GitHub secret
    scanning need GitHub Advanced Security there, so they are not used; gitleaks covers secrets.
 
 ## Not covered
