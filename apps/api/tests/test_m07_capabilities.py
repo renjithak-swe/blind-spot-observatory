@@ -86,6 +86,7 @@ class TestWaysOfKnowing:
 
 # ---- question-specific, assessment-grounded recommendations (D-B-3): pure rules, deterministic ----
 from types import SimpleNamespace  # noqa: E402
+
 from bso.modules.capabilities.router import _derive_signals, _recommend  # noqa: E402
 from bso.modules.catalogue.router import get_providers_config  # noqa: E402
 

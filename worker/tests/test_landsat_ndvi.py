@@ -1,5 +1,4 @@
 """landsat_ndvi: calibrated NDVI, QA bits excluded, the signature sent but never recorded."""
-import io
 import json
 import socket
 from pathlib import Path
@@ -9,10 +8,9 @@ import httpx
 import numpy as np
 import pytest
 import rasterio
-from rasterio.transform import from_origin
-
 from bso_worker import ops
 from bso_worker.errors import OperationError
+from rasterio.transform import from_origin
 
 HOST = "data.example"
 ITEM = "LC09_L2SP_144045_20261205_02_T1"

@@ -11,7 +11,6 @@ suitable is not assessed here (invariant 3; M05).
 from __future__ import annotations
 
 import re
-
 from pathlib import Path
 from typing import Any
 
@@ -109,11 +108,12 @@ def _read_guarded(spec: dict[str, Any], hrefs: list[str], work: Any,
         return OperationError("INPUT_DOWNLOAD_FAILED", str(exc), retryable=False)
 
     readers: list[RangeReader] = []
+    signature: dict[str, Any] = {"query": query} if query else {}
     try:
         try:
             for href in hrefs:
                 readers.append(RangeReader(href, spec["allowed_hosts"], max_bytes=spec["max_download_bytes"],
-                                           expected_etag=pinned.get(href), **({"query": query} if query else {})))
+                                           expected_etag=pinned.get(href), **signature))
         except (DownloadError, DownloadRetryableError) as exc:
             raise failed(exc) from exc
         try:

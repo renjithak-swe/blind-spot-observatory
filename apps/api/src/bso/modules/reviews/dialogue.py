@@ -105,8 +105,8 @@ async def revoke_reviewer(assignment_id: UUID, db: DbDep, actor: ActorDep) -> No
     if inv is None:
         raise policy.not_found()
     await policy.require_investigation(db, actor, inv, lock=True)  # a review in flight cannot commit after the revoke
-    n = (await db.execute(text("UPDATE bso.reviewer_assignment SET revoked_at = now() WHERE id = CAST(:a AS uuid) AND revoked_at IS NULL"), {"a": str(assignment_id)})).rowcount
-    if not n:
+    n = (await db.execute(text("UPDATE bso.reviewer_assignment SET revoked_at = now() WHERE id = CAST(:a AS uuid) AND revoked_at IS NULL RETURNING id"), {"a": str(assignment_id)})).first()
+    if n is None:
         raise policy.not_found()
 
 

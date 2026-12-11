@@ -3,7 +3,6 @@ import asyncio
 
 import httpx
 import pytest
-
 from bso import admission
 from bso.modules.sceneview import router as view
 

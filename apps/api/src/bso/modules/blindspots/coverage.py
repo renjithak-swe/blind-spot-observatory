@@ -184,19 +184,18 @@ async def coverage(body: CoverageRequest) -> dict[str, Any]:
     cell = max(10.0, max(width_m, height_m) / MAX_CELLS)
     size = f"{max(1, math.ceil(width_m / cell))}x{max(1, math.ceil(height_m / cell))}"
 
-    async with admission.slot(_slots):
-        async with httpx.AsyncClient(timeout=40, follow_redirects=False) as client:
-            gate = asyncio.Semaphore(4)
+    async with admission.slot(_slots), httpx.AsyncClient(timeout=40, follow_redirects=False) as client:
+        gate = asyncio.Semaphore(4)
 
-            async def one(s: SceneRef) -> Any:
-                async with gate:
-                    try:
-                        return await _read(client, s, bbox, size, crs)
-                    except (httpx.HTTPError, RasterioError, ValueError, KeyError) as exc:
-                        log.warning("coverage read failed: %s", type(exc).__name__)
-                        return None
+        async def one(s: SceneRef) -> Any:
+            async with gate:
+                try:
+                    return await _read(client, s, bbox, size, crs)
+                except (httpx.HTTPError, RasterioError, ValueError, KeyError) as exc:
+                    log.warning("coverage read failed: %s", type(exc).__name__)
+                    return None
 
-            results = await asyncio.gather(*(one(s) for s in body.scenes))
+        results = await asyncio.gather(*(one(s) for s in body.scenes))
     grids = [r[2] for r in results if r is not None]
     if not grids:
         raise HTTPException(status_code=502, detail="None of the scenes could be read right now. This says nothing about the place.")
@@ -206,7 +205,8 @@ async def coverage(body: CoverageRequest) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="The area is smaller than one grid cell")
     scenes = []
     for ref, key, r in zip(body.scenes, keys, results, strict=True):
-        observed, clear, unsure = None, None, False
+        observed, clear = None, None
+        unsure: np.ndarray | bool = False
         if r is not None and r[2] == grids[0]:
             observed, clear = looks(ref.sensor, r[0], r[1])
             unsure = doubtful(ref.sensor, r[0], clear)

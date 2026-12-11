@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from bso.modules.contributions import media
 from PIL import Image
+
 from tests.auth_helpers import dev_token
 
 

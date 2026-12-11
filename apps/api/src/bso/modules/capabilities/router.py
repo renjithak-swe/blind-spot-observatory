@@ -66,7 +66,8 @@ def _entry_out(e: Entry, avail: str) -> dict[str, Any]:
     return {**e.model_dump(exclude={"provider", "collection"}), "availability": avail, "pathway": pathway(e)}
 
 
-SIGNAL_POLICY = {"id": "wok-signals/1", "status": "NOT_VALIDATED", "threshold_share": 0.20,
+_THRESHOLD_SHARE = 0.20
+SIGNAL_POLICY = {"id": "wok-signals/1", "status": "NOT_VALIDATED", "threshold_share": _THRESHOLD_SHARE,
                  "note": "A signal is 'present' when the computed share is at least the threshold. The threshold is a provisional engineering "
                          "value, not a validated scientific cut-off. 'absent' only describes the assessed scene, never the place."}
 SIGNAL_LABELS = {"obscured": "Part of the area could not be used in the assessed optical scene (obscured, unusable or quality unknown)",
@@ -84,7 +85,7 @@ def _signal(sid: str, state: str, basis: str, detail: str) -> dict[str, Any]:
 
 def _derive_signals(shares: dict[str, float] | None, scene: str | None, temporal: Any, requirements: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Pure, deterministic: computed results first; the person's own stated needs second; otherwise 'unknown' (never zero)."""
-    th = SIGNAL_POLICY["threshold_share"]
+    th = _THRESHOLD_SHARE
     out: list[dict[str, Any]] = []
     chips = {str(m).strip().lower() for m in (requirements or {}).get("missing_evidence", [])}
     for sid, keys in (("obscured", ("obscured", "invalid_for_method", "unknown")), ("coverage_gap", ("nodata", "outside_footprint"))):

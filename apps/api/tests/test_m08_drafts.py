@@ -5,6 +5,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+
 from tests.auth_helpers import dev_token
 
 pytestmark = pytest.mark.integration

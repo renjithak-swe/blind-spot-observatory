@@ -17,6 +17,7 @@ from bso.db.session import async_session_factory, engine
 from bso.modules.annotations.router import router as annotations_router
 from bso.modules.aoi.router import router as aoi_router
 from bso.modules.auth.router import router as auth_router
+from bso.modules.blindspots.coverage import router as coverage_router
 from bso.modules.blindspots.router import router as blindspots_router
 from bso.modules.capabilities.router import router as capabilities_router
 from bso.modules.catalogue.router import router as catalogue_router
@@ -29,15 +30,14 @@ from bso.modules.handoff.router import router as handoff_router
 from bso.modules.investigations.router import router as investigations_router
 from bso.modules.limitations.router import router as limitations_router
 from bso.modules.places.router import router as places_router
-from bso.modules.blindspots.coverage import router as coverage_router
-from bso.modules.sceneview.router import router as scene_view_router
-from bso.modules.terrain.router import router as terrain_router
 from bso.modules.processing.router import router as processing_router
 from bso.modules.proposals.collab import router as proposal_collab_router
 from bso.modules.proposals.router import router as proposals_router
 from bso.modules.provenance.router import router as provenance_router
 from bso.modules.reviews.dialogue import router as dialogue_router
 from bso.modules.reviews.router import router as reviews_router
+from bso.modules.sceneview.router import router as scene_view_router
+from bso.modules.terrain.router import router as terrain_router
 
 
 @asynccontextmanager

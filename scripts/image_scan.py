@@ -78,7 +78,7 @@ def third_party() -> list[str]:
     test = subprocess.run(["docker", "compose", "-f", str(ROOT / "infra/docker-compose.test.yml"), "config", "--images"],
                           capture_output=True, text=True, check=True)
     images = set((r.stdout + test.stdout).split())
-    local = {"bso-db:local"} | {i for i in images if i.startswith(("infra-", "bso-test-"))}  # built here, scanned as bso-scan-*
+    local = {i for i in images if i.endswith(":local") or i.startswith(("infra-", "bso-test-"))}  # built here, scanned as bso-scan-*
     unpinned = sorted(i for i in images - local if "@sha256:" not in i)
     if unpinned:
         raise SystemExit(f"third-party images without a digest pin (not scanned reproducibly): {unpinned}")

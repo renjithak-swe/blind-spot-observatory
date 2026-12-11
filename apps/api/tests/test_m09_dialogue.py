@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+
 from tests.auth_helpers import db, dev_token
 
 pytestmark = pytest.mark.integration
