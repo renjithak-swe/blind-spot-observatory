@@ -85,8 +85,9 @@ def third_party() -> list[str]:
     return sorted(i for i in images if "@sha256:" in i)
 
 
-def scan(exe: Path, image: str) -> dict[str, Any]:
-    r = subprocess.run([str(exe), "image", "--scanners", "vuln", "--format", "json", "--quiet",
+def scan(exe: Path, image: str, kind: str = "image") -> dict[str, Any]:
+    extra = ["--include-dev-deps"] if kind == "fs" else []
+    r = subprocess.run([str(exe), kind, *extra,"--scanners", "vuln", "--format", "json", "--quiet",
                         "--disable-telemetry", "--skip-version-check", "--ignorefile", str(IGNORE),
                         "--timeout", "15m", image], capture_output=True, text=True)
     if r.returncode != 0:
@@ -104,12 +105,21 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", action="store_true", help="build the app images first")
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--lockfiles", action="store_true", help="audit the dependency lockfiles instead of images")
+    ap.add_argument("--sbom", type=Path, help="also write a CycloneDX SBOM per app image into this directory")
     a = ap.parse_args()
     exe = trivy()
     if a.build:
         build()
-    images = [*APP_IMAGES.values(), *third_party()]
-    results = [scan(exe, i) for i in images]
+    if a.sbom:
+        a.sbom.mkdir(parents=True, exist_ok=True)
+        for name, image in APP_IMAGES.items():
+            subprocess.run([str(exe), "image", "--format", "cyclonedx", "--quiet", "--disable-telemetry",
+                            "--skip-version-check", "--output", str(a.sbom / f"{name}.cdx.json"), image], check=True)
+    if a.lockfiles:
+        results = [scan(exe, str(ROOT / f), "fs") for f in ("uv.lock", "apps/web/package-lock.json")]
+    else:
+        results = [scan(exe, i) for i in [*APP_IMAGES.values(), *third_party()]]
     for res in results:
         c = res["counts"]
         print(f"{res['image'][:90]}: CRITICAL {c.get('CRITICAL', 0)}, HIGH {c.get('HIGH', 0)} "
@@ -119,7 +129,7 @@ def main() -> int:
     if a.report:
         a.report.write_text(json.dumps({"trivy": VERSION, "results": results}, indent=1))
     failed = [r["image"] for r in results if r["critical"]]
-    print(f"image_scan: trivy {VERSION}, {len(results)} images, {len(failed)} with unexcepted CRITICAL findings")
+    print(f"image_scan: trivy {VERSION}, {len(results)} targets, {len(failed)} with unexcepted CRITICAL findings")
     return 1 if failed else 0
 
 

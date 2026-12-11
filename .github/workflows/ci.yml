@@ -6,6 +6,7 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:  # release.yml runs all of this before it publishes
 
 permissions:
   contents: read
@@ -15,6 +16,42 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}  # every main commit keeps its result
 
 jobs:
+  checks:
+    name: Workflows, secrets, dependencies, production config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the secret scan reads the whole history
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: false
+      - name: Workflow lint (actionlint, zizmor)
+        run: make lint-workflows
+      - name: Secret scan (gitleaks)
+        if: ${{ !cancelled() }}
+        run: make secret-scan
+      - name: Dependency audit (fails on CRITICAL)
+        if: ${{ !cancelled() }}
+        run: make dep-audit
+      - name: Production compose config fails closed
+        if: ${{ !cancelled() }}
+        run: make compose-check
+
+  smoke:
+    name: Smoke test of the built images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Boot db, migrate, api and web
+        run: make smoke
+
   python:
     name: API + worker — migrations, tests, lint/type ratchet
     runs-on: ubuntu-latest
@@ -69,6 +106,9 @@ jobs:
           enable-cache: true
       - name: Image vulnerability scan
         run: make image-scan
+      - name: Worker image imports its raster stack
+        if: ${{ !cancelled() }}
+        run: make worker-image-check
 
   web:
     name: Web — typecheck, build, assets, security regressions
@@ -105,3 +145,17 @@ jobs:
           name: playwright-traces
           path: apps/web/test-results/
           retention-days: 7
+
+  gate:
+    # The one check to require in branch protection: green only if every job above succeeded.
+    name: CI passed
+    if: ${{ always() }}
+    needs: [checks, smoke, python, images, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done

@@ -277,3 +277,10 @@ Source review by the author of the code (not independent), plus dependency audit
 - **Checked, no finding:** item ids matched in full before any URL; fixed upstream hosts, redirects off; no investigation id on the new public routes; new processing check runs after the membership check; signed query kept out of URLs, errors and logs (API log had no outbound bbox URL); no HTML sinks; no secret in new commits; `npm audit` 0; `pip-audit` none known.
 - **Not covered:** container image scan, live attack testing, the D-SEC-2 open items.
 - D-SEC-3 follow-up (2026-12-10): fixed the two low items and the concurrency limits (`admission.slot`: 503 after 20 s; scene-views 6 at once; `sceneview.get_capped`; GTiff only in coverage and terrain). Still open: saved-area disclosure/consent (owner decision) and the shared rate-limit bucket behind a reverse proxy (deployment setting). Not on `main`.
+
+### D-CI-1 (2026-12-11): CI repaired and extended; delivery stops at published images (owner request: "build a ci-cd pipeline")
+- **Remote CI had been red** on both branches: 23 lint/type errors above baseline (fixed in code, baseline untouched) and `image_scan.py` rejecting our own `bso-api:local` as an unpinned third-party image.
+- **Added:** `checks`, `smoke` and `gate` jobs; `release.yml` (GHCR, no deploy); Dependabot. See `CI_CD.md`.
+- **Dependency audit** reuses the pinned Trivy on the two lockfiles, gating on CRITICAL like the image scan. No new audit tool.
+- **Assumption (reversible):** no deploy job, because no environment exists and deployment is blocked.
+- **Not verified:** actionlint, zizmor and gitleaks were added but never executed (the agent session's permission classifier blocked it). Nothing has run on GitHub: not pushed.

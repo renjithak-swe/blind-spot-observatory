@@ -4,6 +4,9 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 
 **Updated:** 2026-12-10 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
 
+## Latest: CI/CD (D-CI-1, `CI_CD.md`), branch `100x/bso-cicd`
+Green locally: ratchet, API 533 + worker 98, compose-check, dep-audit, image-scan (0 CRITICAL), smoke. **Not run:** `make lint-workflows`, `make secret-scan` (blocked in the agent session), web checks (no web code changed), `make ci-local`, GitHub. **Next:** owner runs those two targets, then pushes; porting to `main` is separate (`main` is red for the same two reasons).
+
 ## Standing approval: read first
 - `M03_M07_BATCH_APPROVAL.md` (D-B-0) plus **§17 amendment (D-VS-1)**.
 - Every user-facing slice ships backend and UI together, per MASTER_IMPLEMENTATION_GUIDE **G17**.

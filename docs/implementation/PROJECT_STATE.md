@@ -54,6 +54,8 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 
 ## Test execution ledger
 
+| 2026-12-11 / D-CI-1 (`100x/bso-cicd`) | `make ratchet`; `make test`; `make compose-check`; `make dep-audit`; `make image-scan`; `make smoke` | 0 each | API 533, worker 98; 0 CRITICAL; built images answer | `make lint-workflows` and `make secret-scan` not run; nothing run on GitHub |
+
 | 2026-12-09 / D-VS-3 fix `3c869dc` | `npm run test:unit`; `npm run typecheck`; `npx playwright test observatory security comparison` (apps/web) | 0; 0; 0 | unit 12 passed (new: thumbnail beats earlier overview); e2e 56 passed | none |
 
 | 2026-12-09 / live stack | API image rebuilt (`docker compose -p infra -f infra/docker-compose.yml build api`, uv timeout ENV, `6718a47`); `run --rm --no-deps migrate`; api recreated | 0 | dev DB 0028 → 0029; `/health` 200; openapi lists `POST /investigations/{id}/questions` and `GET /investigations/{id}/ways-of-knowing` | none |
