@@ -5,7 +5,7 @@ Overwrite this file at the end of every slice. Keep it short. History lives in P
 **Updated:** 2026-12-10 · **Branch:** `100x/bso-product-design` · **HEAD:** see `git log -1`
 
 ## Latest: CI/CD (D-CI-1, `CI_CD.md`), branch `100x/bso-cicd`
-Green locally: ratchet, API 533 + worker 98, compose-check, dep-audit, image-scan (0 CRITICAL), smoke. Owner ran `make secret-scan` (clean) and `make lint-workflows` (one low zizmor note, now ignored inline; re-run pending). **Not run:** web checks (no web code changed), `make ci-local`, GitHub. **Next:** owner re-runs `make lint-workflows`, then pushes; porting to `main` is separate (`main` is red for the same two reasons).
+Green locally: ratchet, API 533 + worker 98, compose-check, dep-audit, image-scan (0 CRITICAL), smoke. Owner ran `make secret-scan` (clean) and `make lint-workflows` (one low zizmor note, ignored inline; re-run exit 0). **Not run:** web checks (no web code changed), `make ci-local`, GitHub. **Next:** owner pushes `100x/bso-cicd`; porting to `main` is separate (`main` is red for the same two reasons).
 
 ## Standing approval: read first
 - `M03_M07_BATCH_APPROVAL.md` (D-B-0) plus **§17 amendment (D-VS-1)**.

@@ -284,4 +284,4 @@ Source review by the author of the code (not independent), plus dependency audit
 - **Dependency audit** reuses the pinned Trivy on the two lockfiles, gating on CRITICAL like the image scan. No new audit tool.
 - **Assumption (reversible):** no deploy job, because no environment exists and deployment is blocked.
 - **Not verified:** actionlint, zizmor and gitleaks were added but never executed (the agent session's permission classifier blocked it). Nothing has run on GitHub: not pushed.
-- **Later the same day (owner ran both):** actionlint passed; gitleaks found no leaks (184 commits); zizmor reported one low `self-repository` note on `release.yml`, ignored inline with the reason. The re-run after the ignore is pending.
+- **Later the same day (owner ran both):** actionlint passed; gitleaks found no leaks (184 commits); zizmor reported one low `self-repository` note on `release.yml`, ignored inline with the reason. The re-run after the ignore exited 0 (owner).

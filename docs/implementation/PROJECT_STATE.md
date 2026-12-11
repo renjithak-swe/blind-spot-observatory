@@ -54,7 +54,7 @@ Five dimensions per module (G17): infra · backend · frontend · integrated pro
 
 ## Test execution ledger
 
-| 2026-12-11 / D-CI-1 (`100x/bso-cicd`) | `make ratchet`; `make test`; `make compose-check`; `make dep-audit`; `make image-scan`; `make smoke` | 0 each | API 533, worker 98; 0 CRITICAL; built images answer | owner ran `make secret-scan` (0) and `make lint-workflows` (zizmor 1 low, since ignored; re-run pending); nothing run on GitHub |
+| 2026-12-11 / D-CI-1 (`100x/bso-cicd`) | `make ratchet`; `make test`; `make compose-check`; `make dep-audit`; `make image-scan`; `make smoke` | 0 each | API 533, worker 98; 0 CRITICAL; built images answer | owner ran `make secret-scan` (0) and `make lint-workflows` (zizmor 1 low, ignored; re-run 0); nothing run on GitHub |
 
 | 2026-12-09 / D-VS-3 fix `3c869dc` | `npm run test:unit`; `npm run typecheck`; `npx playwright test observatory security comparison` (apps/web) | 0; 0; 0 | unit 12 passed (new: thumbnail beats earlier overview); e2e 56 passed | none |
 
