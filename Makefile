@@ -102,6 +102,20 @@ worker-image-check:
 ci-local:
 	bash scripts/ci_local.sh
 
+lint-workflows:
+	bash scripts/ci_tool.sh actionlint
+	bash scripts/ci_tool.sh zizmor --offline .github
+
+secret-scan:
+	bash scripts/ci_tool.sh gitleaks git --redact --no-banner .
+
+dep-audit:
+	uv run --frozen python scripts/image_scan.py --lockfiles
+
+# Boots the images that would ship and checks they answer.
+smoke:
+	bash scripts/smoke.sh
+
 lint:
 	uv run --package bso-api ruff check apps/api/src worker/src packages/domain/src
 

@@ -3,9 +3,8 @@ from pathlib import Path
 
 import numpy as np
 import rasterio
-from rasterio.transform import from_bounds
-
 from bso.modules.terrain import router as terrain
+from rasterio.transform import from_bounds
 
 
 def _tile(path: Path) -> str:

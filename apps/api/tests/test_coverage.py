@@ -1,6 +1,5 @@
 """Coverage of a scene set: class precedence, one pass counted once, a failed read is not "unobserved"."""
 import numpy as np
-
 from bso.modules.blindspots import coverage as cov
 
 inside = np.ones((1, 4), bool)

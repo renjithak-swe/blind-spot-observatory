@@ -1,7 +1,6 @@
 """Findings come from numbers: pair verdicts follow the product rule, and nothing is claimed without them."""
 import numpy as np
 import pytest
-
 from bso.modules.blindspots import analysis
 from bso.modules.blindspots import coverage as cov
 

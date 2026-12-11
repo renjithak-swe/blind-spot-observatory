@@ -1,0 +1,9 @@
+# Smoke test override (scripts/smoke.sh): no published ports, so it never clashes with a running dev stack.
+services:
+  db:
+    ports: !reset []
+  migrate:
+    image: bso-smoke-api:ci  # never overwrites the dev image tag
+  api:
+    image: bso-smoke-api:ci
+    ports: !reset []

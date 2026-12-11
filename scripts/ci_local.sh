@@ -37,9 +37,13 @@ step make test-db-up
 step make migrate-roundtrip
 step make test
 step make ratchet
+step make lint-workflows
+step make secret-scan
+step make dep-audit
 step make compose-check
 step make worker-image-check
 step make image-scan
+step make smoke
 step make web-check
 step make check-assets
 step make web-security

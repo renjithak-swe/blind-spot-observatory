@@ -186,7 +186,7 @@ async def disclosure_preview(contribution_id: UUID, db: DbDep, actor: ActorDep) 
     await policy.require_contribution(db, actor, contribution_id, "own")
     r = (await db.execute(text("SELECT status, content FROM bso.contribution WHERE id = CAST(:c AS uuid)"), {"c": str(contribution_id)})).one()
     consent = await _consent(db, contribution_id)
-    attribution = {"ANONYMOUS": "Anonymous", "DISPLAY_NAME": actor.display_name}.get(consent["attribution_policy"] if consent else None, "Not chosen")
+    attribution = {"ANONYMOUS": "Anonymous", "DISPLAY_NAME": actor.display_name}.get(str(consent["attribution_policy"]) if consent else "", "Not chosen")
     out = []
     for aud, label in CONSENT_POLICY["audiences"].items():
         allowed = consent is not None and aud in consent["permitted_audiences"]
