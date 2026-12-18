@@ -152,7 +152,7 @@ services:
     # Digest of :latest on 2026-12-08 (titiler 2.5.1; the image has no version label).
     # Internal-only: no published port, and only the `tiles` network, which has no route
     # out. The browser reaches rasters through the API tile endpoint; GDAL cannot fetch the internet.
-    image: ghcr.io/developmentseed/titiler:latest@sha256:f3aa515c7cc1b0d17103882f15e77eca931b56bdebd719de0e0801dd5bfc6ae2
+    image: ghcr.io/developmentseed/titiler:latest@sha256:ae19450db5f887de91bc83ec6e0f072a58d740febfef1a3d7bf6266a5080d5d1
     <<: *hardening
     mem_limit: 2g
     networks: [tiles]
